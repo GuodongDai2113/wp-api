@@ -37,10 +37,10 @@ async function run() {
     const discovery = await call("wp_resource_get", { client: "test", target, id: 1, context: "edit" });
     const selection = await call("wp_result_read", { resultId: discovery.payload.resultId,
       jsonPointer: "/meta/spec_0" });
-    assert.deepEqual(selection.payload.data, initialMeta.spec_0);
+    assert.deepEqual(selection.payload.items, initialMeta.spec_0);
     const meta = { spec_0: [{ title: "重量", unit: "kg" }] };
     const update = await call("wp_resource_update", { client: "test", target, id: 1, data: { meta } });
-    const verified = await call("wp_resource_get", { client: "test", target, id: 1, context: "edit", fields: ["id", "meta"] });
+    const verified = await call("wp_resource_get", { client: "test", target, id: 1, context: "edit" });
     assert.deepEqual(verified.payload.meta, meta);
     assert.equal(requests, 3);
     const common = discovery.wireBytes + update.wireBytes + verified.wireBytes;

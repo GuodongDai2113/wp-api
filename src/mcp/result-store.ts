@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, realpath, unlink, open } from "node:fs/promises";
-import { resolve } from "node:path";
+import { lstat, mkdir, realpath, unlink, open, readdir } from "node:fs/promises";
+import { resolve, basename } from "node:path";
+import { lockResultDirectory } from "./result-lock.js";
 import { readBoundedJsonFileWithMetadata } from "../shared/files/json.js";
 import { projectResource, resolveProjection } from "./shared/projection.js";
 
@@ -10,7 +11,7 @@ export interface ResultStoreOptions {
   resultDirectory?: string;
   /** 结果有效期，默认一小时，过期文件在后续读写时惰性清理。 */
   resultTtlMs?: number;
-  /** 当前会话托管文件容量上限，默认 128 MiB；不包含前次进程遗留文件。 */
+  /** 专用目录内版本化受管结果的总容量上限，默认 128 MiB。 */
   resultMaxBytes?: number;
 }
 
@@ -59,11 +60,11 @@ function positive(value: number, label: string): number {
 export class ManagedResultStore {
   /** 当前会话签发的文件注册表，其他会话或路径不可通过读取入口访问。 */
   private readonly entries = new Map<string, StoredResult>();
-  /** 固定的专用目录，不扫描或清理用户文件。 */
+  /** 固定的专用目录，仅扫描版本化服务结果，不清理用户文件。 */
   private readonly directory: string;
   /** 第一次创建目录后的规范路径，用于检测后续符号链接替换。 */
   private realDirectory?: string;
-  /** 当前会话文件容量上限。 */
+  /** 专用目录内版本化受管文件总容量上限。 */
   private readonly maxBytes: number;
   /** 结果有效期，单位毫秒。 */
   private readonly ttlMs: number;
@@ -80,7 +81,11 @@ export class ManagedResultStore {
 
   /** 在同一会话内串行执行文件操作，始终释放队列。 */
   private serialized<T>(operation: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(operation);
+    const next = this.queue.then(async () => {
+      await this.ensureDirectory();
+      const release = await lockResultDirectory(this.directory);
+      try { return await operation(); } finally { await release(); }
+    });
     this.queue = next.catch(() => undefined);
     return next;
   }
@@ -102,16 +107,27 @@ export class ManagedResultStore {
     this.entries.delete(entry.resultId);
   }
 
-  /** 惰性清理过期记录，并按创建顺序淘汰旧结果以满足会话容量上限。 */
+  /** 在跨进程锁内清理版本化过期结果，并按文件时间淘汰以满足目录总容量上限。 */
   private async cleanup(incomingBytes = 0): Promise<void> {
     for (const entry of this.entries.values()) {
       if (Date.parse(entry.expiresAt) <= Date.now()) await this.remove(entry);
     }
-    let bytes = [...this.entries.values()].reduce((sum, entry) => sum + entry.bytes, 0);
-    for (const entry of this.entries.values()) {
+    const files: Array<{ path: string; bytes: number; created: number }> = [];
+    for (const name of await readdir(this.directory)) {
+      const match = /^wp-api-result-v1-(\d+)-[a-f0-9-]{36}\.json$/.exec(name);
+      if (!match) continue;
+      const path = resolve(this.directory, name);
+      const info = await lstat(path);
+      if (!info.isFile() || info.isSymbolicLink()) continue;
+      if (Number(match[1]) <= Date.now()) { await unlink(path); continue; }
+      files.push({ path, bytes: info.size, created: info.mtimeMs });
+    }
+    let bytes = files.reduce((sum, entry) => sum + entry.bytes, 0);
+    for (const file of files.sort((left, right) => left.created - right.created || left.path.localeCompare(right.path))) {
       if (bytes + incomingBytes <= this.maxBytes) break;
-      await this.remove(entry);
-      bytes -= entry.bytes;
+      await unlink(file.path);
+      for (const entry of this.entries.values()) if (entry.file_path === file.path) this.entries.delete(entry.resultId);
+      bytes -= file.bytes;
     }
   }
 
@@ -124,7 +140,8 @@ export class ManagedResultStore {
       await this.ensureDirectory();
       await this.cleanup(bytes);
       const resultId = randomUUID();
-      const file_path = resolve(this.directory, `${resultId}.json`);
+      const expiresAt = Date.now() + this.ttlMs;
+      const file_path = resolve(this.directory, `wp-api-result-v1-${expiresAt}-${resultId}.json`);
       const file = await open(file_path, "wx", 0o600);
       try { await file.writeFile(contents, "utf8"); await file.close(); } catch (error) {
         await file.close().catch(() => undefined);
@@ -132,7 +149,7 @@ export class ManagedResultStore {
         throw error;
       }
       const entry: StoredResult = { stored: true, resultId, file_path, bytes, sha256: createHash("sha256").update(contents).digest("hex"),
-        media_type: "application/json", expiresAt: new Date(Date.now() + this.ttlMs).toISOString() };
+        media_type: "application/json", expiresAt: new Date(expiresAt).toISOString() };
       this.entries.set(resultId, entry);
       return entry;
     });
@@ -151,7 +168,7 @@ export class ManagedResultStore {
       }
       await this.cleanup();
       try {
-        if ((await lstat(entry.file_path)).isSymbolicLink() || await realpath(entry.file_path) !== resolve(this.realDirectory!, `${entry.resultId}.json`)) throw new Error("changed");
+        if ((await lstat(entry.file_path)).isSymbolicLink() || await realpath(entry.file_path) !== resolve(this.realDirectory!, basename(entry.file_path))) throw new Error("changed");
         const file = await readBoundedJsonFileWithMetadata(entry.file_path, { maxBytes: entry.bytes });
         if (file.sha256 !== entry.sha256 || file.bytes !== entry.bytes) throw new Error("changed");
         return selectResult(file.value, input);

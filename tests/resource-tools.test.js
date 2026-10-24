@@ -16,14 +16,14 @@ import {
 } from "../build/mcp/tools/resources.js";
 import { WordPressApiError } from "../build/wordpress/client.js";
 
-/** 资源计数只发出一次最小分页请求并返回响应头分页结果。 */
+/** 资源计数只读取一个 ID，并用总数重新计算业务分页，不能复用单条页的总页数。 */
 test("resource count maps filters and pagination headers", async () => {
   const calls = [];
   const client = {
     /** 记录计数查询并返回模拟分页头。 */
     async list(route, query) {
       calls.push({ route, query });
-      return { items: [{ id: 1 }], pagination: { total: 240, totalPages: 5 } };
+      return { items: [{ id: 1 }], pagination: { total: 240, totalPages: 240 } };
     }
   };
 
@@ -37,7 +37,7 @@ test("resource count maps filters and pagination headers", async () => {
 
   assert.deepEqual(calls, [{
     route: "product",
-    query: { search: "steel", status: "publish", include: "1,2", page: 1, per_page: 50, _fields: "id" }
+    query: { search: "steel", status: "publish", include: "1,2", page: 1, per_page: 1, _fields: "id" }
   }]);
   assert.deepEqual(result, { target: { type: "post", resource: "products" }, total: 240, totalPages: 5, perPage: 50 });
 });

@@ -406,6 +406,7 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
       },
       notes: [
         "Call wp_menu_list first to discover menu IDs and valid theme location names, then wp_menu_get before changing hierarchy or order.",
+        "Menu reads preserve legacy defaults. Set includeLocations=false on wp_menu_list to skip locations. wp_menu_get supports includeItems=false for menu only, or page/perPage or allItems=false for one full-field item page (default 20). Check pagination.complete; a last page is not the complete tree. Use allItems=true without pagination for global reordering. Pagination is not a concurrent snapshot.",
         "Updating locations replaces every location assigned to that menu; omitted locations are preserved.",
         "Deleting a menu requires force=true because menus do not support trash; menu items use trash unless force=true."
       ]
@@ -562,7 +563,7 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
         conversion_anonymize_ip: "boolean",
         conversion_retention_days: "integer; 0, 90, 180, or 365",
         async_processing_enabled: "boolean",
-        ipinfo_token: "string",
+        ipinfo_token_set: "boolean; whether the upstream token is set; token plaintext is never returned",
         redirect_slug: "string; empty string means no redirect",
         smtp_enabled: "boolean",
         smtp: "{host:string, port:integer, encryption:string, username:string, from_email:string, from_name:string, password_set:boolean}"
@@ -682,7 +683,7 @@ export function getWpStructure(
       title: definition.title,
       description: definition.description,
       remoteSchemaPath: definition.remoteSchemaPath,
-      notes: definition.notes
+      notes: ["Read section=write before constructing unfamiliar updates; use example for workflows and full for all detailed notes. Live constraints are available through wp_api_route."]
     };
   }
 

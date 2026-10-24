@@ -33,12 +33,7 @@
   "files": [
     "build",
     "README.md",
-    "README.zh-CN.md",
-    "mcp.md",
-    "LICENSE",
-    "CHANGELOG.md",
-    "CONTRIBUTING.md",
-    "SECURITY.md"
+    "LICENSE"
   ],
   "scripts": {
     "clean": "node -e \"fs.rmSync('build',{recursive:true,force:true})\"",

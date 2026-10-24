@@ -211,7 +211,8 @@ export async function assertJellyCoreIsActive(client: WordPressClient): Promise<
     const result = await client.list<JellyCorePluginCandidate>("plugins", {
       status: "active",
       page,
-      per_page: 100
+      per_page: 100,
+      _fields: "plugin,slug,status"
     });
     if (hasActiveJellyCore(result.items)) {
       return;

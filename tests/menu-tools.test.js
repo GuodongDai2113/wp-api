@@ -12,6 +12,87 @@ import {
   updateMenuItem
 } from "../build/mcp/tools/menus.js";
 import { executeWpApiTool } from "../build/mcp/tool-router.js";
+import { registerWpApiTools } from "../build/mcp/server.js";
+
+/** 显式关闭位置与菜单项读取时只发一个请求，省略字段而非伪造空列表。 */
+test("menu optional reads skip unnecessary requests", async () => {
+  const calls = [];
+  const client = {
+    /** 记录菜单列表；不存在 request 方法，误查位置会立即失败。 */
+    async list(route) {
+      calls.push(route);
+      return { items: [], pagination: { total: 0, totalPages: 0 } };
+    },
+    /** 记录仅菜单读取，不允许查询菜单项。 */
+    async get(route, id) { calls.push(route); return { id }; }
+  };
+  assert.deepEqual(await listMenus(client, { includeLocations: false }), {
+    menus: [], pagination: { total: 0, totalPages: 0 }
+  });
+  assert.deepEqual(await getMenu(client, { id: 12, includeItems: false }), { menu: { id: 12 } });
+  assert.deepEqual(calls, ["menus", "menus"]);
+});
+
+/** 单页菜单项保留编辑字段和不在本页的父 ID，末页不等于完整菜单。 */
+test("menu pagination preserves full items and distinguishes last page from completeness", async () => {
+  const calls = [];
+  const item = { id: 31, parent: 999, menu_order: 21, title: { raw: "链接" }, url: "/",
+    type: "post_type", object: "page", object_id: 7, status: "publish", classes: ["nav"], xfn: [], meta: { flag: true } };
+  let total = 21;
+  const client = {
+    /** 返回菜单实体，保留单页查询前的菜单存在性检查。 */
+    async get() { return { id: 12 }; },
+    /** 记录请求窗口并模拟末页、单页和空集合。 */
+    async list(route, query) {
+      calls.push({ route, query });
+      return { items: total === 0 ? [] : [item], pagination: { total, totalPages: Math.ceil(total / query.per_page) } };
+    }
+  };
+  const result = await getMenu(client, { id: 12, page: 2, perPage: 20 });
+  assert.deepEqual(result.items, [item]);
+  assert.deepEqual(result.pagination, { total: 21, totalPages: 2, page: 2, perPage: 20,
+    returned: 1, hasMore: false, nextPage: null, complete: false });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], { route: "menu-items", query: {
+    menus: 12, context: "edit", order: "asc", orderby: "menu_order", page: 2, per_page: 20
+  } });
+  const first = await getMenu(client, { id: 12, allItems: false });
+  assert.equal(first.pagination.nextPage, 2);
+  assert.equal(first.pagination.complete, false);
+  total = 1;
+  assert.equal((await getMenu(client, { id: 12, allItems: false })).pagination.complete, true);
+  total = 0;
+  const empty = await getMenu(client, { id: 12, allItems: false });
+  assert.deepEqual(empty.items, []);
+  assert.equal(empty.pagination.complete, true);
+});
+
+/** 互斥组合和非法分页必须在任何远端读取之前失败。 */
+test("menu read options reject ambiguous combinations before requests", async () => {
+  for (const options of [
+    { allItems: true, page: 1 }, { allItems: true, perPage: 20 },
+    { includeItems: false, allItems: false }, { includeItems: false, page: 1 },
+    { page: 0 }, { perPage: 101 }, { allItems: "false" }, { includeItems: "false" }
+  ]) {
+    await assert.rejects(() => getMenu({}, { id: 12, ...options }), TypeError);
+  }
+  await assert.rejects(() => listMenus({}, { includeLocations: "false" }), /boolean/);
+});
+
+/** 验证新的读取开关和分页参数确实通过 MCP 工具 schema 向客户端公开。 */
+test("menu MCP schemas expose optional reads and bounded pagination", () => {
+  const definitions = new Map();
+  registerWpApiTools({
+    /** 收集注册定义以校验公开 schema。 */
+    registerTool(name, definition) { definitions.set(name, definition); }
+  });
+  assert.equal(definitions.get("wp_menu_list").inputSchema.includeLocations.safeParse(false).success, true);
+  const schema = definitions.get("wp_menu_get").inputSchema;
+  assert.equal(schema.includeItems.safeParse(false).success, true);
+  assert.equal(schema.allItems.safeParse(true).success, true);
+  assert.equal(schema.page.safeParse(0).success, false);
+  assert.equal(schema.perPage.safeParse(101).success, false);
+});
 
 /** 菜单列表同时返回分页菜单和当前主题位置。 */
 test("menu list returns menus and active-theme locations", async () => {

@@ -1,4 +1,5 @@
 import { getResultStore, type ResultReadInput } from "./result-store.js";
+import { getMetadataCache } from "./metadata-cache.js";
 import { mkdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
@@ -174,9 +175,15 @@ export type ResolveWordPressClientImpl = (
 
 /** 执行 MCP 工具时允许注入的运行上下文。 */
 export interface WpApiToolContext extends WordPressConnectionContext {
+  /** 公共 REST 元数据缓存有效期，默认 30 秒，0 关闭；不用于认证读取或写入校验。 */
+  metadataTtlMs?: number;
+  /** 启动时启用的领域组；省略保留全部，空数组仅保留基础工具。 */
+  toolGroups?: string[];
+  /** 结果输出方式，默认兼容现状；structured 需先验证宿主可见性，text 使用单份紧凑文本。 */
+  outputMode?: "legacy" | "structured" | "text";
   /** 通用结果有效期毫秒数，默认一小时，惰性清理。 */
   resultTtlMs?: number;
-  /** 当前会话托管结果容量字节数，默认 128 MiB。 */
+  /** 专用目录内版本化托管结果的总容量字节数，默认 128 MiB，跨会话共享。 */
   resultMaxBytes?: number;
   /** 在默认工作目录之外，额外允许 MCP 工具读取或写入的本地目录。 */
   allowedLocalRoots?: string[];
@@ -596,7 +603,7 @@ export async function executeWpApiTool(
         fetchImpl: context.fetchImpl,
         logger: context.logger
       });
-      return getApiRoute(publicClient, validatedInput as unknown as ApiRouteInput);
+      return getApiRoute(publicClient, validatedInput as unknown as ApiRouteInput, getMetadataCache(context));
     }
     case "wp_elementor_inspect":
     case "wp_elementor_edit":

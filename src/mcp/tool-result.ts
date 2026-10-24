@@ -37,7 +37,8 @@ async function formatToolResult(
     };
   }
 
-  if (structuredOnly) {
+  if (context.outputMode === "text") return { content: [{ type: "text" as const, text: serializedJson }] };
+  if (context.outputMode === "structured" || (context.outputMode !== "legacy" && structuredOnly)) {
     return {
       structuredContent: {
         result: data
@@ -50,7 +51,7 @@ async function formatToolResult(
       ]
     };
   }
-  const formattedJson = `${toolName === "wp_result_read" ? serializedJson : JSON.stringify(data, null, 2)}\n`;
+  const formattedJson = `${serializedJson}\n`;
   return {
     structuredContent: {
       result: data
@@ -77,7 +78,7 @@ function summarizeDelivery(toolName: WpApiToolName, value: unknown, requestedId?
   if (typeof data.unknown === "number" && data.unknown > 0) summary.recovery = "Verify unknown entries on the site before retrying; do not repeat the complete batch. not_executed entries were not sent.";
   if (typeof data.pagination === "object" && data.pagination !== null) {
     const pagination = data.pagination as Record<string, unknown>;
-    summary.pagination = Object.fromEntries(["total", "totalPages"].filter((key) => typeof pagination[key] === "number").map((key) => [key, pagination[key]]));
+    summary.pagination = Object.fromEntries(["total", "totalPages", "page", "perPage", "returned", "nextPage", "hasMore", "complete"].filter((key) => typeof pagination[key] === "number" || typeof pagination[key] === "boolean" || pagination[key] === null).map((key) => [key, pagination[key]]));
   }
   if (Array.isArray(data.items)) {
     summary.returnedItems = data.items.length;
@@ -108,12 +109,15 @@ function hasExecutionError(toolName: WpApiToolName, value: unknown, requestedId?
 export async function toToolResult(toolName: WpApiToolName, data: unknown, context: WpApiToolContext, structuredOnly = false, requestedId?: number) {
   try {
     const result = await formatToolResult(toolName, data, context, structuredOnly, requestedId);
+    if (context.outputMode === "text" && "structuredContent" in result && result.structuredContent) {
+      return { ...(hasExecutionError(toolName, data, requestedId) ? { isError: true } : {}), content: [{ type: "text" as const, text: JSON.stringify(result.structuredContent.result) }] };
+    }
     return hasExecutionError(toolName, data, requestedId) ? { ...result, isError: true } : result;
   } catch {
     const receipt = { domainCompleted: true, deliveryError: { code: "result_delivery_failed",
       message: "Operation returned, but result delivery failed. Do not repeat writes; inspect the receipt and verify remote state first." },
       summary: summarizeDelivery(toolName, data, requestedId) };
-    return { isError: true, structuredContent: { result: receipt }, content: [{ type: "text" as const, text: JSON.stringify(receipt) }] };
+    return { isError: true, ...(context.outputMode === "text" ? {} : { structuredContent: { result: receipt } }), content: [{ type: "text" as const, text: JSON.stringify(receipt) }] };
   }
 }
 

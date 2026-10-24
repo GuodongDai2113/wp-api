@@ -31,6 +31,12 @@ function readMaxElementorDataBytesFromEnvironment(): number | undefined {
 
 try {
   await startStdioServer({
+    // 公共结构缓存默认 30 秒；0 可禁用，写入约束变化后使用 refresh 刷新。
+    metadataTtlMs: process.env.WP_API_METADATA_TTL_MS === undefined ? undefined : Number(process.env.WP_API_METADATA_TTL_MS),
+    // 空字符串表示仅启用基础工具；未配置仍启用全部领域。
+    toolGroups: process.env.WP_API_TOOL_GROUPS === undefined ? undefined : process.env.WP_API_TOOL_GROUPS.split(",").map((group) => group.trim()).filter(Boolean),
+    // 实际值在注册前校验；默认不改变当前宿主输出模式。
+    outputMode: process.env.WP_API_OUTPUT_MODE as "legacy" | "structured" | "text" | undefined,
     // 具体正整数限制由结果存储统一校验，不接受零值禁用容量保护。
     resultTtlMs: process.env.WP_API_RESULT_TTL_MS ? Number(process.env.WP_API_RESULT_TTL_MS) : undefined,
     resultMaxBytes: process.env.WP_API_RESULT_MAX_BYTES ? Number(process.env.WP_API_RESULT_MAX_BYTES) : undefined,

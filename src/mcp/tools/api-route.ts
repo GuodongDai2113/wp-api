@@ -1,7 +1,12 @@
 import type { WordPressClient } from "../../wordpress/client.js";
+import type { MetadataCache } from "../metadata-cache.js";
 
 /** 读取远程 WordPress REST 接口结构时支持的输入。 */
 export interface ApiRouteInput {
+  /** 强制重新获取公共元数据；用于后台字段变化或写入约束错误后的复核。 */
+  refresh?: boolean;
+  /** 在所选单个参数或字段中继续定位嵌套 properties，数组自动进入 items。 */
+  propertyPath?: string[];
   /** 目标 WordPress 站点的裸域名，不包含协议、端口、路径、查询或 fragment。 */
   domain: string;
   /** REST API 路径；默认为 `wp-json`，也接受省略 `wp-json/` 前缀的简写。 */
@@ -428,14 +433,22 @@ function describeApiOverview(data: unknown, input: ApiRouteInput, requestPath: s
 /** 从目标站点读取公开 REST 元数据，默认逐层披露，并保留显式摘要及原始完整读取能力。 */
 export async function getApiRoute(
   client: WordPressClient,
-  input: ApiRouteInput
+  input: ApiRouteInput,
+  cache?: MetadataCache
 ): Promise<ApiRouteResult> {
   const domain = normalizeRestApiDomain(input.domain);
   const requestPath = normalizeApiRoutePath(input.apiPath);
   validateDisclosureInput(input, requestPath);
+  if (input.refresh !== undefined && typeof input.refresh !== "boolean") throw new TypeError("refresh must be a boolean.");
+  if (input.propertyPath !== undefined && (!Array.isArray(input.propertyPath) || input.propertyPath.length < 1 || input.propertyPath.length > 20
+    || input.propertyPath.some((key) => typeof key !== "string" || !key || ["__proto__", "constructor", "prototype"].includes(key))
+    || input.names?.length !== 1 || input.detail !== "full" || !["fields", "arguments"].includes(input.section ?? ""))) {
+    throw new TypeError("propertyPath requires one name, fields/arguments and detail=full; use 1 to 20 safe property names.");
+  }
   const apiPath = requestPath === "" ? "wp-json" : `wp-json/${requestPath}`;
   const method = requestPath === "" ? "GET" : "OPTIONS";
-  const response = await client.requestApiPath(requestPath, { method });
+  const response = cache ? await cache.get(`${domain}|${method}|${requestPath}`, () => client.requestApiPath(requestPath, { method }), input.refresh)
+    : await client.requestApiPath(requestPath, { method });
   const detail = input.detail ?? "overview";
   const selected = input.section === "arguments" || input.section === "fields";
   return {
@@ -444,7 +457,7 @@ export async function getApiRoute(
     url: `https://${domain}/${apiPath}${requestPath === "" ? "/" : ""}`,
     method,
     detail,
-    schema: selected ? selectApiDefinitions(response.data, input)
+    schema: selected ? selectNestedDefinitions(selectApiDefinitions(response.data, input), input.propertyPath)
       : input.section === "routes" ? describeApiOverview(response.data, input, requestPath)
       : detail === "overview" ? describeApiOverview(response.data, input, requestPath)
       : detail === "full"
@@ -460,4 +473,30 @@ export async function getApiRoute(
           : "Use section=arguments + httpMethod, or section=fields, to list names; add names + detail=full for exact definitions."
     } : {})
   };
+}
+
+/** 精确返回嵌套字段完整定义，同时保留祖先约束，避免省略 required、枚举或重复组边界。 */
+function selectNestedDefinitions(selection: unknown, path: string[] | undefined): unknown {
+  if (!path) return selection;
+  const result = selection as { items: Array<{ definition: unknown }> };
+  if (result.items.length !== 1) throw new TypeError("propertyPath must select exactly one definition; remove conflicting filters or pagination.");
+  return { ...result, items: result.items.map((entry) => {
+    let definition = entry.definition;
+    const ancestors: Record<string, unknown>[] = [];
+    for (const key of path) {
+      if (!isRecord(definition)) throw new TypeError("Invalid nested definition.");
+      const { properties: _properties, items, ...constraints } = definition;
+      ancestors.push(constraints);
+      if (definition.type === "array") {
+        if (!isRecord(items)) throw new TypeError("Array schema has no object items.");
+        const { properties: _itemProperties, ...itemConstraints } = items;
+        ancestors.push(itemConstraints);
+        definition = items;
+      }
+      const properties = isRecord(definition) && isRecord(definition.properties) ? definition.properties : {};
+      if (!Object.hasOwn(properties, key)) throw new TypeError(`Unknown nested property: ${key}.`);
+      definition = properties[key];
+    }
+    return { ...entry, propertyPath: path, ancestors, definition };
+  }) };
 }

@@ -1,5 +1,6 @@
 import { type UploadMediaOptions, type ListResult, WordPressClient } from "../../wordpress/client.js";
 import { assertPositiveId, assertPerPage, assertUniquePositiveIds } from "../shared/validation.js";
+import { projectResource, resolveProjection } from "../shared/projection.js";
 
 /** 媒体批量导入输入，每个条目使用与单文件上传相同的字段。 */
 export interface MediaBatchImportInput {
@@ -321,6 +322,8 @@ export async function deleteMedia(client: WordPressClient, input: MediaDeleteInp
 
 /** 媒体上传工具接收的 MCP 风格输入。 */
 export interface MediaUploadInput {
+  /** 默认 full 保留兼容实体；summary 仅返回上游实际提供的附件回执字段。 */
+  detail?: "summary" | "full";
   /** 创建附件时关联的文章 ID；0 表示不关联，省略保持默认行为。 */
   post?: number;
   /** 上传完成时设置的 Jelly Editor 媒体分类 ID 列表。 */
@@ -356,6 +359,8 @@ export interface MediaUploadPayload {
 
 /** 媒体替代文本更新工具接收的 MCP 风格输入。 */
 export interface MediaAltUpdateInput {
+  /** 默认 full 保持兼容；summary 返回附件 ID、URL、alt 及分类等必要字段。 */
+  detail?: "summary" | "full";
   /** 要更新的正安全整数媒体附件 ID。 */
   mediaId: number;
   /** 要写入的媒体替代文本，允许空字符串用于清除现有内容。 */
@@ -375,6 +380,7 @@ export async function uploadMedia(
   client: WordPressClient,
   input: MediaUploadInput
 ): Promise<MediaUploadPayload> {
+  const fields = resolveProjection({ detail: input.detail }, ["id", "source_url", "alt_text", "media_type", "mime_type", "media_category", "post"], "full");
   if (!input.filePath) {
     throw new Error("Media filePath is required.");
   }
@@ -388,7 +394,7 @@ export async function uploadMedia(
     categories: input.categories
   }).filter(([, value]) => value !== undefined && value !== "")) as UploadMediaOptions;
   if (input.post !== undefined) assertMediaParent(input.post);
-  return client.uploadMediaFromFile<MediaUploadPayload>(input.filePath, options);
+  return projectResource(await client.uploadMediaFromFile<MediaUploadPayload>(input.filePath, options), fields);
 }
 
 /** 按附件 ID 更新 WordPress 媒体替代文本，空字符串会清除现有内容。 */
@@ -396,12 +402,13 @@ export async function updateMediaAlt(
   client: WordPressClient,
   input: MediaAltUpdateInput
 ): Promise<MediaAltUpdatePayload> {
+  const fields = resolveProjection({ detail: input.detail }, ["id", "source_url", "alt_text"], "full");
   assertPositiveId(input.mediaId, "Media id");
   if (typeof input.altText !== "string") {
     throw new Error("Media altText must be a string.");
   }
-  return client.update<MediaAltUpdatePayload>("media", input.mediaId, {
+  return projectResource(await client.update<MediaAltUpdatePayload>("media", input.mediaId, {
     alt_text: input.altText
-  });
+  }, fields ? { _fields: fields.join(",") } : undefined), fields);
 }
 

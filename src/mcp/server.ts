@@ -9,6 +9,10 @@ import { z } from "zod";
 import { executeWpApiTool, type WpApiToolContext, type WpApiToolInput, type WpApiToolName } from "./tool-router.js";
 import { normalizeRestApiDomain } from "./tools/api-route.js";
 import { WP_STRUCTURE_NAMES, WP_STRUCTURE_SECTIONS } from "./tools/structures.js";
+import { WP_API_SERVER_INSTRUCTIONS } from "./instructions.js";
+import { isToolEnabled, validateToolGroups } from "./tool-groups.js";
+import { toolError } from "./shared/tool-error.js";
+import { getMetadataCache } from "./metadata-cache.js";
 
 /** 判断站点地址是否是适合作为 WordPress 根地址的 HTTP(S) URL。 */
 function isSafeSiteUrl(value: string): boolean {
@@ -141,8 +145,8 @@ const nonBlankStringSchema = z.string().min(1).refine(
 
 /** 所有需要连接 WordPress 站点的工具都支持的通用输入字段。 */
 const globalInputShape = {
-  client: nonBlankStringSchema.describe("Required saved wp-api client name to use for this call."),
-  siteUrl: siteUrlSchema.optional().describe("Temporary same-origin site URL override for this call.")
+  client: nonBlankStringSchema.describe("Saved client name (required)."),
+  siteUrl: siteUrlSchema.optional().describe("Optional same-origin site URL override.")
 };
 
 /** Post 类型资源 create/update 使用的输入字段。 */
@@ -157,7 +161,7 @@ const postResourceBodyShape = {
   gutenberg: z.boolean().optional().describe("Convert resolved HTML content to WordPress Gutenberg block markup before upload."),
   featuredMedia: z.number().int().nonnegative().optional().describe("Featured media attachment ID; use 0 to clear the current featured image."),
   categories: z.array(z.number().int().positive()).optional().describe("Category IDs. Maps to categories for posts and product_cat for products; use an empty array to clear assignments. Not supported by pages."),
-  meta: z.record(z.unknown()).optional().describe("Registered WordPress REST meta fields. Send only changed keys; null deletes a value, arrays replace the entire field, and omitted keys are preserved."),
+  meta: z.record(z.unknown()).optional().describe("Registered REST meta: changed keys only; null deletes, arrays replace, omitted keys stay."),
   metaFile: nonBlankStringSchema.optional().describe("Local JSON file containing the complete registered WordPress REST meta object. Do not provide together with meta.")
 };
 
@@ -167,7 +171,7 @@ const taxonomyResourceBodyShape = {
   slug: z.string().optional().describe("Taxonomy term slug."),
   description: z.string().optional().describe("Taxonomy term description."),
   parent: z.number().int().nonnegative().optional().describe("Parent ID for hierarchical categories and product categories; use 0 to remove the parent. Not supported by product tags."),
-  meta: z.record(z.unknown()).optional().describe("Registered WordPress REST term meta fields. Send only changed keys; null deletes, arrays replace the entire field, and omitted keys are preserved."),
+  meta: z.record(z.unknown()).optional().describe("Registered term meta: changed keys only; null deletes, arrays replace, omitted keys stay."),
   metaFile: nonBlankStringSchema.optional().describe("Local JSON file containing the complete registered WordPress REST term meta object. Do not provide together with meta.")
 };
 
@@ -258,13 +262,18 @@ const elementorEditOperationSchema = z.discriminatedUnion("op", [
 function createToolCallback(toolName: WpApiToolName, context: WpApiToolContext) {
   const structuredOnly = toolName === "wp_structure_get"
     || toolName === "wp_api_route";
-  return async (input: WpApiToolInput) => measureToolCall(toolName, async () => toToolResult(
+  return async (input: WpApiToolInput) => measureToolCall(toolName, async () => {
+    try { return await toToolResult(
     toolName,
     await executeWpApiTool(toolName, input, context),
     context,
     structuredOnly,
     typeof input.id === "number" ? input.id : undefined
-  ));
+    ); } catch (error) {
+      const failure = toolError(error);
+      return { isError: true, content: [{ type: "text" as const, text: JSON.stringify(failure) }] };
+    }
+  });
 }
 
 /** 注册一个 Elementor MCP 工具。 */
@@ -293,6 +302,26 @@ function registerElementorTool(
 export function registerWpApiTools(server: McpServer, context: WpApiToolContext = {}): void {
   // 每次注册获得独立上下文，同一个外部配置对象不能导致两个服务器共享结果 ID。
   context = { ...context };
+  validateToolGroups(context.toolGroups);
+  getMetadataCache(context);
+  if (context.outputMode !== undefined && !["legacy", "structured", "text"].includes(context.outputMode)) throw new TypeError("Invalid outputMode.");
+  const originalServer = server;
+  /** 本项目注册入口使用 Zod 字段映射，保留 SDK 回调及配置的静态类型。 */
+  const registerTool = originalServer.registerTool<z.ZodRawShape, z.ZodRawShape>;
+  // 只拦截注册入口，不改变原服务器方法绑定或已创建的协议实例。
+  server = new Proxy(server, {
+    /** 跳过未启用的领域注册；基础工具始终存在，完整配置完全兼容。 */
+    get(target, property, receiver) {
+      if (property !== "registerTool") return Reflect.get(target, property, receiver);
+      /** 只过滤工具名称并调整文本模式输出契约，不改变回调输入或绑定。 */
+      return (...[name, definition, callback]: Parameters<typeof registerTool>) => {
+        if (isToolEnabled(name, context.toolGroups)) {
+          return registerTool.call(originalServer, name, { ...definition, ...(context.outputMode === "text" ? { outputSchema: undefined } : {}) }, callback);
+        }
+        return undefined;
+      };
+    }
+  });
   getResultStore(context);
   server.registerTool("wp_result_read", {
     title: "Read a stored result slice",
@@ -370,7 +399,11 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         /** 按业务 HTTP 方法筛选参数，不改变读取元数据使用的 OPTIONS 方法。 */
         httpMethod: z.string().regex(/^[A-Za-z]+$/).optional().describe("Filter arguments by HTTP method, e.g. POST; not the metadata request method."),
         /** 精确选择顶层参数或字段，完整模式保留其所有嵌套约束。 */
-        names: z.array(nonBlankStringSchema).min(1).max(100).optional().describe("Exact top-level argument/field names. Combine with detail=full to read their complete nested definitions.")
+        names: z.array(nonBlankStringSchema).min(1).max(100).optional().describe("Exact top-level argument/field names. Combine with detail=full to read their complete nested definitions."),
+        /** 后台约束变化后可强制刷新公共元数据；缓存不包含任何认证信息。 */
+        refresh: z.boolean().optional().describe("Bypass the public metadata cache after schema changes or constraint errors."),
+        /** 单字段完整定义内部的嵌套路径，返回完整子树及祖先约束。 */
+        propertyPath: z.array(nonBlankStringSchema).min(1).max(20).optional().describe("Nested property names inside one selected name; requires detail=full and fields/arguments. Array items are traversed automatically; ancestor constraints are preserved.")
       },
       outputSchema
     },
@@ -411,6 +444,8 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         status: z.string().optional().describe("Resource status filter."),
         include: z.array(z.number().int().positive()).optional().describe("Optional resource ID whitelist."),
         outputFile: nonBlankStringSchema.optional().describe("Optional post or taxonomy CSV output path. Exports every match independently of page and perPage."),
+        /** 仅导出模式省略内联预览，避免重复读取第一页。 */
+        exportOnly: z.boolean().optional().describe("Requires outputFile. Skip the preview request and return only exportOnly=true and export metadata; page/perPage do not limit the export."),
         overwrite: z.boolean().optional().describe("Set true to atomically replace an existing outputFile after the export succeeds. Defaults to false.")
       },
       outputSchema
@@ -541,11 +576,13 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     "wp_menu_list",
     {
       title: "List WordPress navigation menus",
-      description: "List one page of classic WordPress navigation menus and return every menu location registered by the active theme with its assigned menu ID.",
+      description: "List one page of classic WordPress navigation menus. Theme locations are included by default; disable includeLocations when they are not needed to save a request.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_menu_list,
       inputSchema: {
         ...globalInputShape,
         search: z.string().optional().describe("Optional menu name search text."),
+        /** 默认保留主题位置查询，显式 false 时省略查询和返回字段。 */
+        includeLocations: z.boolean().optional().describe("Default true. Set false to skip theme locations; locations is then omitted."),
         page: z.number().int().positive().optional().describe("Menu result page; defaults to 1."),
         perPage: z.number().int().min(1).max(100).optional().describe("Menus per page, from 1 to 100.")
       },
@@ -558,11 +595,23 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     "wp_menu_get",
     {
       title: "Get WordPress navigation menu",
-      description: "Get one classic WordPress navigation menu and all of its menu items in menu_order order with editable raw values.",
+      description: "Get a classic menu with editable raw items in menu_order order. Default reads all items for compatibility. Use page/perPage or allItems=false for one page; includeItems=false reads only the menu. Paginated items retain full fields and parent IDs; pagination is not a snapshot.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_menu_get,
       inputSchema: {
         ...globalInputShape,
-        id: z.number().int().positive().describe("Menu term ID.")
+        id: z.number().int().positive().describe("Menu term ID."),
+        /** 仅读取菜单时省略 items，不允许再传菜单项分页参数。 */
+        includeItems: z.boolean().optional().describe("Default true. False omits items; cannot combine with allItems/page/perPage."),
+        /** 指定项读取保留完整编辑数据并校验菜单归属。 */
+        itemId: z.number().int().positive().optional().describe("Read one item and verify menu membership; cannot combine with pagination/allItems/includeItems=false."),
+        /** 摘要保留定位、来源、层级和状态；默认 full。 */
+        detail: z.enum(["summary", "full"]).optional().describe("Default full. Summary retains identity, hierarchy, source, title, URL and status."),
+        /** 默认完整读取兼容旧调用；显式分页避免遍历全部菜单项。 */
+        allItems: z.boolean().optional().describe("Default true without pagination, false with page/perPage. True cannot combine with page/perPage."),
+        /** 单页模式的页码，保持菜单项原始父子关系。 */
+        page: z.number().int().positive().optional().describe("Item page, default 1 in paginated mode."),
+        /** 单页模式的页面大小，完整模式固定每页 100 条聚合。 */
+        perPage: z.number().int().min(1).max(100).optional().describe("Items per page, default 20 in paginated mode. Response includes total, returned, nextPage and complete.")
       },
       outputSchema
     },
@@ -713,6 +762,8 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         perPage: z.number().int().refine(isValidPerPage, "SEO items per page must be between 1 and 100.").optional().describe("Inline results per page, between 1 and 100."),
         include: z.array(z.number().int().positive()).optional().describe("Optional resource ID whitelist."),
         outputFile: nonBlankStringSchema.optional().describe("Optional local CSV output path. Exports every match, independently of page and perPage."),
+        /** 仅导出模式省略 SEO 列表预览，保留全量导出的既有字段。 */
+        exportOnly: z.boolean().optional().describe("Requires outputFile. Skip the preview request and return only exportOnly=true and export metadata; page/perPage do not limit the export."),
         overwrite: z.boolean().optional().describe("Set true to atomically replace an existing outputFile after the export succeeds. Defaults to false.")
       },
       outputSchema
@@ -754,6 +805,10 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         ...globalInputShape,
         resource: postResourceSchema.describe("Post-type resource: posts, pages, or products."),
         action: z.enum(["list", "add", "update", "remove"]).describe("Link operation to perform."),
+        /** 仅列表动作可使用的有界窗口；省略窗口保持兼容全量列表。 */
+        offset: z.number().int().nonnegative().optional().describe("List only: zero-based offset after exact href/text filtering."),
+        /** 显式分页默认 20 条，最大 100 条。 */
+        limit: z.number().int().min(1).max(100).optional().describe("List only: page size; default 20 when offset is supplied. Follow nextOffset."),
         id: z.number().int().positive().describe("Resource ID (post, page, or product)."),
         text: z.string().min(1).optional().describe("Add: exact visible text to link. Update/remove: optional anchor text filter."),
         href: z.string().min(1).optional().describe("Add: new link URL. Update/remove: existing link URL to locate."),
@@ -986,6 +1041,8 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       inputSchema: {
         ...globalInputShape,
         filePath: z.string().min(1).describe("Local .avif, .gif, .jpeg, .jpg, .png, or .webp path readable by the MCP server process. JPEG and PNG are uploaded as WebP."),
+        /** 上传完成后按实际返回值裁剪回执，不改变上传及失败清理。 */
+        detail: z.enum(["summary", "full"]).optional().describe("Default full; summary returns actual attachment identity, URL, alt and classification fields."),
         /** 创建附件时关联的文章 ID，0 表示不关联。 */
         post: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional().describe("Parent post ID set in the initial upload; 0 leaves it unattached."),
         /** 上传后立即随元数据设置的媒体分类 ID。 */
@@ -1009,7 +1066,9 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       inputSchema: {
         ...globalInputShape,
         mediaId: z.number().int().positive().describe("Media attachment ID."),
-        altText: z.string().describe("Replacement media alt text; use an empty string to clear it.")
+        altText: z.string().describe("Replacement media alt text; use an empty string to clear it."),
+        /** 按实际响应生成摘要，不回显未核实的提交值。 */
+        detail: z.enum(["summary", "full"]).optional().describe("Default full; summary returns actual id, source_url and alt_text.")
       },
       outputSchema
     },
@@ -1110,7 +1169,9 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         ipinfoToken: z.string().regex(/^[a-zA-Z0-9]*$/).optional().describe("IPInfo token; use an empty string to clear it."),
         redirectSlug: z.string().optional().describe("Success redirect path; use an empty string to disable redirects."),
         smtpEnabled: z.boolean().optional().describe("Enable custom SMTP delivery."),
-        smtp: inquirySmtpSchema.optional().describe("Selected SMTP fields to update.")
+        smtp: inquirySmtpSchema.optional().describe("Selected SMTP fields to update."),
+        /** 摘要仅提供本次修改字段的上游实际值，秘密值始终脱敏。 */
+        detail: z.enum(["summary", "full"]).optional().describe("Default full redacted settings; summary returns only changed fields actually returned by the server.")
       },
       outputSchema
     },
@@ -1126,6 +1187,8 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       inputSchema: {
         ...globalInputShape,
         search: z.string().optional().describe("Search submission content, page title, or country."),
+        /** 摘要保留原有分页和定位字段，全文模式适合批量正文分析。 */
+        detail: z.enum(["summary", "full"]).optional().describe("Default full for compatibility. Summary omits submission content; full reads content in the same page without per-item calls. is_read does not mean processed."),
         page: z.number().int().positive().optional().describe("Page number."),
         perPage: z.number().int().min(1).max(100).optional().describe("Items per page."),
         startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Inclusive start date in YYYY-MM-DD format."),
@@ -1262,11 +1325,14 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
   }
 }
 
-/** 创建已经注册 wp-api 工具的 MCP server 实例。 */
+/** 创建已经注册 wp-api 工具的 MCP server 实例，并在初始化响应中提供服务级调用指引。 */
 export function createWpApiMcpServer(context: WpApiToolContext = {}): McpServer {
   const server = new McpServer({
     name: "wp-api",
     version: "2.3.0"
+  }, {
+    /** 向 MCP 客户端说明跨工具工作流、结果读取和写入恢复约定。 */
+    instructions: WP_API_SERVER_INSTRUCTIONS
   });
   registerWpApiTools(server, context);
   return server;

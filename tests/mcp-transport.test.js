@@ -8,9 +8,11 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { createWpApiMcpServer } from "../build/mcp/server.js";
+import { WP_API_SERVER_INSTRUCTIONS } from "../build/mcp/instructions.js";
 import { WP_API_TOOL_NAMES } from "../build/mcp/tool-router.js";
 
-test("MCP transport 完成工具发现、结构化成功响应和标准错误响应", async (t) => {
+/** 验证初始化指引通过真实协议握手送达客户端，并保持工具发现及响应契约。 */
+test("MCP transport 完成服务指引初始化、工具发现、结构化成功响应和标准错误响应", async (t) => {
   const configDir = await mkdtemp(path.join(os.tmpdir(), "wp-api-mcp-transport-"));
   t.after(() => rm(configDir, { recursive: true, force: true }));
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -23,6 +25,9 @@ test("MCP transport 完成工具发现、结构化成功响应和标准错误响
     await client.close();
     await server.close();
   });
+
+  assert.ok(WP_API_SERVER_INSTRUCTIONS.trim().length > 0);
+  assert.equal(client.getInstructions(), WP_API_SERVER_INSTRUCTIONS);
 
   const tools = await client.listTools();
   assert.equal(tools.tools.length, WP_API_TOOL_NAMES.length);

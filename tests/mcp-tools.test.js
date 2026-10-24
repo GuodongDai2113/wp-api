@@ -191,8 +191,6 @@ test("REST schema 工具读取路由索引和指定接口的 OPTIONS 定义", as
 
   assert.deepEqual(calls, [
     { url: "https://example.com/wp-json/", method: "GET", authorization: undefined },
-    { url: "https://example.com/wp-json/", method: "GET", authorization: undefined },
-    { url: "https://example.com/wp-json/wp/v2/product", method: "OPTIONS", authorization: undefined },
     { url: "https://example.com/wp-json/wp/v2/product", method: "OPTIONS", authorization: undefined }
   ]);
   assert.deepEqual(index, {
@@ -555,7 +553,7 @@ test("executeWpApiTool 分发资源计数和 batch 创建更新", async () => {
   assert.deepEqual(calls[0], {
     kind: "list",
     route: "posts",
-    query: { page: 1, per_page: 100, _fields: "id" }
+    query: { page: 1, per_page: 1, _fields: "id" }
   });
   assert.equal(calls[1].options.body.requests[0].path, "/wp/v2/posts?_fields=id,status");
   assert.equal(calls[2].options.body.requests[0].path, "/wp/v2/posts/4?_fields=id,status");

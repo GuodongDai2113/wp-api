@@ -122,6 +122,8 @@ export interface ResourceListInput extends ResourceQueryInput {
   perPage?: number;
   /** 可选全量 CSV 输出路径。 */
   outputFile?: string;
+  /** 仅导出全部匹配记录，省略列表预览请求；必须同时提供 outputFile。 */
+  exportOnly?: boolean;
   /** 是否在导出全部成功后原子替换已存在的输出文件。 */
   overwrite?: boolean;
 }
@@ -266,6 +268,14 @@ export interface ResourceExportResult {
   rows: number;
   /** 实际成功读取并写入的分页数。 */
   totalPages: number;
+}
+
+/** 仅导出模式的返回结构；省略未查询的 items 和 pagination，不用空集合伪装预览。 */
+export interface ResourceExportOnlyResult {
+  /** 标记本次调用未查询内联预览。 */
+  exportOnly: true;
+  /** 实际写出的文件、行数与读取页数。 */
+  export: ResourceExportResult;
 }
 
 /** 资源列表工具返回结构。 */
@@ -624,7 +634,7 @@ function assertBatchItemHasNoLocalFiles(item: ResourceBatchBodyInput, index: num
   }
 }
 
-/** 读取资源总数和按指定分页大小计算的总页数。 */
+/** 仅请求一个资源 ID 获取总数，再按调用方指定的分页大小计算总页数。 */
 export async function countResource(client: WordPressClient, input: ResourceCountInput): Promise<ResourceCountResult> {
   const config = getResourceTargetConfig(input.target);
   if (input.target.type === "taxonomy" && input.status !== undefined) {
@@ -634,14 +644,14 @@ export async function countResource(client: WordPressClient, input: ResourceCoun
   assertUniquePositiveIds(input.include, "Include");
   const perPage = input.perPage ?? 100;
   const result = await client.list<WordPressResourceEntity>(config.route, {
-    ...buildResourceQuery(input, { page: 1, perPage }),
+    ...buildResourceQuery(input, { page: 1, perPage: 1 }),
     _fields: "id"
   });
-  return { target: input.target, total: result.pagination.total, totalPages: result.pagination.totalPages, perPage };
+  return { target: input.target, total: result.pagination.total, totalPages: Math.ceil(result.pagination.total / perPage), perPage };
 }
 
-/** 查询一页资源，并可独立导出全部匹配资源。 */
-export async function listResource(client: WordPressClient, input: ResourceListInput): Promise<ResourceListResult> {
+/** 查询一页资源并可全量导出；仅导出模式跳过预览请求，保留完整可回导字段。 */
+export async function listResource(client: WordPressClient, input: ResourceListInput): Promise<ResourceListResult | ResourceExportOnlyResult> {
   const config = getResourceTargetConfig(input.target);
   if (input.target.type === "taxonomy" && input.status !== undefined) {
     throw new Error("Taxonomy resource queries do not support status.");
@@ -651,6 +661,9 @@ export async function listResource(client: WordPressClient, input: ResourceListI
   assertUniquePositiveIds(input.include, "Include");
   if (input.outputFile !== undefined && input.outputFile.trim().length === 0) throw new Error("Resource CSV outputFile must not be blank.");
   if (input.overwrite !== undefined && input.outputFile === undefined) throw new Error("Resource CSV overwrite requires outputFile.");
+  if (input.exportOnly !== undefined && typeof input.exportOnly !== "boolean") throw new Error("exportOnly must be a boolean.");
+  if (input.exportOnly && input.outputFile === undefined) throw new Error("Resource CSV exportOnly requires outputFile.");
+  if (input.exportOnly) return { exportOnly: true, export: await exportResourceCsv(client, input) };
   const result = await client.list<WordPressResourceEntity>(config.route, {
     ...buildResourceQuery(input),
     page: input.page,

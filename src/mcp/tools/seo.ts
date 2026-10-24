@@ -76,6 +76,8 @@ export interface ResourceSeoListInput {
   include?: number[];
   /** 可选全量 CSV 输出路径。 */
   outputFile?: string;
+  /** 仅导出全部匹配记录，不查询列表预览；必须同时提供 outputFile。 */
+  exportOnly?: boolean;
   /** 是否在导出全部成功后原子替换已存在的输出文件。 */
   overwrite?: boolean;
 }
@@ -112,6 +114,14 @@ export interface ResourceSeoExportResult {
   rows: number;
   /** 实际成功读取并写入的分页数。 */
   totalPages: number;
+}
+
+/** SEO 仅导出模式的返回结构，省略未执行的预览与分页。 */
+export interface ResourceSeoExportOnlyResult {
+  /** 标记本次调用仅生成导出文件。 */
+  exportOnly: true;
+  /** 实际写出的文件、行数与读取页数。 */
+  export: ResourceSeoExportResult;
 }
 
 /** SEO 列表工具返回结果。 */
@@ -189,6 +199,8 @@ function buildSeoMeta(item: ResourceSeoUpdateItem): Record<string, string> {
 
 /** 校验列表分页、include ID 和输出路径等业务输入。 */
 function validateSeoListInput(input: ResourceSeoListInput): void {
+  if (input.exportOnly !== undefined && typeof input.exportOnly !== "boolean") throw new Error("exportOnly must be a boolean.");
+  if (input.exportOnly && input.outputFile === undefined) throw new Error("SEO CSV exportOnly requires outputFile.");
   if (getResourceConfig(input.resource).type === "taxonomy" && input.status !== undefined) {
     throw new Error("Taxonomy resource queries do not support status.");
   }
@@ -327,12 +339,13 @@ export async function updateResourceSeo(
   return extractResourceSeo(input.resource, entity, input.id);
 }
 
-/** 查询当前分页 SEO 数据，并可额外全量导出全部匹配记录。 */
+/** 查询当前分页 SEO 数据并可全量导出；仅导出模式跳过预览请求。 */
 export async function listResourceSeo(
   client: WordPressClient,
   input: ResourceSeoListInput
-): Promise<ResourceSeoListResult> {
+): Promise<ResourceSeoListResult | ResourceSeoExportOnlyResult> {
   validateSeoListInput(input);
+  if (input.exportOnly) return { exportOnly: true, export: await exportSeoCsv(client, input) };
   const config = getResourceConfig(input.resource);
   const result = await client.list<SeoResourceEntity>(config.route, buildSeoListQuery(input));
   const response: ResourceSeoListResult = {
