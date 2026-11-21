@@ -32,12 +32,14 @@
   },
   "files": [
     "build",
+    "db.example.json",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
     "clean": "node -e \"fs.rmSync('build',{recursive:true,force:true})\"",
-    "build": "npm run clean && tsc -p tsconfig.json",
+    "build": "npm run clean && tsc -p tsconfig.json && npm run build:config-css",
+    "build:config-css": "tailwindcss -i ./src/config/config-page.css -o ./build/config/config-page.css --minify",
     "start": "node build/bin/wp-api-mcp.js",
     "prepack": "npm run build",
     "test": "npm run build && node --test",
@@ -48,14 +50,18 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "archiver": "^7.0.1",
+    "mysql2": "^3.24.6",
     "parse5": "^7.3.0",
     "sharp": "^0.35.3",
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
     "@types/archiver": "^6.0.4",
     "@types/node": "^24.0.10",
     "@wordpress/block-serialization-default-parser": "^5.53.0",
+    "daisyui": "^5.8.1",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.8.3"
   }
 }

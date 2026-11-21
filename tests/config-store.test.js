@@ -43,15 +43,16 @@ test("ConfigStore 默认使用用户级目录并允许环境变量覆盖", () =>
 
 test("ConfigStore 加密保存连接且公开列表不含用户名和密码", async (t) => {
   const { configDir, store } = await createStore(t);
-  await store.saveClient({ name: "prod", siteUrl: "https://example.com", username: "secret-user", appPassword: "secret-pass" });
+  await store.saveClient({ name: "prod", siteUrl: "https://example.com", username: "secret-user", appPassword: "secret-pass", corePassword: "secret-core-pass" });
 
   assert.deepEqual(await store.listClients(), [{ name: "prod", siteUrl: "https://example.com" }]);
   assert.deepEqual(await store.listClientsForConfiguration(), [{
-    name: "prod", siteUrl: "https://example.com", username: "secret-user", passwordSet: true
+    name: "prod", siteUrl: "https://example.com", username: "secret-user", passwordSet: true, corePasswordSet: true
   }]);
   const vaultText = await readFile(path.join(configDir, "vault.json"), "utf8");
   assert.equal(vaultText.includes("secret-user"), false);
   assert.equal(vaultText.includes("secret-pass"), false);
+  assert.equal(vaultText.includes("secret-core-pass"), false);
   assert.equal(vaultText.includes("Basic"), false);
   assert.equal((await readFile(path.join(configDir, "vault.key"), "utf8")).trim().length > 0, true);
 });

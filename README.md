@@ -39,7 +39,6 @@ cwd = "C:/absolute/path/to/wp-api"
 
 [mcp_servers.wp_api.env]
 WP_API_ALLOWED_LOCAL_ROOTS = "C:/wordpress-content;D:/wordpress-packages"
-WP_API_CONFIG_DIR = "C:/Users/your-name/.wp-api"
 ```
 
 使用其他 MCP host 时，配置同一个命令、参数、工作目录和环境变量即可。
@@ -52,7 +51,9 @@ WP_API_CONFIG_DIR = "C:/Users/your-name/.wp-api"
 wp-api-config
 ```
 
-命令会在 `127.0.0.1` 的随机端口打开临时配置页，用于添加、测试和删除连接。凭据默认加密保存在 `~/.wp-api/`；配置程序和 MCP 服务必须使用相同的 `WP_API_CONFIG_DIR`。
+命令会在 `127.0.0.1` 的随机端口打开临时配置页，用于添加、测试和删除连接。凭据默认保存在项目根目录 `db.json` 指定的 MySQL 数据库中，首次访问时会自动创建 `users` 表。复制 `db.example.json` 为 `db.json` 后填写连接参数；`db.json` 已被 Git 忽略，禁止提交。
+
+首次切换到 MySQL 时，程序会把 `~/.wp-api/vault.json` 中的现有连接导入数据库，并把原文件保留为 `vault.mysql-backup.json`。只有需要继续使用旧版文件存储时才设置 `WP_API_CONFIG_DIR`。
 
 不要通过对话传递用户名或 Application Password，也不要提交旧版明文配置、密钥或凭据备份。
 
@@ -75,7 +76,8 @@ wp-api-config
 
 | 变量 | 用途 |
 | --- | --- |
-| `WP_API_CONFIG_DIR` | 凭据目录 |
+| `WP_API_DB_CONFIG` | MySQL 配置文件路径；默认使用项目根目录的 `db.json` |
+| `WP_API_CONFIG_DIR` | 兼容旧版文件存储的凭据目录；设置后不会使用 MySQL |
 | `WP_API_ALLOWED_LOCAL_ROOTS` | 允许读写的本地根目录；Windows 使用分号分隔 |
 | `WP_API_TOOL_GROUPS` | 按需启用工具组：`resources,menus,seo,links,media,elementor,packages,inquiry` |
 | `WP_API_OUTPUT_MODE` | 工具输出模式 |
@@ -93,6 +95,7 @@ wp-api-config
 - 本地文件只能位于 MCP 工作目录或 `WP_API_ALLOWED_LOCAL_ROOTS` 中。
 - 删除资源、附件、菜单和分类等操作需要显式确认对应的强制参数。
 - 工具组只控制能力暴露范围，不能替代 WordPress 权限校验。
+- MySQL 用户应限制为仅能访问 `wp_api.users`，并妥善保护数据库和 `db.json` 中的密码。
 - 受管结果会按有效期和容量清理；用户导出文件及 Elementor 工作文件不参与清理。
 
 ## 开发

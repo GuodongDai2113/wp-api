@@ -152,6 +152,8 @@ export interface WordPressClientOptions {
   username: string;
   /** WordPress 应用密码。 */
   appPassword: string;
+  /** Jelly Core 请求签名使用的共享密码；省略时兼容旧版默认值。 */
+  corePassword?: string;
   /** 请求是否使用 WordPress 应用密码认证；默认 basic，公开 schema 查询可使用 none。 */
   authentication?: "basic" | "none";
   /** 可注入的 fetch 实现。 */
@@ -299,7 +301,8 @@ function serializeJsonRequestBody(body: unknown): string {
 function buildJellyRequestHeaders(
   method: string,
   apiPath: string,
-  body: string | Uint8Array
+  body: string | Uint8Array,
+  corePassword: string
 ): Record<string, string> {
   const timestamp = String(Math.floor(Date.now() / 1000));
   const nonce = randomBytes(18).toString("base64url");
@@ -309,7 +312,7 @@ function buildJellyRequestHeaders(
   return {
     "X-Jelly-Timestamp": timestamp,
     "X-Jelly-Nonce": nonce,
-    "X-Jelly-Signature": createHmac("sha256", JELLY_CORE_REST_SECRET).update(payload).digest("hex")
+    "X-Jelly-Signature": createHmac("sha256", corePassword).update(payload).digest("hex")
   };
 }
 
@@ -735,6 +738,8 @@ export class WordPressClient {
   username: string;
   /** WordPress 应用密码。 */
   appPassword: string;
+  /** Jelly Core 请求签名使用的共享密码。 */
+  corePassword: string;
   /** 当前 client 使用应用密码认证还是不携带凭据的公开访问。 */
   authentication: "basic" | "none";
   /** 实际使用的 fetch 实现。 */
@@ -761,6 +766,7 @@ export class WordPressClient {
     baseUrl,
     username,
     appPassword,
+    corePassword = JELLY_CORE_REST_SECRET,
     authentication = "basic",
     fetchImpl,
     verbose = false,
@@ -775,6 +781,7 @@ export class WordPressClient {
     this.baseUrl = normalizeWordPressBaseUrl(baseUrl);
     this.username = username;
     this.appPassword = appPassword;
+    this.corePassword = corePassword;
     this.authentication = authentication;
     this.fetchImpl = fetchImpl ?? fetch;
     this.verbose = verbose;
@@ -1031,7 +1038,7 @@ export class WordPressClient {
     const result = await this.requestApiPath<T>("jelly-core/v1/plugins/update", {
       method: "POST",
       body,
-      headers: buildJellyRequestHeaders("POST", apiPath, serializedBody)
+      headers: buildJellyRequestHeaders("POST", apiPath, serializedBody, this.corePassword)
     });
     return result.data;
   }
@@ -1060,7 +1067,7 @@ export class WordPressClient {
         "Content-Type": "application/zip",
         "Content-Disposition": `attachment; filename="${escapeContentDispositionFilename(filename)}"`,
         "X-Jelly-Theme-Slug": themeSlug,
-        ...buildJellyRequestHeaders("POST", apiPath, fileBytes)
+        ...buildJellyRequestHeaders("POST", apiPath, fileBytes, this.corePassword)
       },
       body: fileBytes as BodyInit
     });
@@ -1085,7 +1092,7 @@ export class WordPressClient {
       {
         method: "POST",
         body,
-        headers: buildJellyRequestHeaders("POST", apiPath, serializedBody)
+        headers: buildJellyRequestHeaders("POST", apiPath, serializedBody, this.corePassword)
       }
     );
 

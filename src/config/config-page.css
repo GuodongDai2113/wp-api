@@ -1,0 +1,36 @@
+@import "tailwindcss" source(none);
+@plugin "daisyui";
+@plugin "daisyui/theme" {
+  name: "wpapi";
+  default: true;
+  color-scheme: light;
+  --color-primary: #0572d1;
+  --color-primary-content: #ffffff;
+  --color-secondary: #e9f3fc;
+  --color-secondary-content: #064f8f;
+  --color-accent: #0572d1;
+  --color-accent-content: #ffffff;
+  --color-neutral: #172033;
+  --color-neutral-content: #ffffff;
+  --color-base-100: #ffffff;
+  --color-base-200: #f4f7fb;
+  --color-base-300: #e4eaf2;
+  --color-base-content: #172033;
+  --color-info: #0572d1;
+  --color-info-content: #ffffff;
+  --color-success: #16875b;
+  --color-success-content: #ffffff;
+  --color-warning: #c56b0a;
+  --color-warning-content: #ffffff;
+  --color-error: #c43d3d;
+  --color-error-content: #ffffff;
+  --radius-selector: 0.65rem;
+  --radius-field: 0.7rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 1;
+  --noise: 0;
+}
+@source "./server.ts";

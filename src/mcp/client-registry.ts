@@ -32,7 +32,11 @@ export async function listStoredClients(
   context: WordPressConnectionContext = {}
 ): Promise<PublicClient[]> {
   const store = new ConfigStore({ configDir: context.configDir });
-  return store.listClients();
+  try {
+    return await store.listClients();
+  } finally {
+    await store.close();
+  }
 }
 
 /** 返回指定已保存 client 的名称和站点地址，不存在时立即报错。 */
@@ -42,7 +46,7 @@ export async function getStoredClient(
 ): Promise<PublicClient> {
   const store = new ConfigStore({ configDir: context.configDir });
   const requestedName = requireNonEmptyString(name, "Client name");
-  const client = await store.getClient(requestedName);
+  const client = await store.getClient(requestedName).finally(() => store.close());
   if (!client) {
     throw new Error(`Client "${requestedName}" not found.`);
   }
@@ -59,7 +63,7 @@ export async function resolveWordPressClient(
 ): Promise<WordPressClient> {
   const requestedClient = requireNonEmptyString(input.client, "Client");
   const store = new ConfigStore({ configDir: context.configDir });
-  const storedClient = await store.getClient(requestedClient);
+  const storedClient = await store.getClient(requestedClient).finally(() => store.close());
   if (!storedClient) {
     throw new Error(`Client "${requestedClient}" not found.`);
   }
@@ -80,6 +84,7 @@ export async function resolveWordPressClient(
     baseUrl,
     username: storedClient.username,
     appPassword: storedClient.appPassword,
+    corePassword: storedClient.corePassword,
     fetchImpl: context.fetchImpl,
     logger: context.logger
   });

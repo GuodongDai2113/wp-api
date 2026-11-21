@@ -43,7 +43,9 @@ test("配置服务只监听回环地址并保护页面和 API", async (t) => {
   const pageHtml = await page.text();
   assert.equal(pageHtml.includes(token), false);
   assert.match(pageHtml, /class="layout"/);
-  assert.match(pageHtml, /class="panel form-panel"/);
+  assert.match(pageHtml, /class="panel form-panel card"/);
+  assert.match(pageHtml, /data-theme="wpapi"/);
+  assert.match(pageHtml, /id="corePassword"/);
   assert.equal(pageHtml.includes("旧明文配置迁移"), false);
   const scriptBody = pageHtml.match(/<script[^>]*>([\s\S]*?)<\/script>/)?.[1] ?? "";
   assert.doesNotThrow(() => new Function(scriptBody));
@@ -66,7 +68,7 @@ test("配置 API 完成新增、编辑、测试和删除且从不返回密码", 
   const { configDir, service, token } = await createService(t, { fetchImpl });
   const createResponse = await callApi(service, token, "/api/clients", {
     method: "POST",
-    body: JSON.stringify({ name: "prod", siteUrl: "https://example.com/wordpress/", username: "editor", appPassword: "first-pass" })
+    body: JSON.stringify({ name: "prod", siteUrl: "https://example.com/wordpress/", username: "editor", appPassword: "first-pass", corePassword: "first-core-pass" })
   });
   assert.equal(createResponse.status, 200);
   assert.equal((await createResponse.text()).includes("first-pass"), false);
@@ -83,8 +85,12 @@ test("配置 API 完成新增、编辑、测试和删除且从不返回密码", 
   const list = await listResponse.json();
   assert.equal("activeClient" in list, false);
   assert.equal(list.clients[0].passwordSet, true);
+  assert.equal(list.clients[0].corePasswordSet, true);
   assert.equal("appPassword" in list.clients[0], false);
-  assert.equal((await new ConfigStore({ configDir }).getClient("production")).appPassword, "first-pass");
+  assert.equal("corePassword" in list.clients[0], false);
+  const storedClient = await new ConfigStore({ configDir }).getClient("production");
+  assert.equal(storedClient.appPassword, "first-pass");
+  assert.equal(storedClient.corePassword, "first-core-pass");
 
   assert.equal((await callApi(service, token, "/api/clients/production", { method: "DELETE" })).status, 200);
   assert.deepEqual(await new ConfigStore({ configDir }).listClients(), []);

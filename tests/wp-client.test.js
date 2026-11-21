@@ -77,7 +77,7 @@ test("WordPressClient uploads with verified media categories and rolls back igno
 });
 
 /** 校验 Jelly Core 请求头确实绑定了方法、路由、时间戳、Nonce 与原始请求体。 */
-function assertJellySignature(init, route) {
+function assertJellySignature(init, route, corePassword = JELLY_CORE_REST_SECRET) {
   const timestamp = init.headers["X-Jelly-Timestamp"];
   const nonce = init.headers["X-Jelly-Nonce"];
   const bodyHash = createHash("sha256").update(init.body).digest("hex");
@@ -86,7 +86,7 @@ function assertJellySignature(init, route) {
   assert.match(nonce, /^[A-Za-z0-9_-]{8,128}$/);
   assert.equal(
     init.headers["X-Jelly-Signature"],
-    createHmac("sha256", JELLY_CORE_REST_SECRET).update(payload).digest("hex")
+    createHmac("sha256", corePassword).update(payload).digest("hex")
   );
 }
 
@@ -390,10 +390,12 @@ test("WordPressClient accepts a successful empty JSON response", async () => {
 
 test("WordPressClient signs a Jelly Core plugin update with the exact JSON body", async () => {
   const calls = [];
+  const corePassword = "site-specific-core-password";
   const client = new WordPressClient({
     baseUrl: "https://example.com",
     username: "admin",
     appPassword: "secret",
+    corePassword,
     fetchImpl: async (url, init) => {
       calls.push({ url, init });
       return new Response(JSON.stringify({ success: true, action: "updated" }), {
@@ -410,7 +412,7 @@ test("WordPressClient signs a Jelly Core plugin update with the exact JSON body"
     plugin_name: "jelly-form",
     package_url: "https://example.com/jelly-form.zip"
   });
-  assertJellySignature(calls[0].init, "/jelly-core/v1/plugins/update");
+  assertJellySignature(calls[0].init, "/jelly-core/v1/plugins/update", corePassword);
 });
 
 test("WordPressClient pushes a local theme zip directly to jelly-core", async () => {
