@@ -102,19 +102,27 @@ wp-api-config
 
 ```bash
 npm run build
-npm test
 npm pack --dry-run
 ```
 
-新增或修改函数、属性和类时，需要提供完整的中文注释。安全相关改动应同时添加回归测试。
+配置页面前端位于 `apps/config-ui`，使用 Vite、TypeScript、Tailwind CSS 和 daisyUI。运行开发服务器：
+
+```bash
+npm run dev:config-ui
+```
+
+需要联调配置 API 时，先启动 `wp-api-config` 并取得它输出的本地 origin，再设置 `WP_API_CONFIG_API_ORIGIN` 后启动 Vite。开发代理会把 `/api` 请求转发到该 origin；浏览器打开 Vite 地址时需要沿用配置命令生成的 `#token=...` fragment。
+
+新增或修改函数、属性和类时，需要提供完整的中文注释。
 
 源码主要位于：
 
-- `src/bin`：命令行入口
-- `src/config`：连接配置与本地配置服务
-- `src/mcp`：MCP 服务、工具路由与工具实现
-- `src/wordpress`：WordPress 领域能力
-- `src/shared`：通用文件和对象处理能力
+- `apps/config-ui`：Vite 配置页面前端
+- `bin`：命令行入口
+- `config`：连接配置与本地配置服务
+- `mcp`：MCP 服务、工具路由与工具实现
+- `wordpress`：WordPress 领域能力
+- `shared`：通用文件和对象处理能力
 
 ## License
 

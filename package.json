@@ -24,7 +24,7 @@
   },
   "type": "module",
   "engines": {
-    "node": ">=20.9"
+    "node": ">=20.19"
   },
   "bin": {
     "wp-api-mcp": "./build/bin/wp-api-mcp.js",
@@ -38,14 +38,13 @@
   ],
   "scripts": {
     "clean": "node -e \"fs.rmSync('build',{recursive:true,force:true})\"",
-    "build": "npm run clean && tsc -p tsconfig.json && npm run build:config-css",
-    "build:config-css": "tailwindcss -i ./src/config/config-page.css -o ./build/config/config-page.css --minify",
+    "build": "npm run clean && npm run build:server && npm run build:config-ui",
+    "build:server": "tsc -p tsconfig.json",
+    "build:config-ui": "npm run typecheck:config-ui && vite build --config apps/config-ui/vite.config.ts",
+    "typecheck:config-ui": "tsc -p apps/config-ui/tsconfig.json",
+    "dev:config-ui": "vite --config apps/config-ui/vite.config.ts",
     "start": "node build/bin/wp-api-mcp.js",
-    "prepack": "npm run build",
-    "test": "npm run build && node --test",
-    "test:unit": "node --test",
-    "benchmark:cost": "npm run build && node scripts/benchmark-cost.mjs",
-    "benchmark:result-read": "npm run build && node scripts/benchmark-result-read.mjs"
+    "prepack": "npm run build"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
@@ -56,12 +55,12 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@tailwindcss/cli": "^4.3.5",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/archiver": "^6.0.4",
     "@types/node": "^24.0.10",
-    "@wordpress/block-serialization-default-parser": "^5.53.0",
     "daisyui": "^5.8.1",
     "tailwindcss": "^4.3.5",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "vite": "^7.3.8"
   }
 }
