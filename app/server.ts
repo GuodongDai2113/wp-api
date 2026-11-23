@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ConfigStore, DEFAULT_CORE_PASSWORD } from "../shared/store.js";
+import { ConfigStore } from "../shared/store.js";
 import { WordPressApiError, WordPressClient, normalizeWordPressBaseUrl } from "../wordpress/client.js";
 
 /** 配置请求体允许占用的最大字节数。 */
@@ -59,8 +59,8 @@ interface ClientFormInput {
   username: string;
   /** 新应用密码；编辑时允许省略以保留旧值。 */
   appPassword?: string;
-  /** 新 Jelly Core 共享密码；编辑时允许省略以保留旧值。 */
-  corePassword?: string;
+  /** 新 Chufan 共享密码；编辑时允许省略以保留旧值。 */
+  chufanPassword?: string;
   /** 编辑前的连接名称。 */
   originalName?: string;
 }
@@ -80,18 +80,21 @@ function requireString(value: unknown, fieldName: string): string {
 function parseClientForm(value: unknown, allowMissingPassword: boolean): ClientFormInput {
   if (!isRecord(value)) throw new Error("Request body must be a JSON object.");
   const password = value.appPassword;
-  const corePassword = value.corePassword;
+  const chufanPassword = value.chufanPassword;
   if (!allowMissingPassword && (typeof password !== "string" || password.trim().length === 0)) {
     throw new Error("Application Password must be a non-empty string.");
   }
+  if (!allowMissingPassword && (typeof chufanPassword !== "string" || chufanPassword.trim().length === 0)) {
+    throw new Error("Chufan Password must be a non-empty string.");
+  }
   if (password !== undefined && typeof password !== "string") throw new Error("Application Password must be a string.");
-  if (corePassword !== undefined && typeof corePassword !== "string") throw new Error("Core Password must be a string.");
+  if (chufanPassword !== undefined && typeof chufanPassword !== "string") throw new Error("Chufan Password must be a string.");
   return {
     name: requireString(value.name, "Client name"),
     siteUrl: normalizeWordPressBaseUrl(requireString(value.siteUrl, "Site URL")),
     username: requireString(value.username, "Username"),
     appPassword: password,
-    corePassword,
+    chufanPassword,
     originalName: typeof value.originalName === "string" ? value.originalName : undefined
   };
 }
@@ -257,16 +260,16 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
       if ((request.method === "POST" || request.method === "PUT") && requestUrl.pathname === "/api/clients") {
         const form = parseClientForm(await readJsonBody(request), request.method === "PUT");
         let appPassword = form.appPassword?.trim() ?? "";
-        let corePassword = form.corePassword?.trim() ?? "";
+        let chufanPassword = form.chufanPassword?.trim() ?? "";
         const originalName = form.originalName ?? form.name;
-        if (request.method === "PUT" && (appPassword.length === 0 || corePassword.length === 0)) {
+        if (request.method === "PUT" && (appPassword.length === 0 || chufanPassword.length === 0)) {
           const existing = await store.getClient(originalName);
           if (!existing) throw new Error(`Client "${originalName}" not found.`);
           if (appPassword.length === 0) appPassword = existing.appPassword;
-          if (corePassword.length === 0) corePassword = existing.corePassword;
+          if (chufanPassword.length === 0) chufanPassword = existing.chufanPassword;
         }
-        if (corePassword.length === 0) corePassword = DEFAULT_CORE_PASSWORD;
-        const saved = await store.saveClient({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword, corePassword }, originalName);
+        if (chufanPassword.length === 0) throw new Error("Chufan Password must be provided for a new client.");
+        const saved = await store.saveClient({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword, chufanPassword }, originalName);
         sendJson(response, 200, saved);
         return;
       }
@@ -276,7 +279,7 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
         const client = await store.getClient(decodeURIComponent(clientRoute[1]));
         if (!client) throw new Error("Client not found.");
         try {
-          await new WordPressClient({ baseUrl: client.siteUrl, username: client.username, appPassword: client.appPassword, corePassword: client.corePassword, fetchImpl: options.fetchImpl }).request("users/me", { query: { context: "edit" } });
+          await new WordPressClient({ baseUrl: client.siteUrl, username: client.username, appPassword: client.appPassword, chufanPassword: client.chufanPassword, fetchImpl: options.fetchImpl }).request("users/me", { query: { context: "edit" } });
         } catch (error) {
           sendJson(response, 400, { error: safeErrorMessage(error, true) });
           return;
@@ -292,15 +295,16 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
       if (request.method === "POST" && requestUrl.pathname === "/api/test") {
         const form = parseClientForm(await readJsonBody(request), true);
         let appPassword = form.appPassword?.trim() ?? "";
-        let corePassword = form.corePassword?.trim() ?? "";
-        if (form.originalName && (!appPassword || !corePassword)) {
+        let chufanPassword = form.chufanPassword?.trim() ?? "";
+        if (form.originalName && (!appPassword || !chufanPassword)) {
           const existing = await store.getClient(form.originalName);
           if (!appPassword) appPassword = existing?.appPassword ?? "";
-          if (!corePassword) corePassword = existing?.corePassword ?? "";
+          if (!chufanPassword) chufanPassword = existing?.chufanPassword ?? "";
         }
         if (!appPassword) throw new Error("Application Password must be provided for a connection test.");
+        if (!chufanPassword) throw new Error("Chufan Password must be provided for a connection test.");
         try {
-          await new WordPressClient({ baseUrl: form.siteUrl, username: form.username, appPassword, corePassword: corePassword || DEFAULT_CORE_PASSWORD, fetchImpl: options.fetchImpl }).request("users/me", { query: { context: "edit" } });
+          await new WordPressClient({ baseUrl: form.siteUrl, username: form.username, appPassword, chufanPassword, fetchImpl: options.fetchImpl }).request("users/me", { query: { context: "edit" } });
         } catch (error) {
           sendJson(response, 400, { error: safeErrorMessage(error, true) });
           return;

@@ -22,9 +22,6 @@ const DEFAULT_MAX_PACKAGE_FILE_BYTES = 100 * 1024 * 1024;
 /** 远程插件下载默认允许跟随的最大重定向次数。 */
 const DEFAULT_MAX_REMOTE_REDIRECTS = 3;
 
-/** Jelly Core 当前更新协议使用的固定 HMAC 密钥。 */
-const JELLY_CORE_REST_SECRET = "jellydai-password";
-
 /** 媒体上传允许使用的常见位图扩展名及对应 MIME 类型。 */
 const ALLOWED_MEDIA_CONTENT_TYPES: Readonly<Record<string, string>> = Object.freeze({
   ".avif": "image/avif",
@@ -152,8 +149,8 @@ export interface WordPressClientOptions {
   username: string;
   /** WordPress 应用密码。 */
   appPassword: string;
-  /** Jelly Core 请求签名使用的共享密码；省略时兼容旧版默认值。 */
-  corePassword?: string;
+  /** Chufan 请求签名使用的共享密码。 */
+  chufanPassword: string;
   /** 请求是否使用 WordPress 应用密码认证；默认 basic，公开 schema 查询可使用 none。 */
   authentication?: "basic" | "none";
   /** 可注入的 fetch 实现。 */
@@ -295,14 +292,14 @@ function serializeJsonRequestBody(body: unknown): string {
 }
 
 /**
- * 按 Jelly Core v1 新协议构造绑定方法、路由、时间戳、Nonce 和请求体的 HMAC 请求头。
+ * 按 Chufan v1 协议构造绑定方法、路由、时间戳、Nonce 和请求体的 HMAC 请求头。
  * WordPress 应用密码仍负责用户认证与能力校验，共享密钥只用于请求完整性和防重放。
  */
-function buildJellyRequestHeaders(
+function buildChufanRequestHeaders(
   method: string,
   apiPath: string,
   body: string | Uint8Array,
-  corePassword: string
+  chufanPassword: string
 ): Record<string, string> {
   const timestamp = String(Math.floor(Date.now() / 1000));
   const nonce = randomBytes(18).toString("base64url");
@@ -310,9 +307,9 @@ function buildJellyRequestHeaders(
   const bodyHash = createHash("sha256").update(body).digest("hex");
   const payload = [method.toUpperCase(), route, timestamp, nonce, bodyHash].join("\n");
   return {
-    "X-Jelly-Timestamp": timestamp,
-    "X-Jelly-Nonce": nonce,
-    "X-Jelly-Signature": createHmac("sha256", corePassword).update(payload).digest("hex")
+    "X-Chufan-Timestamp": timestamp,
+    "X-Chufan-Nonce": nonce,
+    "X-Chufan-Signature": createHmac("sha256", chufanPassword).update(payload).digest("hex")
   };
 }
 
@@ -738,8 +735,8 @@ export class WordPressClient {
   username: string;
   /** WordPress 应用密码。 */
   appPassword: string;
-  /** Jelly Core 请求签名使用的共享密码。 */
-  corePassword: string;
+  /** Chufan 请求签名使用的共享密码。 */
+  chufanPassword: string;
   /** 当前 client 使用应用密码认证还是不携带凭据的公开访问。 */
   authentication: "basic" | "none";
   /** 实际使用的 fetch 实现。 */
@@ -766,7 +763,7 @@ export class WordPressClient {
     baseUrl,
     username,
     appPassword,
-    corePassword = JELLY_CORE_REST_SECRET,
+    chufanPassword,
     authentication = "basic",
     fetchImpl,
     verbose = false,
@@ -781,7 +778,7 @@ export class WordPressClient {
     this.baseUrl = normalizeWordPressBaseUrl(baseUrl);
     this.username = username;
     this.appPassword = appPassword;
-    this.corePassword = corePassword;
+    this.chufanPassword = chufanPassword;
     this.authentication = authentication;
     this.fetchImpl = fetchImpl ?? fetch;
     this.verbose = verbose;
@@ -1030,20 +1027,20 @@ export class WordPressClient {
     }
   }
 
-  /** 使用 jelly-core REST API 从远程包 URL 安装或更新插件。 */
-  async jellyCorePluginInstall<T = unknown>(pluginSlug: string, packageUrl: string): Promise<T> {
-    const apiPath = "jelly-core/v1/plugins/update";
+  /** 使用 Chufan REST API 从远程包 URL 安装或更新插件。 */
+  async chufanPluginInstall<T = unknown>(pluginSlug: string, packageUrl: string): Promise<T> {
+    const apiPath = "chufan/v1/plugins/update";
     const body = { plugin_name: pluginSlug, package_url: packageUrl };
     const serializedBody = serializeJsonRequestBody(body);
-    const result = await this.requestApiPath<T>("jelly-core/v1/plugins/update", {
+    const result = await this.requestApiPath<T>(apiPath, {
       method: "POST",
       body,
-      headers: buildJellyRequestHeaders("POST", apiPath, serializedBody, this.corePassword)
+      headers: buildChufanRequestHeaders("POST", apiPath, serializedBody, this.chufanPassword)
     });
     return result.data;
   }
 
-  /** 从本地 .zip 文件上传到媒体库，再通过 jelly-core 安装或更新插件。 */
+  /** 从本地 .zip 文件上传到媒体库，再通过 Chufan 安装或更新插件。 */
   async uploadPluginFromFile<T = unknown>(filePath: string): Promise<T> {
     assertZipFilename(filePath, "Plugin");
     const fileBytes = await readLocalFileWithinLimit(filePath, this.maxPackageFileBytes, "Plugin package");
@@ -1052,7 +1049,7 @@ export class WordPressClient {
     return this.installPluginZipViaMedia<T>(fileBytes, filename);
   }
 
-  /** 读取本地主题 ZIP 文件并直接推送到 jelly-core 安装或覆盖更新。 */
+  /** 读取本地主题 ZIP 文件并直接推送到 Chufan 安装或覆盖更新。 */
   async uploadThemeFromFile<T = unknown>(filePath: string): Promise<T> {
     assertZipFilename(filePath, "Theme");
     const fileBytes = await readLocalFileWithinLimit(filePath, this.maxPackageFileBytes, "Theme package");
@@ -1060,14 +1057,14 @@ export class WordPressClient {
     const filename = basename(filePath);
 
     const themeSlug = filename.replace(/\.zip$/i, "");
-    const apiPath = "jelly-core/v1/themes/install";
+    const apiPath = "chufan/v1/themes/install";
     const result = await this.requestApiPathWithRawBody<T>(apiPath, {
       method: "POST",
       headers: {
         "Content-Type": "application/zip",
         "Content-Disposition": `attachment; filename="${escapeContentDispositionFilename(filename)}"`,
-        "X-Jelly-Theme-Slug": themeSlug,
-        ...buildJellyRequestHeaders("POST", apiPath, fileBytes, this.corePassword)
+        "X-Chufan-Theme-Slug": themeSlug,
+        ...buildChufanRequestHeaders("POST", apiPath, fileBytes, this.chufanPassword)
       },
       body: fileBytes as BodyInit
     });
@@ -1075,13 +1072,13 @@ export class WordPressClient {
     return result.data;
   }
 
-  /** 通过 jelly-core 激活或切换主题状态。 */
+  /** 通过 Chufan 激活或切换主题状态。 */
   async updateThemeStatus<T = unknown>(
     themeSlug: string,
     status: "active" | "inactive",
     replacementTheme?: string
   ): Promise<T> {
-    const apiPath = `jelly-core/v1/themes/${encodeURIComponent(themeSlug)}/status`;
+    const apiPath = `chufan/v1/themes/${encodeURIComponent(themeSlug)}/status`;
     const body = {
       status,
       ...(replacementTheme ? { replacement_theme: replacementTheme } : {})
@@ -1092,7 +1089,7 @@ export class WordPressClient {
       {
         method: "POST",
         body,
-        headers: buildJellyRequestHeaders("POST", apiPath, serializedBody, this.corePassword)
+        headers: buildChufanRequestHeaders("POST", apiPath, serializedBody, this.chufanPassword)
       }
     );
 
@@ -1142,7 +1139,7 @@ export class WordPressClient {
     }
   }
 
-  /** 上传 zip 到媒体库获取 URL，再调用 jelly-core 安装。 */
+  /** 上传 zip 到媒体库获取 URL，再调用 Chufan 安装。 */
   private async installPluginZipViaMedia<T = unknown>(data: Buffer, filename: string): Promise<T> {
     assertZipFilename(filename, "Plugin");
     assertZipSignature(data, "Plugin");
@@ -1168,7 +1165,7 @@ export class WordPressClient {
     const pluginSlug = filename.replace(/\.zip$/i, "");
 
     try {
-      return await this.jellyCorePluginInstall<T>(pluginSlug, packageUrl);
+      return await this.chufanPluginInstall<T>(pluginSlug, packageUrl);
     } finally {
       try {
         await this.delete("media", mediaId, { force: true });

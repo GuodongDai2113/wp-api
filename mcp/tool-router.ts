@@ -599,6 +599,7 @@ export async function executeWpApiTool(
         baseUrl: `https://${domain}`,
         username: "",
         appPassword: "",
+        chufanPassword: "",
         authentication: "none",
         fetchImpl: context.fetchImpl,
         logger: context.logger

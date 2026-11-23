@@ -84,7 +84,7 @@ export async function resolveWordPressClient(
     baseUrl,
     username: storedClient.username,
     appPassword: storedClient.appPassword,
-    corePassword: storedClient.corePassword,
+    chufanPassword: storedClient.chufanPassword,
     fetchImpl: context.fetchImpl,
     logger: context.logger
   });

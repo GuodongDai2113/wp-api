@@ -88,8 +88,8 @@ export interface ThemeEntity {
   [key: string]: unknown;
 }
 
-/** Jelly Core 插件安装或更新接口的结构化响应。 */
-export interface JellyPluginInstallResult {
+/** Chufan 插件安装或更新接口的结构化响应。 */
+export interface ChufanPluginInstallResult {
   /** 操作是否成功。 */
   success: boolean;
   /** 实际执行的动作，例如 installed 或 updated。 */
@@ -104,12 +104,12 @@ export interface JellyPluginInstallResult {
   was_active: boolean;
   /** 操作后插件是否处于激活状态。 */
   is_active: boolean;
-  /** Jelly Core 返回的人类可读消息。 */
+  /** Chufan 返回的人类可读消息。 */
   message: string;
 }
 
-/** Jelly Core 主题安装或更新接口的结构化响应。 */
-export interface JellyThemeInstallResult {
+/** Chufan 主题安装或更新接口的结构化响应。 */
+export interface ChufanThemeInstallResult {
   /** 操作是否成功。 */
   success: boolean;
   /** 实际执行的动作，例如 installed 或 updated。 */
@@ -124,8 +124,8 @@ export interface JellyThemeInstallResult {
   is_active: boolean;
 }
 
-/** Jelly Core 前置检查读取的插件实体最小字段集合。 */
-interface JellyCorePluginCandidate {
+/** Chufan 前置检查读取的插件实体最小字段集合。 */
+interface ChufanPluginCandidate {
   /** WordPress 插件主文件标识。 */
   plugin?: string;
   /** 某些兼容接口返回的插件目录 slug。 */
@@ -183,38 +183,38 @@ function packageRoute(packageType: WordPressPackageType): "plugins" | "themes" {
   return packageType === "plugin" ? "plugins" : "themes";
 }
 
-/** 判断插件列表是否包含处于激活状态的 Jelly Core。 */
-export function hasActiveJellyCore(items: readonly unknown[]): boolean {
+/** 判断插件列表是否包含处于激活状态的 Chufan。 */
+export function hasActiveChufan(items: readonly unknown[]): boolean {
   return items.some((item) => {
     if (typeof item !== "object" || item === null) {
       return false;
     }
 
-    const plugin = item as JellyCorePluginCandidate;
+    const plugin = item as ChufanPluginCandidate;
     const identifier = plugin.plugin ?? plugin.slug ?? "";
     return plugin.status === "active"
       && (
-        identifier === "jelly-core"
-        || identifier === "jelly-core/jelly-core"
-        || identifier === "jelly-core/jelly-core.php"
+        identifier === "chufan"
+        || identifier === "chufan/chufan"
+        || identifier === "chufan/chufan.php"
       );
   });
 }
 
 /**
- * 在调用 Jelly Core 自定义接口前确认核心插件已经激活。
- * 逐页查询激活插件并在找到 Jelly Core 后立即停止，避免把全部插件聚合进内存。
+ * 在调用 Chufan 自定义接口前确认 Chufan 插件已经激活。
+ * 逐页查询激活插件并在找到 Chufan 后立即停止，避免把全部插件聚合进内存。
  */
-export async function assertJellyCoreIsActive(client: WordPressClient): Promise<void> {
+export async function assertChufanIsActive(client: WordPressClient): Promise<void> {
   let page = 1;
   while (true) {
-    const result = await client.list<JellyCorePluginCandidate>("plugins", {
+    const result = await client.list<ChufanPluginCandidate>("plugins", {
       status: "active",
       page,
       per_page: 100,
       _fields: "plugin,slug,status"
     });
-    if (hasActiveJellyCore(result.items)) {
+    if (hasActiveChufan(result.items)) {
       return;
     }
     if (page >= result.pagination.totalPages) {
@@ -223,8 +223,8 @@ export async function assertJellyCoreIsActive(client: WordPressClient): Promise<
     page += 1;
   }
   throw new Error(
-    "Jelly Core is not installed and active on the target site. "
-    + "This operation requires Jelly Core, so no install, update, or theme activation was attempted."
+    "Chufan is not installed and active on the target site. "
+    + "This operation requires Chufan, so no install, update, or theme activation was attempted."
   );
 }
 
@@ -260,39 +260,39 @@ export async function getPackage(
   return result.data;
 }
 
-/** 执行本地 ZIP 软件包安装或更新共用的 Jelly Core 调用流程。 */
+/** 执行本地 ZIP 软件包安装或更新共用的 Chufan 调用流程。 */
 async function mutatePackageFromFile(
   client: WordPressClient,
   input: PackageFileMutationInput
-): Promise<JellyPluginInstallResult | JellyThemeInstallResult> {
+): Promise<ChufanPluginInstallResult | ChufanThemeInstallResult> {
   const packageType = validatePackageType(input.packageType);
   const file = validateRequiredString(input.file, "file");
-  await assertJellyCoreIsActive(client);
+  await assertChufanIsActive(client);
 
   return packageType === "plugin"
-    ? client.uploadPluginFromFile<JellyPluginInstallResult>(file)
-    : client.uploadThemeFromFile<JellyThemeInstallResult>(file);
+    ? client.uploadPluginFromFile<ChufanPluginInstallResult>(file)
+    : client.uploadThemeFromFile<ChufanThemeInstallResult>(file);
 }
 
-/** 从本地 ZIP 安装插件或主题，并在变更前校验 Jelly Core。 */
+/** 从本地 ZIP 安装插件或主题，并在变更前校验 Chufan。 */
 export async function installPackage(
   client: WordPressClient,
   input: PackageFileMutationInput
-): Promise<JellyPluginInstallResult | JellyThemeInstallResult> {
+): Promise<ChufanPluginInstallResult | ChufanThemeInstallResult> {
   return mutatePackageFromFile(client, input);
 }
 
-/** 从本地 ZIP 更新插件或主题，并在变更前校验 Jelly Core。 */
+/** 从本地 ZIP 更新插件或主题，并在变更前校验 Chufan。 */
 export async function updatePackage(
   client: WordPressClient,
   input: PackageFileMutationInput
-): Promise<JellyPluginInstallResult | JellyThemeInstallResult> {
+): Promise<ChufanPluginInstallResult | ChufanThemeInstallResult> {
   return mutatePackageFromFile(client, input);
 }
 
 /**
  * 激活插件或主题。
- * 插件使用 WordPress 原生接口；主题使用 Jelly Core，并在切换前执行核心插件检查。
+ * 插件使用 WordPress 原生接口；主题使用 Chufan，并在切换前执行 Chufan 插件检查。
  */
 export async function activatePackage(
   client: WordPressClient,
@@ -302,7 +302,7 @@ export async function activatePackage(
   const packageName = validatePackageIdentifier(packageType, input.package);
 
   if (packageType === "theme") {
-    await assertJellyCoreIsActive(client);
+    await assertChufanIsActive(client);
     return client.updateThemeStatus(packageName, "active");
   }
 

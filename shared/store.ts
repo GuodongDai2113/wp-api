@@ -13,9 +13,6 @@ const VAULT_AAD = Buffer.from("wp-api-vault-v1", "utf8");
 const LOCK_TIMEOUT_MS = 5_000;
 /** 超过该时间的锁文件视为异常退出遗留锁。 */
 const STALE_LOCK_MS = 30_000;
-/** 旧版本 Jelly Core 使用的默认共享密码，用于兼容尚未配置该字段的凭据库。 */
-export const DEFAULT_CORE_PASSWORD = "jellydai-password";
-
 /**
  * 返回项目根目录中的默认 MySQL 配置文件路径。
  * 源码运行时模块位于 shared，编译后模块位于 build/shared，需要分别回退一层或两层。
@@ -42,8 +39,8 @@ export interface StoredClient {
   username: string;
   /** WordPress 应用密码。 */
   appPassword: string;
-  /** Jelly Core 请求签名使用的共享密码。 */
-  corePassword: string;
+  /** Chufan 请求签名使用的共享密码。 */
+  chufanPassword: string;
 }
 
 /** 对 Agent 展示时不包含用户名和密码的连接摘要。 */
@@ -92,8 +89,8 @@ interface DatabaseClientRow extends RowDataPacket {
   wp_user: string;
   /** WordPress 应用密码。 */
   app_password: string;
-  /** Jelly Core 共享密码。 */
-  core_password: string;
+  /** Chufan 共享密码。 */
+  chufan_password: string;
 }
 
 /** AES-GCM 加密凭据库的 JSON 外层结构。 */
@@ -125,6 +122,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function requireDatabaseString(value: unknown, fieldName: string): string {
   if (typeof value !== "string" || value.trim().length === 0) {
     throw new Error(`Database configuration field "${fieldName}" must be a non-empty string.`);
+  }
+  return value.trim();
+}
+
+/** 校验并归一化 Chufan 共享密码，不接受空值或旧密码回退。 */
+function normalizeChufanPassword(value: unknown): string {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new Error("Chufan Password must be a non-empty string.");
   }
   return value.trim();
 }
@@ -164,18 +169,19 @@ function databaseRowToStoredClient(row: DatabaseClientRow): StoredClient {
     siteUrl: row.domain,
     username: row.wp_user,
     appPassword: row.app_password,
-    corePassword: row.core_password || DEFAULT_CORE_PASSWORD
+    chufanPassword: normalizeChufanPassword(row.chufan_password)
   };
 }
 
 /** 判断任意值是否是具有全部必填字符串字段的 client。 */
-function isStoredClient(value: unknown): value is Omit<StoredClient, "corePassword"> & { corePassword?: string } {
+function isStoredClient(value: unknown): value is StoredClient {
   return isRecord(value)
     && typeof value.name === "string"
     && typeof value.siteUrl === "string"
     && typeof value.username === "string"
     && typeof value.appPassword === "string"
-    && (value.corePassword === undefined || typeof value.corePassword === "string");
+    && typeof value.chufanPassword === "string"
+    && value.chufanPassword.trim().length > 0;
 }
 
 /** 把解密后的未知 JSON 校验并归一化为当前配置结构。 */
@@ -185,7 +191,7 @@ function parseConfigData(value: unknown): ConfigData {
   }
   const clients = value.clients.filter(isStoredClient).map((client) => ({
     ...client,
-    corePassword: client.corePassword?.trim() || DEFAULT_CORE_PASSWORD
+    chufanPassword: normalizeChufanPassword(client.chufanPassword)
   }));
   if (clients.length !== value.clients.length) {
     throw new Error("Credential vault contains an invalid client.");
@@ -311,7 +317,7 @@ export class ConfigStore {
         domain VARCHAR(2048) NOT NULL,
         wp_user VARCHAR(191) NOT NULL,
         app_password TEXT NOT NULL,
-        core_password TEXT NOT NULL
+        chufan_password TEXT NOT NULL
       ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
       await this.migrateLegacyVault(pool);
     } catch (error) {
@@ -343,8 +349,8 @@ export class ConfigStore {
       await connection.beginTransaction();
       for (const client of legacyConfig.clients) {
         await connection.execute(
-          "INSERT IGNORE INTO users (name, domain, wp_user, app_password, core_password) VALUES (?, ?, ?, ?, ?)",
-          [client.name, client.siteUrl, client.username, client.appPassword, client.corePassword]
+          "INSERT IGNORE INTO users (name, domain, wp_user, app_password, chufan_password) VALUES (?, ?, ?, ?, ?)",
+          [client.name, client.siteUrl, client.username, client.appPassword, client.chufanPassword]
         );
       }
       await connection.commit();
@@ -486,7 +492,7 @@ export class ConfigStore {
   private async listDatabaseClients(): Promise<StoredClient[]> {
     const pool = await this.getDatabasePool();
     const [rows] = await pool.query<DatabaseClientRow[]>(
-      "SELECT name, domain, wp_user, app_password, core_password FROM users ORDER BY name ASC"
+      "SELECT name, domain, wp_user, app_password, chufan_password FROM users ORDER BY name ASC"
     );
     return rows.map(databaseRowToStoredClient);
   }
@@ -496,7 +502,7 @@ export class ConfigStore {
     const pool = await this.getDatabasePool();
     const normalizedClient = {
       ...client,
-      corePassword: client.corePassword?.trim() || DEFAULT_CORE_PASSWORD
+      chufanPassword: normalizeChufanPassword(client.chufanPassword)
     };
     const connection = await pool.getConnection();
     try {
@@ -510,11 +516,11 @@ export class ConfigStore {
         await connection.execute("DELETE FROM users WHERE name = ?", [originalName]);
       }
       await connection.execute(
-        `INSERT INTO users (name, domain, wp_user, app_password, core_password)
+        `INSERT INTO users (name, domain, wp_user, app_password, chufan_password)
          VALUES (?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE domain = VALUES(domain), wp_user = VALUES(wp_user),
-         app_password = VALUES(app_password), core_password = VALUES(core_password)`,
-        [normalizedClient.name, normalizedClient.siteUrl, normalizedClient.username, normalizedClient.appPassword, normalizedClient.corePassword]
+         app_password = VALUES(app_password), chufan_password = VALUES(chufan_password)`,
+        [normalizedClient.name, normalizedClient.siteUrl, normalizedClient.username, normalizedClient.appPassword, normalizedClient.chufanPassword]
       );
       await connection.commit();
       return sanitizeClient(normalizedClient);
@@ -542,7 +548,7 @@ export class ConfigStore {
   }
 
   /** 返回仅供受令牌保护的本地配置 UI 使用的连接资料，密码始终省略。 */
-  async listClientsForConfiguration(): Promise<Array<PublicClient & { username: string; passwordSet: boolean; corePasswordSet: boolean }>> {
+  async listClientsForConfiguration(): Promise<Array<PublicClient & { username: string; passwordSet: boolean; chufanPasswordSet: boolean }>> {
     const clients = this.usesDatabase
       ? await this.listDatabaseClients()
       : (await this.readConfig()).clients.slice().sort((left, right) => left.name.localeCompare(right.name));
@@ -551,7 +557,7 @@ export class ConfigStore {
       siteUrl: client.siteUrl,
       username: client.username,
       passwordSet: client.appPassword.length > 0,
-      corePasswordSet: client.corePassword.length > 0 && client.corePassword !== DEFAULT_CORE_PASSWORD
+      chufanPasswordSet: client.chufanPassword.length > 0
     }));
   }
 
@@ -562,7 +568,7 @@ export class ConfigStore {
       const config = await this.readConfig();
       const normalizedClient = {
         ...client,
-        corePassword: client.corePassword?.trim() || DEFAULT_CORE_PASSWORD
+        chufanPassword: normalizeChufanPassword(client.chufanPassword)
       };
       if (originalName !== client.name && config.clients.some((entry) => entry.name === client.name)) {
         throw new Error(`Client "${client.name}" already exists.`);
@@ -580,7 +586,7 @@ export class ConfigStore {
     if (this.usesDatabase) {
       const pool = await this.getDatabasePool();
       const [rows] = await pool.query<DatabaseClientRow[]>(
-        "SELECT name, domain, wp_user, app_password, core_password FROM users WHERE name = ? LIMIT 1",
+        "SELECT name, domain, wp_user, app_password, chufan_password FROM users WHERE name = ? LIMIT 1",
         [name]
       );
       return rows[0] ? databaseRowToStoredClient(rows[0]) : null;

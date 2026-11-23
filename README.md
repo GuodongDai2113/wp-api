@@ -1,6 +1,6 @@
 # wp-api
 
-`wp-api` 是一个通过 STDIO 运行的 WordPress MCP 服务，基于 WordPress 原生 REST API，并支持 Jelly Core、Jelly Catalog、Jelly Editor、Jelly SEO 与 Jelly Form Inquiry。
+`wp-api` 是一个通过 STDIO 运行的 WordPress MCP 服务，基于 WordPress 原生 REST API，并支持 Chufan、Jelly Core、Jelly Catalog、Jelly Editor、Jelly SEO 与 Jelly Form Inquiry。
 
 项目提供内容与分类、经典菜单、SEO、链接、媒体、Elementor、插件/主题包和询盘管理能力。商品功能面向 Jelly Catalog，不支持 WooCommerce。
 
@@ -10,7 +10,7 @@
 - 已开启 REST API 的 WordPress 站点
 - WordPress 用户及其 Application Password
 - 与操作相匹配的 WordPress 权限
-- 按需安装对应的 Jelly 插件；软件包管理功能依赖 Jelly Core
+- 按需安装对应的 Jelly 插件；软件包管理功能依赖 Chufan
 
 ## 安装
 

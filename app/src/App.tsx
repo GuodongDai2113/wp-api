@@ -19,8 +19,8 @@ interface ConfigClient {
   username: string;
   /** 是否已保存应用密码。 */
   passwordSet: boolean;
-  /** 是否已保存自定义 Core Password。 */
-  corePasswordSet: boolean;
+  /** 是否已保存自定义 Chufan Password。 */
+  chufanPasswordSet: boolean;
 }
 
 /** 配置服务返回的连接列表响应。 */
@@ -45,8 +45,8 @@ interface ClientPayload {
   username: string;
   /** 新应用密码，编辑时允许为空。 */
   appPassword: string;
-  /** 新 Core Password，编辑时允许为空。 */
-  corePassword: string;
+  /** 新 Chufan Password，编辑时允许为空。 */
+  chufanPassword: string;
   /** 编辑前的连接名称。 */
   originalName?: string;
 }
@@ -102,7 +102,7 @@ interface SectionHeaderProps {
 }
 
 /** 空白连接表单。 */
-const EMPTY_FORM: ClientFormState = { name: "", siteUrl: "", username: "", appPassword: "", corePassword: "", originalName: "" };
+const EMPTY_FORM: ClientFormState = { name: "", siteUrl: "", username: "", appPassword: "", chufanPassword: "", originalName: "" };
 
 /** 从 URL fragment 读取一次性配置令牌，并立即从地址栏移除。 */
 function takeToken(): string {
@@ -204,7 +204,7 @@ export function App() {
 
   /** 把安全连接资料写入编辑表单，密码字段保持为空。 */
   function editClient(client: ConfigClient): void {
-    setForm({ name: client.name, siteUrl: client.siteUrl, username: client.username, appPassword: "", corePassword: "", originalName: client.name });
+    setForm({ name: client.name, siteUrl: client.siteUrl, username: client.username, appPassword: "", chufanPassword: "", originalName: client.name });
     formPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
@@ -312,7 +312,7 @@ export function App() {
                 <FormField label="站点 URL" name="siteUrl" value={form.siteUrl} type="url" required placeholder="https://example.com" onChange={updateField} />
                 <FormField label="WordPress 用户名" name="username" value={form.username} required placeholder="editor" autoComplete="username" onChange={updateField} />
                 <FormField label="Application Password" name="appPassword" value={form.appPassword} type="password" optional={isEditing} description={isEditing ? "留空保留原密码" : "新增时必填"} placeholder="xxxx xxxx xxxx xxxx" autoComplete="new-password" onChange={updateField} />
-                <FormField label="Core Password" name="corePassword" value={form.corePassword} type="password" optional={isEditing} description={isEditing ? "留空保留原密码" : "留空使用默认密码"} placeholder="Jelly Core 共享密码" autoComplete="new-password" onChange={updateField} />
+                <FormField label="Chufan Password" name="chufanPassword" value={form.chufanPassword} type="password" required={!isEditing} optional={isEditing} description={isEditing ? "留空保留原密码" : "新增时必填"} placeholder="Chufan API 共享密码" autoComplete="new-password" onChange={updateField} />
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   <Button type="submit" disabled={isBusy || !token}>{pendingAction === "save" ? <LoaderCircle className="animate-spin" /> : <Save />}保存</Button>
                   <Button variant="outline" disabled={isBusy || !token} onClick={() => void testFormConnection()}>{pendingAction === "test-form" ? <LoaderCircle className="animate-spin" /> : <FlaskConical />}测试</Button>
@@ -336,7 +336,7 @@ export function App() {
                     <TableCell className="pl-6"><div className="flex min-w-0 items-center gap-2.5"><span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-[10px] font-bold uppercase text-primary">{client.name.slice(0, 2) || "WP"}</span><strong className="truncate text-foreground" title={client.name}>{client.name}</strong></div></TableCell>
                     <TableCell><span className="block truncate text-muted-foreground" title={client.siteUrl}>{client.siteUrl}</span></TableCell>
                     <TableCell><span className="block truncate" title={client.username}>{client.username}</span></TableCell>
-                    <TableCell><div className="flex gap-1"><Badge variant={client.passwordSet ? "success" : "warning"}>{client.passwordSet ? "App 已设置" : "App 缺失"}</Badge><Badge variant={client.corePasswordSet ? "default" : "secondary"}>{client.corePasswordSet ? "Core 已设置" : "Core 默认"}</Badge></div></TableCell>
+                    <TableCell><div className="flex gap-1"><Badge variant={client.passwordSet ? "success" : "warning"}>{client.passwordSet ? "App 已设置" : "App 缺失"}</Badge><Badge variant={client.chufanPasswordSet ? "default" : "warning"}>{client.chufanPasswordSet ? "Chufan 已设置" : "Chufan 缺失"}</Badge></div></TableCell>
                     <TableCell><div className="flex justify-end gap-1">
                       <Button variant="ghost" size="icon" aria-label={`编辑 ${client.name}`} title="编辑" disabled={isBusy} onClick={() => editClient(client)}><Pencil /></Button>
                       <Button variant="ghost" size="icon" aria-label={`测试 ${client.name}`} title="测试" disabled={isBusy} onClick={() => void testSavedClient(client)}>{pendingAction === `test-${client.name}` ? <LoaderCircle className="animate-spin" /> : <FlaskConical />}</Button>
