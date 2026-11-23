@@ -1,4 +1,4 @@
-import { ConfigStore, type PublicClient } from "../config/store.js";
+import { ConfigStore, type PublicClient } from "../shared/store.js";
 import { WordPressClient, normalizeWordPressBaseUrl } from "../wordpress/client.js";
 
 /** MCP client 工具和远端连接解析共用的运行上下文。 */

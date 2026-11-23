@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { startConfigServer } from "../config/server.js";
+import { startConfigServer } from "../app/server.js";
 
 try {
   const service = await startConfigServer({

@@ -105,24 +105,29 @@ npm run build
 npm pack --dry-run
 ```
 
-配置页面前端位于 `apps/config-ui`，使用 Vite、TypeScript、Tailwind CSS 和 daisyUI。运行开发服务器：
+配置页面前后端直接位于 `app`，前端使用 Vite、TypeScript、Tailwind CSS 和 daisyUI。运行开发服务器：
 
 ```bash
-npm run dev:config-ui
+npm run dev:app
 ```
 
-需要联调配置 API 时，先启动 `wp-api-config` 并取得它输出的本地 origin，再设置 `WP_API_CONFIG_API_ORIGIN` 后启动 Vite。开发代理会把 `/api` 请求转发到该 origin；浏览器打开 Vite 地址时需要沿用配置命令生成的 `#token=...` fragment。
+该命令会同步启动配置后端和 Vite 前端，自动配置 `/api` 开发代理，并打开携带一次性配置令牌的页面。
+
+启动构建后的配置应用：
+
+```bash
+npm run start:app
+```
 
 新增或修改函数、属性和类时，需要提供完整的中文注释。
 
 源码主要位于：
 
-- `apps/config-ui`：Vite 配置页面前端
+- `app`：配置页面前端与本地配置服务
 - `bin`：命令行入口
-- `config`：连接配置与本地配置服务
 - `mcp`：MCP 服务、工具路由与工具实现
 - `wordpress`：WordPress 领域能力
-- `shared`：通用文件和对象处理能力
+- `shared`：连接存储、通用文件和对象处理能力
 
 ## License
 

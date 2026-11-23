@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ConfigStore, DEFAULT_CORE_PASSWORD } from "./store.js";
+import { ConfigStore, DEFAULT_CORE_PASSWORD } from "../shared/store.js";
 import { WordPressApiError, WordPressClient, normalizeWordPressBaseUrl } from "../wordpress/client.js";
 
 /** 配置请求体允许占用的最大字节数。 */
@@ -13,7 +13,7 @@ const MAX_REQUEST_BYTES = 64 * 1024;
 /** 配置服务默认空闲退出时间。 */
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 /** Vite 构建后的配置页面静态资源目录。 */
-const CONFIG_UI_DIRECTORY = fileURLToPath(new URL("../config-ui/", import.meta.url));
+const CONFIG_UI_DIRECTORY = fileURLToPath(new URL("./ui/", import.meta.url));
 /** 配置页面静态资源允许返回的 MIME 类型。 */
 const STATIC_CONTENT_TYPES: Readonly<Record<string, string>> = Object.freeze({
   ".css": "text/css; charset=utf-8",

@@ -15,8 +15,22 @@ const LOCK_TIMEOUT_MS = 5_000;
 const STALE_LOCK_MS = 30_000;
 /** 旧版本 Jelly Core 使用的默认共享密码，用于兼容尚未配置该字段的凭据库。 */
 export const DEFAULT_CORE_PASSWORD = "jellydai-password";
+
+/**
+ * 返回项目根目录中的默认 MySQL 配置文件路径。
+ * 源码运行时模块位于 shared，编译后模块位于 build/shared，需要分别回退一层或两层。
+ */
+function resolveDefaultDatabaseConfigPath(): string {
+  const moduleDirectory = path.dirname(fileURLToPath(import.meta.url));
+  const parentDirectory = path.dirname(moduleDirectory);
+  const projectDirectory = path.basename(parentDirectory) === "build"
+    ? path.dirname(parentDirectory)
+    : parentDirectory;
+  return path.join(projectDirectory, "db.json");
+}
+
 /** 项目根目录中默认的 MySQL 配置文件路径。 */
-const DEFAULT_DATABASE_CONFIG_PATH = fileURLToPath(new URL("../../db.json", import.meta.url));
+const DEFAULT_DATABASE_CONFIG_PATH = resolveDefaultDatabaseConfigPath();
 
 /** 保存到加密凭据库中的完整 WordPress client。 */
 export interface StoredClient {
