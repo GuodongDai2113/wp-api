@@ -1,4 +1,4 @@
-import type { WordPressClient } from "../../core/wordpress/client.js";
+import type { WordPressClient } from "../../core/index.js";
 import type { MetadataCache } from "./cache/metadata-cache.js";
 
 /** 读取远程 WordPress REST 接口结构时支持的输入。 */
@@ -447,8 +447,16 @@ export async function getApiRoute(
   }
   const apiPath = requestPath === "" ? "wp-json" : `wp-json/${requestPath}`;
   const method = requestPath === "" ? "GET" : "OPTIONS";
-  const response = cache ? await cache.get(`${domain}|${method}|${requestPath}`, () => client.requestApiPath(requestPath, { method }), input.refresh)
-    : await client.requestApiPath(requestPath, { method });
+  const response = cache ? await cache.get(`${domain}|${method}|${requestPath}`, () => client.request<unknown>({
+    path: requestPath,
+    authenticated: false,
+    method
+  }), input.refresh)
+    : await client.request<unknown>({
+      path: requestPath,
+      authenticated: false,
+      method
+    });
   const detail = input.detail ?? "overview";
   const selected = input.section === "arguments" || input.section === "fields";
   return {

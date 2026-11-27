@@ -1,8 +1,9 @@
-import { readJsonObjectArrayFile, writeJsonFileAtomically, type JsonObject } from "../../core/files/json.js";
-import { compactObject } from "../../core/utils/objects.js";
-import { forEachDynamicPage } from "../../core/utils/pagination.js";
+import { toListResult, type Pagination } from "../support/response.js";
+import { readJsonObjectArrayFile, writeJsonFileAtomically, type JsonObject } from "../support/files/json.js";
+import { compactObject } from "../support/objects.js";
+import { forEachDynamicPage } from "../support/pagination.js";
 import { getResourceConfig, type ResourceName } from "../resources/definitions.js";
-import { type Pagination, type QueryParams, WordPressClient } from "../../core/wordpress/client.js";
+import type { QueryParameters, WordPressClient } from "../../core/index.js";
 import {
   executeWordPressBatch,
   isInvalidWordPressPageNumberError,
@@ -198,7 +199,7 @@ function buildSeoMeta(item: ResourceSeoUpdateItem): Record<string, string> {
 }
 
 /** 构造 SEO 列表查询，并可覆盖分页窗口。 */
-function buildSeoListQuery(input: ResourceSeoQueryInput, pagination?: { page: number; perPage: number }): QueryParams {
+function buildSeoListQuery(input: ResourceSeoQueryInput, pagination?: { page: number; perPage: number }): QueryParameters {
   return compactObject({
     search: input.search,
     status: input.status,
@@ -206,7 +207,7 @@ function buildSeoListQuery(input: ResourceSeoQueryInput, pagination?: { page: nu
     per_page: pagination?.perPage ?? input.perPage,
     include: input.include?.join(","),
     _fields: "id,meta"
-  }) as QueryParams;
+  }) as QueryParameters;
 }
 
 /** 校验 JSON 对象只包含允许字段。 */
@@ -249,10 +250,18 @@ function validateSeoListInput(input: ResourceSeoQueryInput): void {
 async function exportSeoJson(client: WordPressClient, input: ResourceSeoQueryInput): Promise<ResourceSeoExportResult> {
   const config = getResourceConfig(input.resource);
   const transferItems: ResourceSeoUpdateItem[] = [];
-  const firstPage = await client.list<SeoResourceEntity>(config.route, buildSeoListQuery(input, { page: 1, perPage: 100 }));
+  const firstPage = await client.request<SeoResourceEntity[]>({
+    method: "GET",
+    path: `wp/v2/${config.route}`,
+    query: buildSeoListQuery(input, { page: 1, perPage: 100 })
+  }).then(toListResult);
   const totalPages = await forEachDynamicPage({
     firstPage,
-    loadPage: (page) => client.list<SeoResourceEntity>(config.route, buildSeoListQuery(input, { page, perPage: 100 })),
+    loadPage: (page) => client.request<SeoResourceEntity[]>({
+      method: "GET",
+      path: `wp/v2/${config.route}`,
+      query: buildSeoListQuery(input, { page, perPage: 100 })
+    }).then(toListResult),
     consumePage: async (items) => {
       transferItems.push(...items.map((entity) => createSeoTransferItem(extractResourceSeo(input.resource, entity, entity.id ?? 0))));
     },
@@ -268,7 +277,11 @@ async function exportSeoJson(client: WordPressClient, input: ResourceSeoQueryInp
 async function getResourceSeo(client: WordPressClient, resource: ResourceName, id: number): Promise<ResourceSeoPayload> {
   assertPositiveId(id, "Resource id");
   const config = getResourceConfig(resource);
-  const entity = await client.get<SeoResourceEntity>(config.route, id, { _fields: "id,meta" });
+  const entity = await client.request<SeoResourceEntity>({
+    method: "GET",
+    path: `wp/v2/${config.route}/${id}`,
+    query: { _fields: "id,meta" }
+  }).then((response) => response.data);
   return extractResourceSeo(resource, entity, id);
 }
 
@@ -289,7 +302,11 @@ export async function queryResourceSeo(
   validateSeoListInput(input);
   if (input.exportOnly) return { exportOnly: true, export: await exportSeoJson(client, input) };
   const config = getResourceConfig(input.resource);
-  const result = await client.list<SeoResourceEntity>(config.route, buildSeoListQuery(input));
+  const result = await client.request<SeoResourceEntity[]>({
+    method: "GET",
+    path: `wp/v2/${config.route}`,
+    query: buildSeoListQuery(input)
+  }).then(toListResult);
   const response: ResourceSeoListResult = {
     items: result.items.map((entity) => extractResourceSeo(input.resource, entity, entity.id ?? 0)),
     pagination: result.pagination
@@ -302,7 +319,11 @@ export async function queryResourceSeo(
 async function updateSingleResourceSeo(client: WordPressClient, resource: ResourceName, item: ResourceSeoUpdateItem): Promise<ResourceSeoPayload> {
   assertPositiveId(item.id, "Resource id");
   const config = getResourceConfig(resource);
-  const entity = await client.update<SeoResourceEntity>(config.route, item.id, { meta: buildSeoMeta(item) });
+  const entity = await client.request<SeoResourceEntity>({
+    method: "POST",
+    path: `wp/v2/${config.route}/${item.id}`,
+    body: { meta: buildSeoMeta(item) }
+  }).then((response) => response.data);
   return extractResourceSeo(resource, entity, item.id);
 }
 
@@ -311,7 +332,7 @@ async function batchUpdateResourceSeo(client: WordPressClient, resource: Resourc
   const items = await readSeoJsonItems(jsonFile);
   const config = getResourceConfig(resource);
   const prepared = items.map((item, index) => ({ item, index, request: {
-    method: "POST" as const, path: `/wp/v2/${config.route}/${item.id}?_fields=id,meta`, body: { meta: buildSeoMeta(item) }
+    method: "POST" as const, path: `/wp/v2/${config.route}/${item.id}`, query: { _fields: "id,meta" }, body: { meta: buildSeoMeta(item) }
   } }));
   const outcomes = await executeWordPressBatch(client, prepared, "SEO batch update",
     (body, entry) => body.id === entry.item.id && typeof body.meta === "object" && body.meta !== null && !Array.isArray(body.meta));

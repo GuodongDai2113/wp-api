@@ -1,3 +1,4 @@
+import { normalizeConnectionSiteUrl } from "../connections/registry.js";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
@@ -7,14 +8,14 @@ import {
   readElementorDataFromEntity,
   type ElementorElement
 } from "./document.js";
-import { normalizeWordPressBaseUrl, type WordPressClient } from "../../core/wordpress/client.js";
+import type { WordPressClient } from "../../core/index.js";
 import {
   readBoundedJsonFile,
   readBoundedJsonFileWithMetadata,
   writeJsonFileAtomically,
   type AtomicJsonFileResult,
   type BoundedJsonFileResult
-} from "../../core/files/json.js";
+} from "../support/files/json.js";
 
 /** Elementor data 默认允许占用的最大紧凑 JSON 字节数。 */
 export const DEFAULT_MAX_ELEMENTOR_DATA_BYTES = 100 * 1024 * 1024;
@@ -37,6 +38,8 @@ export type ElementorToolInput = Record<string, unknown>;
 
 /** Elementor 文件工作流运行选项。 */
 export interface ElementorWorkflowOptions {
+  /** 远端操作所使用的规范化站点地址；本地编辑与检查无需提供。 */
+  siteUrl?: string;
   /** 未指定 outputFile 时保存拉取结果的目录。 */
   resultDirectory?: string;
   /** Elementor data 允许占用的最大紧凑 JSON 字节数。 */
@@ -582,7 +585,7 @@ function validateElementorDataFile(value: unknown, maxDataBytes: number): Elemen
     format: ELEMENTOR_FILE_FORMAT,
     version: ELEMENTOR_FILE_VERSION,
     source: {
-      site_url: normalizeWordPressBaseUrl(siteUrl),
+      site_url: normalizeConnectionSiteUrl(siteUrl),
       ...(postType !== undefined ? { post_type: postType } : {}),
       post_id: postId,
       revision
@@ -883,7 +886,9 @@ async function readElementorTree(
   postId: number,
   maxDataBytes: number
 ): Promise<ValidatedElementorTree> {
-  const result = await client.request<unknown>(`${getElementorPostRoute(postType)}/${postId}`, {
+  const result = await client.request<unknown>({
+    method: "GET",
+    path: `wp/v2/${getElementorPostRoute(postType)}/${postId}`,
     query: { context: "edit", _fields: "id,meta._elementor_data" },
     maxResponseBytes: calculateEnvelopeLimit(maxDataBytes)
   });
@@ -899,7 +904,8 @@ async function saveElementorTree(
   maxDataBytes: number
 ): Promise<string> {
   const requestedRevision = createElementorRevision(data);
-  const result = await client.request<unknown>(`${getElementorPostRoute(postType)}/${postId}`, {
+  const result = await client.request<unknown>({
+    path: `wp/v2/${getElementorPostRoute(postType)}/${postId}`,
     method: "POST",
     query: { context: "edit", _fields: "id,meta._elementor_data" },
     body: buildElementorMeta(data, postType === "page" ? { templateType: "wp-page" } : {}),
@@ -916,7 +922,10 @@ async function saveElementorTree(
 /** 在页面数据成功落盘后清理 Elementor 全站缓存。 */
 async function refreshElementorCacheAfterSave(client: WordPressClient): Promise<void> {
   try {
-    await client.requestApiPath(ELEMENTOR_CACHE_API_PATH, { method: "DELETE" });
+    await client.request<unknown>({
+      path: ELEMENTOR_CACHE_API_PATH,
+      method: "DELETE"
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`Elementor content data was saved, but cache refresh failed: ${message}`);
@@ -925,7 +934,7 @@ async function refreshElementorCacheAfterSave(client: WordPressClient): Promise<
 
 /** 构造新的版本化 Elementor 本地文件。 */
 function createElementorDataFile(
-  client: WordPressClient,
+  siteUrl: string,
   postType: ElementorPostType,
   postId: number,
   revision: string,
@@ -935,7 +944,7 @@ function createElementorDataFile(
     format: ELEMENTOR_FILE_FORMAT,
     version: ELEMENTOR_FILE_VERSION,
     source: {
-      site_url: client.baseUrl,
+      site_url: siteUrl,
       post_type: postType,
       post_id: postId,
       revision
@@ -959,6 +968,7 @@ export async function pullElementorPage(
   input: ElementorToolInput,
   options: ElementorWorkflowOptions = {}
 ): Promise<ElementorPullPayload> {
+  const siteUrl = requireWorkflowSiteUrl(options);
   const postType = readPostType(input);
   const postId = readPostId(input);
   const overwrite = readOptionalBoolean(input, "overwrite", false);
@@ -971,14 +981,14 @@ export async function pullElementorPage(
   );
   const file = await writeJsonFileAtomically({
     outputFile,
-    value: createElementorDataFile(client, postType, postId, revision, tree.data),
+    value: createElementorDataFile(siteUrl, postType, postId, revision, tree.data),
     overwrite,
     label: "Elementor pull"
   });
   return {
     pulled: true,
     ...toFileSummary(file),
-    site_url: client.baseUrl,
+    site_url: siteUrl,
     post_type: postType,
     post_id: postId,
     elements_count: tree.elementsCount,
@@ -1126,14 +1136,15 @@ export async function pushElementorPage(
   input: ElementorToolInput,
   options: ElementorWorkflowOptions = {}
 ): Promise<ElementorPushPayload> {
+  const siteUrl = requireWorkflowSiteUrl(options);
   const dataFile = readRequiredString(input, "dataFile");
   const maxDataBytes = normalizeMaxDataBytes(options.maxDataBytes);
   const loaded = await loadElementorDataFile(dataFile, maxDataBytes);
   const envelope = loaded.envelope;
   const postType = envelope.source.post_type ?? "page";
-  if (envelope.source.site_url !== client.baseUrl) {
+  if (envelope.source.site_url !== siteUrl) {
     throw new Error(
-      `Elementor data file belongs to ${envelope.source.site_url}, not the selected site ${client.baseUrl}.`
+      `Elementor data file belongs to ${envelope.source.site_url}, not the selected site ${siteUrl}.`
     );
   }
 
@@ -1174,7 +1185,7 @@ export async function pushElementorPage(
     remote_updated: remoteUpdated,
     cache_refreshed: cacheRefreshed,
     ...toFileSummary(file),
-    site_url: client.baseUrl,
+    site_url: siteUrl,
     post_type: postType,
     post_id: envelope.source.post_id,
     elements_count: validated.elementsCount,
@@ -1206,4 +1217,10 @@ export async function executeElementorTool(
       throw new Error(`Unknown Elementor MCP tool: ${String(exhaustiveCheck)}`);
     }
   }
+}
+
+/** 远端文档操作必须显式提供实际连接站点，避免跨站推送。 */
+function requireWorkflowSiteUrl(options: ElementorWorkflowOptions): string {
+  if (!options.siteUrl) throw new Error("Elementor remote operations require a connection site URL.");
+  return normalizeConnectionSiteUrl(options.siteUrl);
 }

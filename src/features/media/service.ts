@@ -1,4 +1,6 @@
-import { type UploadMediaOptions, type ListResult, WordPressClient } from "../../core/wordpress/client.js";
+import { uploadMediaFile } from "./upload.js";
+import { toListResult, type ListResult } from "../support/response.js";
+import type { WordPressClient } from "../../core/index.js";
 import { assertPositiveId, assertPerPage, assertUniquePositiveIds } from "../../mcp/support/validation.js";
 import { projectResource, resolveProjection } from "../../mcp/support/projection.js";
 
@@ -153,35 +155,54 @@ export async function listMediaCategories(client: WordPressClient, input: MediaC
   if (input.parent !== undefined) assertMediaParent(input.parent);
   if (input.search !== undefined && typeof input.search !== "string") throw new TypeError("Category search must be a string.");
   if (input.hideEmpty !== undefined && typeof input.hideEmpty !== "boolean") throw new TypeError("Category hideEmpty must be a boolean.");
-  return client.list("media_category", {
-    page: input.page ?? 1, per_page: input.perPage ?? 20, search: input.search,
-    parent: input.parent, hide_empty: input.hideEmpty ?? false
-  });
+  return client.request<unknown[]>({
+    method: "GET",
+    path: "wp/v2/media_category",
+    query: {
+      page: input.page ?? 1, per_page: input.perPage ?? 20, search: input.search,
+      parent: input.parent, hide_empty: input.hideEmpty ?? false
+    }
+  }).then(toListResult);
 }
 
 /** 按 ID 读取媒体分类；缺失插件或权限错误由远端明确返回。 */
 export async function getMediaCategory(client: WordPressClient, input: MediaCategoryGetInput): Promise<unknown> {
   assertPositiveId(input.categoryId, "Category id");
-  return client.get("media_category", input.categoryId);
+  return client.request<unknown>({
+    method: "GET",
+    path: `wp/v2/media_category/${input.categoryId}`
+  }).then((response) => response.data);
 }
 
 /** 创建媒体分类，名称必填，支持父子层级。 */
 export async function createMediaCategory(client: WordPressClient, input: MediaCategoryCreateInput): Promise<unknown> {
-  return client.create("media_category", buildMediaCategoryData(input.data, true));
+  return client.request<unknown>({
+    method: "POST",
+    path: "wp/v2/media_category",
+    body: buildMediaCategoryData(input.data, true)
+  }).then((response) => response.data);
 }
 
 /** 更新指定媒体分类的名称、描述、别名或父分类。 */
 export async function updateMediaCategory(client: WordPressClient, input: MediaCategoryUpdateInput): Promise<unknown> {
   assertPositiveId(input.categoryId, "Category id");
   if (input.data?.parent === input.categoryId) throw new TypeError("A category cannot be its own parent.");
-  return client.update("media_category", input.categoryId, buildMediaCategoryData(input.data));
+  return client.request<unknown>({
+    method: "POST",
+    path: `wp/v2/media_category/${input.categoryId}`,
+    body: buildMediaCategoryData(input.data)
+  }).then((response) => response.data);
 }
 
 /** 永久删除媒体分类及其关联关系，不删除原媒体附件或文件。 */
 export async function deleteMediaCategory(client: WordPressClient, input: MediaCategoryDeleteInput): Promise<unknown> {
   assertPositiveId(input.categoryId, "Category id");
   if (input.force !== true) throw new TypeError("Category deletion requires force: true.");
-  return client.delete("media_category", input.categoryId, { force: true });
+  return client.request<unknown>({
+    method: "DELETE",
+    path: `wp/v2/media_category/${input.categoryId}`,
+    query: { force: true }
+  }).then((response) => response.data);
 }
 
 /** 媒体列表的分页与筛选条件。 */
@@ -269,17 +290,21 @@ export async function listMedia(client: WordPressClient, input: MediaListInput):
   for (const value of [input.search, input.mimeType]) {
     if (value !== undefined && typeof value !== "string") throw new TypeError("Media search and mimeType must be strings.");
   }
-  return client.list<MediaUploadPayload>("media", {
-    page: input.page ?? 1,
-    per_page: input.perPage ?? 20,
-    search: input.search,
-    include: input.include?.join(","),
-    exclude: input.exclude?.join(","),
-    parent: input.parent,
-    media_type: input.mediaType,
-    mime_type: input.mimeType,
-    ...(input.categories !== undefined ? { media_category: input.categories.join(",") } : {})
-  });
+  return client.request<MediaUploadPayload[]>({
+    method: "GET",
+    path: "wp/v2/media",
+    query: {
+      page: input.page ?? 1,
+      per_page: input.perPage ?? 20,
+      search: input.search,
+      include: input.include?.join(","),
+      exclude: input.exclude?.join(","),
+      parent: input.parent,
+      media_type: input.mediaType,
+      mime_type: input.mimeType,
+      ...(input.categories !== undefined ? { media_category: input.categories.join(",") } : {})
+    }
+  }).then(toListResult);
 }
 
 /** 按附件 ID 读取媒体；仅显式 edit 时请求可编辑原始字段。 */
@@ -288,7 +313,11 @@ export async function getMedia(client: WordPressClient, input: MediaGetInput): P
   if (input.context !== undefined && input.context !== "view" && input.context !== "edit") {
     throw new TypeError("Media context must be view or edit.");
   }
-  return client.get<MediaUploadPayload>("media", input.mediaId, { context: input.context ?? "view" });
+  return client.request<MediaUploadPayload>({
+    method: "GET",
+    path: `wp/v2/media/${input.mediaId}`,
+    query: { context: input.context ?? "view" }
+  }).then((response) => response.data);
 }
 
 /** 更新附件元数据，保留显式清空值，拒绝空更新及无法识别的字段。 */
@@ -309,14 +338,22 @@ export async function updateMedia(client: WordPressClient, input: MediaUpdateInp
     body[key === "altText" ? "alt_text" : key === "categories" ? "media_category" : key] = value;
   }
   if (Object.keys(body).length === 0) throw new TypeError("Media update requires at least one data field.");
-  return client.update<MediaUploadPayload>("media", input.mediaId, body);
+  return client.request<MediaUploadPayload>({
+    method: "POST",
+    path: `wp/v2/media/${input.mediaId}`,
+    body
+  }).then((response) => response.data);
 }
 
 /** 永久删除附件及关联文件，不把未显式确认的请求升级为强制删除。 */
 export async function deleteMedia(client: WordPressClient, input: MediaDeleteInput): Promise<unknown> {
   assertPositiveId(input.mediaId, "Media id");
   if (input.force !== true) throw new TypeError("Media deletion requires force: true and permanently deletes the attachment and files.");
-  return client.delete("media", input.mediaId, { force: true });
+  return client.request<unknown>({
+    method: "DELETE",
+    path: `wp/v2/media/${input.mediaId}`,
+    query: { force: true }
+  }).then((response) => response.data);
 }
 
 /** 媒体上传工具接收的 MCP 风格输入。 */
@@ -384,16 +421,8 @@ export async function uploadMedia(
     throw new Error("Media filePath is required.");
   }
   assertUniquePositiveIds(input.categories, "Media categories");
-  const options = Object.fromEntries(Object.entries({
-    post: input.post,
-    title: input.title,
-    altText: input.altText,
-    caption: input.caption,
-    description: input.description,
-    categories: input.categories
-  }).filter(([, value]) => value !== undefined && value !== "")) as UploadMediaOptions;
   if (input.post !== undefined) assertMediaParent(input.post);
-  return projectResource(await client.uploadMediaFromFile<MediaUploadPayload>(input.filePath, options), fields);
+  return projectResource(await uploadMediaFile(client, input), fields);
 }
 
 /** 按附件 ID 更新 WordPress 媒体替代文本，空字符串会清除现有内容。 */
@@ -406,7 +435,12 @@ export async function updateMediaAlt(
   if (typeof input.altText !== "string") {
     throw new Error("Media altText must be a string.");
   }
-  return projectResource(await client.update<MediaAltUpdatePayload>("media", input.mediaId, {
-    alt_text: input.altText
-  }, fields ? { _fields: fields.join(",") } : undefined), fields);
+  return projectResource<MediaAltUpdatePayload>(await client.request<MediaAltUpdatePayload>({
+    method: "POST",
+    path: `wp/v2/media/${input.mediaId}`,
+    body: {
+      alt_text: input.altText
+    },
+    query: fields ? { _fields: fields.join(",") } : undefined
+  }).then((response) => response.data), fields);
 }

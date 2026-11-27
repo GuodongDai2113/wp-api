@@ -21,12 +21,18 @@ export class HttpError extends CoreError {
 
   /** 创建一个保留状态码与响应体的 HTTP 异常。 */
   constructor(message: string, options: HttpErrorOptions) {
-    const retryable = options.retryable
-      ?? (options.status === 408 || options.status === 429 || options.status >= 500);
-    super(message, { ...options, code: options.code ?? "HTTP_ERROR", retryable });
+    const retryable =
+      options.retryable ??
+      (options.status === 408 ||
+        options.status === 429 ||
+        options.status >= 500);
+    super(message, {
+      ...options,
+      code: options.code ?? "HTTP_ERROR",
+      retryable,
+    });
     this.status = options.status;
     this.statusText = options.statusText;
     this.responseBody = options.responseBody;
   }
 }
-

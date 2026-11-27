@@ -1,5 +1,7 @@
-import { ConfigStore, type PublicClient } from "./store.js";
-import { WordPressClient, normalizeWordPressBaseUrl } from "../../core/wordpress/client.js";
+import { loadEnvironmentConfig } from "../../config/environment.js";
+import { createDiagnosticFetch } from "../support/diagnostic-fetch.js";
+import { ConfigStore, type StoredClient, type PublicClient } from "./store.js";
+import { WordPressClient, normalizeBaseUrl } from "../../core/index.js";
 
 /** MCP client 工具和远端连接解析共用的运行上下文。 */
 export interface WordPressConnectionContext {
@@ -82,10 +84,10 @@ export async function queryStoredClients(
  * 根据显式 client 名称创建 WordPressClient。
  * 临时站点地址只能改变同源路径，确保保存的应用密码不会发送到其他源。
  */
-export async function resolveWordPressClient(
+export async function resolveWordPressConnection(
   input: WordPressConnectionInput,
   context: WordPressConnectionContext = {}
-): Promise<WordPressClient> {
+): Promise<ResolvedWordPressConnection> {
   const requestedClient = requireNonEmptyString(input.client, "Client");
   const store = new ConfigStore({ configDir: context.configDir });
   const storedClient = await store.getClient(requestedClient).finally(() => store.close());
@@ -93,11 +95,16 @@ export async function resolveWordPressClient(
     throw new Error(`Client "${requestedClient}" not found.`);
   }
 
-  const savedSiteUrl = normalizeWordPressBaseUrl(storedClient.siteUrl);
+  return createWordPressConnection(storedClient, input.siteUrl, context);
+}
+
+/** 根据已读取的凭据创建连接，并在发送任何请求前校验同源子路径覆盖。 */
+export function createWordPressConnection(storedClient: StoredClient, siteUrl?: string, context: WordPressConnectionContext = {}): ResolvedWordPressConnection {
+  const savedSiteUrl = normalizeConnectionSiteUrl(storedClient.siteUrl);
   let baseUrl = savedSiteUrl;
-  if (input.siteUrl !== undefined) {
-    const overrideSiteUrl = normalizeWordPressBaseUrl(
-      requireNonEmptyString(input.siteUrl, "Site URL override")
+  if (siteUrl !== undefined) {
+    const overrideSiteUrl = normalizeConnectionSiteUrl(
+      requireNonEmptyString(siteUrl, "Site URL override")
     );
     if (new URL(overrideSiteUrl).origin !== new URL(savedSiteUrl).origin) {
       throw new Error("Site URL override must have the same origin as the saved site URL.");
@@ -105,12 +112,37 @@ export async function resolveWordPressClient(
     baseUrl = overrideSiteUrl;
   }
 
-  return new WordPressClient({
-    baseUrl,
-    username: storedClient.username,
-    appPassword: storedClient.appPassword,
+  const { debug, ...communication } = loadEnvironmentConfig();
+  return {
+    siteUrl: baseUrl,
     chufanPassword: storedClient.chufanPassword,
-    fetchImpl: context.fetchImpl,
-    logger: context.logger
-  });
+    client: new WordPressClient({
+      baseUrl,
+      authentication: { username: storedClient.username, applicationPassword: storedClient.appPassword },
+      communication,
+      fetchImplementation: createDiagnosticFetch(context.fetchImpl, debug ? context.logger ?? console : undefined)
+    })
+  };
+}
+
+/** 已解析连接的通信实例及业务上下文；不得记录或序列化密码。 */
+export interface ResolvedWordPressConnection {
+  /** 已配置认证的通信实例。 */
+  client: WordPressClient;
+  /** 规范化后的实际站点根地址。 */
+  siteUrl: string;
+  /** 仅用于 Chufan 签名的共享密钥。 */
+  chufanPassword: string;
+}
+
+/** 校验业务站点地址不含查询或片段，并复用 core 的规范化规则。 */
+export function normalizeConnectionSiteUrl(value: string): string {
+  const url = new URL(value);
+  if (url.search || url.hash) throw new TypeError("WordPress base URL must not include a query string or fragment.");
+  return normalizeBaseUrl(value);
+}
+
+/** 只需要通信客户端时复用完整连接解析过程。 */
+export async function resolveWordPressClient(input: WordPressConnectionInput, context: WordPressConnectionContext = {}): Promise<WordPressClient> {
+  return (await resolveWordPressConnection(input, context)).client;
 }

@@ -1,5 +1,4 @@
-import { WordPressApiError, type WordPressClient } from "../../core/wordpress/client.js";
-import { HttpError } from "../../core/errors/http-error.js";
+import { WordPressError, HttpError, createBatchRequest, type WordPressClient, type QueryParameters, type BatchResult } from "../../core/index.js";
 /** 提供 WordPress 批量操作的公共执行语义。 */
 
 /** WordPress batch/v1 默认支持的单批最大子请求数。 */
@@ -13,7 +12,7 @@ export const MAX_WORDPRESS_BATCH_TOTAL_BYTES = 25 * 1024 * 1024;
 
 /** 空 WordPress batch/v1 请求包装的序列化字节数。 */
 const EMPTY_WORDPRESS_BATCH_PAYLOAD_BYTES = Buffer.byteLength(
-  JSON.stringify({ validation: "normal", requests: [] }),
+  JSON.stringify({ requests: [] }),
   "utf8"
 );
 
@@ -23,6 +22,8 @@ export interface WordPressBatchRequest {
   method: "POST" | "DELETE";
   /** wp-json 根路径下的子请求路径。 */
   path: string;
+  /** 独立查询参数，由 core 按统一规则编码。 */
+  query?: QueryParameters;
   /** 已完成字段映射和校验的 REST 请求体。 */
   body: Record<string, unknown>;
 }
@@ -64,7 +65,7 @@ export function chunkWordPressBatchEntries<TEntry extends { request: WordPressBa
   let totalPayloadBytes = 0;
 
   for (const [index, entry] of entries.entries()) {
-    const requestBytes = Buffer.byteLength(JSON.stringify(entry.request), "utf8");
+    const requestBytes = Buffer.byteLength(JSON.stringify(createBatchRequest([{ id: String(index), request: entry.request }], { validation: "normal" }).body!.requests[0]), "utf8");
     if (EMPTY_WORDPRESS_BATCH_PAYLOAD_BYTES + requestBytes > MAX_WORDPRESS_BATCH_REQUEST_BYTES) {
       throw new Error(`${label} item ${index + 1} exceeds the maximum batch request size of ${MAX_WORDPRESS_BATCH_REQUEST_BYTES} bytes.`);
     }
@@ -152,35 +153,33 @@ export async function executeWordPressBatch<T extends { request: WordPressBatchR
       outcomes.push(...chunk.map((entry) => ({ entry, state: "not_executed" as const })));
       continue;
     }
-    let responses: WordPressBatchSubresponse[];
+    let batch: BatchResult<Record<string, unknown>>;
+    const offset = outcomes.length;
     try {
-      const batch = await client.batch<Record<string, unknown>>(
-        chunk.map((entry, index) => ({
-          id: String(index),
-          request: entry.request
-        })),
+      batch = await client.batch<Record<string, unknown>>(
+        chunk.map((entry, index) => ({ id: String(offset + index), request: entry.request })),
         { validation: "normal", retryAttempts: 0 }
       );
-      if (batch.items.length !== chunk.length) throw new Error("Unmatched batch responses");
-      responses = batch.items.map((item) => {
-        if (item.state === "succeeded") {
-          return { status: item.response.status, body: item.response.data };
-        }
-        if (item.error instanceof HttpError) {
-          return { status: item.error.status, body: item.error.responseBody };
-        }
-        throw item.error;
-      });
+      if (batch.items.length !== chunk.length || batch.items.some((item, index) => item.id !== String(offset + index))) {
+        throw new Error("Unmatched batch responses");
+      }
     } catch {
       outcomes.push(...chunk.map((entry) => ({ entry, state: "unknown" as const })));
       interrupted = true;
       continue;
     }
     for (const [index, entry] of chunk.entries()) {
-      const response = responses[index];
-      if (isRecord(response) && isSuccessfulWordPressBatchResponse(response) && confirmsSuccess(response.body, entry)) {
+      const item = batch.items[index];
+      if (item.state === "failed" && item.error.code === "BATCH_VALIDATION_ABORTED") {
+        outcomes.push({ entry, state: "not_executed" });
+        continue;
+      }
+      const response: WordPressBatchSubresponse | undefined = item.state === "succeeded"
+        ? { status: item.response.status, body: item.response.data }
+        : item.error instanceof HttpError ? { status: item.error.status, body: item.error.responseBody } : undefined;
+      if (response && isSuccessfulWordPressBatchResponse(response) && confirmsSuccess(response.body, entry)) {
         outcomes.push({ entry, state: "succeeded", response });
-      } else if (isRecord(response) && typeof response.status === "number" && response.status >= 400 && response.status <= 599) {
+      } else if (response && typeof response.status === "number" && response.status >= 400 && response.status <= 599) {
         outcomes.push({ entry, state: "failed", response });
       } else {
         outcomes.push({ entry, state: "unknown" });
@@ -193,7 +192,7 @@ export async function executeWordPressBatch<T extends { request: WordPressBatchR
 
 /** 判断错误是否表示动态分页期间集合缩减造成的页码越界。 */
 export function isInvalidWordPressPageNumberError(error: unknown): boolean {
-  return error instanceof WordPressApiError
+  return error instanceof WordPressError
     && error.status === 400
-    && error.code.endsWith("invalid_page_number");
+    && error.wordpressCode.endsWith("invalid_page_number");
 }

@@ -7,7 +7,7 @@ import {
   updateLinkInContent,
   type PostLinkEntry
 } from "./links.js";
-import { WordPressClient } from "../../core/wordpress/client.js";
+import type { WordPressClient } from "../../core/index.js";
 import { getResourceConfig, type PostResourceName } from "../resources/definitions.js";
 import { assertPositiveId } from "../../mcp/support/validation.js";
 import type { WordPressResourceEntity } from "../resources/service.js";
@@ -110,7 +110,11 @@ export async function manageLink(
     }
   }
 
-  const entity = await client.get<WordPressResourceEntity>(route, input.id, { context: "edit", _fields: "id,content" });
+  const entity = await client.request<WordPressResourceEntity>({
+    method: "GET",
+    path: `wp/v2/${route}/${input.id}`,
+    query: { context: "edit", _fields: "id,content" }
+  }).then((response) => response.data);
   const content = extractPostContent(entity);
   if (input.action === "list") {
     const links = listLinksInContent(content).filter((link) => (input.href === undefined || link.href === input.href)
@@ -139,7 +143,12 @@ export async function manageLink(
       : removeLinkFromContent(content, { href: input.href as string, text: input.text });
 
   if (result.updated) {
-    await client.update(route, input.id, { content: result.content }, { _fields: "id" });
+    await client.request<unknown>({
+      method: "POST",
+      path: `wp/v2/${route}/${input.id}`,
+      body: { content: result.content },
+      query: { _fields: "id" }
+    }).then((response) => response.data);
   }
   return {
     id: input.id,

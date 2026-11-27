@@ -101,9 +101,21 @@ wp-api-config
 ## 开发
 
 ```bash
+npm run typecheck:core
+npm run test:core
+npm run typecheck:src
+npm run test:features
 npm run build
 npm pack --dry-run
 ```
+
+`src/core` 仅提供 `WordPressClient.request` 与 `batch` 通信接口。业务模块从 `src/core/index.ts` 导入公共契约，显式指定相对于 `wp-json/` 的路径；文件处理、分页遍历、上传准备和 Chufan 签名由 features 负责。
+
+分页资源缺少 `X-WP-Total` 或 `X-WP-TotalPages` 时会返回明确错误，避免错误的零总数；原生插件和主题接口返回完整集合，可从数组计算总数。写入和批量操作默认不重试。媒体元数据设置失败时会尝试清理附件，并在错误中说明附件 ID 与清理状态。
+
+程序内调用使用 `resolveWordPressConnection` 获得 `{ client, siteUrl, chufanPassword }`；MCP 测试注入点为 `resolveConnectionImpl`。直接调用 Elementor 远端工作流时通过 options 传入实际 `siteUrl`，调用 Chufan 软件包操作时显式传入共享密码。外部 MCP 工具参数保持不变。
+
+询价功能继续使用既有 `jelly-form/v1/inquiries` 契约；仅安装提供 `jelly-inquiry/v1` 的新版 Jelly Inquiry 时，需要另行迁移询价接口，本次 core 迁移不自动切换 namespace。
 
 配置页面前后端直接位于 `app`，前端使用 Vite、TypeScript、Tailwind CSS 和 daisyUI。运行开发服务器：
 
@@ -125,9 +137,11 @@ npm run start:app
 
 - `app`：配置页面前端与本地配置服务
 - `bin`：命令行入口
-- `mcp`：MCP 服务、工具路由与工具实现
-- `wordpress`：WordPress 领域能力
-- `shared`：连接存储、通用文件和对象处理能力
+- `src/mcp`：MCP 服务、工具路由与结果呈现
+- `src/core`：通用 WordPress 通信、认证、响应解析和错误
+- `src/features`：资源、菜单、SEO、媒体、插件及 Elementor 等业务能力
+- `src/features/support`：共享文件、分页、响应映射与诊断支持
+- `src/tests`：core 与业务迁移回归测试
 
 ## License
 

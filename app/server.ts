@@ -6,7 +6,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ConfigStore } from "../src/features/connections/store.js";
-import { WordPressApiError, WordPressClient, normalizeWordPressBaseUrl } from "../src/core/wordpress/client.js";
+import { HttpError } from "../src/core/index.js";
+import { createWordPressConnection, normalizeConnectionSiteUrl } from "../src/features/connections/registry.js";
 
 /** 配置请求体允许占用的最大字节数。 */
 const MAX_REQUEST_BYTES = 64 * 1024;
@@ -91,7 +92,7 @@ function parseClientForm(value: unknown, allowMissingPassword: boolean): ClientF
   if (chufanPassword !== undefined && typeof chufanPassword !== "string") throw new Error("Chufan Password must be a string.");
   return {
     name: requireString(value.name, "Client name"),
-    siteUrl: normalizeWordPressBaseUrl(requireString(value.siteUrl, "Site URL")),
+    siteUrl: normalizeConnectionSiteUrl(requireString(value.siteUrl, "Site URL")),
     username: requireString(value.username, "Username"),
     appPassword: password,
     chufanPassword,
@@ -188,7 +189,7 @@ function tokenMatches(requestToken: string, expectedToken: string): boolean {
 /** 把内部异常转换为不包含凭据和远端响应细节的 UI 错误。 */
 function safeErrorMessage(error: unknown, connectionTest = false): string {
   if (connectionTest) {
-    if (error instanceof WordPressApiError && (error.status === 401 || error.status === 403)) {
+    if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
       return "WordPress authentication failed. Check the username, Application Password, and account permissions.";
     }
     return "Connection test failed. Check the site URL, network, TLS certificate, and WordPress REST API.";
@@ -279,7 +280,7 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
         const client = await store.getClient(decodeURIComponent(clientRoute[1]));
         if (!client) throw new Error("Client not found.");
         try {
-          await new WordPressClient({ baseUrl: client.siteUrl, username: client.username, appPassword: client.appPassword, chufanPassword: client.chufanPassword, fetchImpl: options.fetchImpl }).request("users/me", { query: { context: "edit" } });
+          await createWordPressConnection(client, undefined, { fetchImpl: options.fetchImpl }).client.request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
         } catch (error) {
           sendJson(response, 400, { error: safeErrorMessage(error, true) });
           return;
@@ -304,7 +305,7 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
         if (!appPassword) throw new Error("Application Password must be provided for a connection test.");
         if (!chufanPassword) throw new Error("Chufan Password must be provided for a connection test.");
         try {
-          await new WordPressClient({ baseUrl: form.siteUrl, username: form.username, appPassword, chufanPassword, fetchImpl: options.fetchImpl }).request("users/me", { query: { context: "edit" } });
+          await createWordPressConnection({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword, chufanPassword }, undefined, { fetchImpl: options.fetchImpl }).client.request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
         } catch (error) {
           sendJson(response, 400, { error: safeErrorMessage(error, true) });
           return;

@@ -1,5 +1,6 @@
-import { forEachDynamicPage } from "../../core/utils/pagination.js";
-import { compactObject } from "../../core/utils/objects.js";
+import { toListResult, type Pagination } from "../support/response.js";
+import { forEachDynamicPage } from "../support/pagination.js";
+import { compactObject } from "../support/objects.js";
 import { mutationReceipt, wantsFullResult, type MutationReceipt } from "../../mcp/support/mutation-receipt.js";
 import { resolveContentInput } from "../content/input.js";
 import { convertHtmlToGutenberg } from "../content/gutenberg.js";
@@ -9,14 +10,14 @@ import {
   readJsonObjectFile,
   writeJsonFileAtomically,
   type JsonObject
-} from "../../core/files/json.js";
+} from "../support/files/json.js";
 import {
   getResourceTargetConfig,
   type PostResourceTarget,
   type ResourceTarget,
   type TaxonomyResourceTarget
 } from "./definitions.js";
-import { type Pagination, type QueryParams, WordPressClient } from "../../core/wordpress/client.js";
+import type { QueryParameters, WordPressClient } from "../../core/index.js";
 import {
   executeWordPressBatch,
   isInvalidWordPressPageNumberError,
@@ -460,7 +461,7 @@ function buildResourceQuery(
   input: ResourceQueryInput,
   pagination?: { page: number; perPage: number },
   editContext = false
-): QueryParams {
+): QueryParameters {
   return compactObject({
     search: input.search,
     status: input.status,
@@ -468,7 +469,7 @@ function buildResourceQuery(
     page: pagination?.page,
     per_page: pagination?.perPage,
     context: editContext ? "edit" : undefined
-  }) as QueryParams;
+  }) as QueryParameters;
 }
 
 /** 从 WordPress 可编辑字段中提取原始文本，并在必要时回退到渲染文本。 */
@@ -509,10 +510,18 @@ function createResourceTransferItem(entity: WordPressResourceEntity, target: Res
 async function exportResourceJson(client: WordPressClient, input: ResourceListInput): Promise<ResourceExportResult> {
   const config = getResourceTargetConfig(input.target);
   const transferItems: ResourceBatchUpdateItem[] = [];
-  const firstPage = await client.list<WordPressResourceEntity>(config.route, buildResourceQuery(input, { page: 1, perPage: 100 }, true));
+  const firstPage = await client.request<WordPressResourceEntity[]>({
+    method: "GET",
+    path: `wp/v2/${config.route}`,
+    query: buildResourceQuery(input, { page: 1, perPage: 100 }, true)
+  }).then(toListResult);
   const totalPages = await forEachDynamicPage({
     firstPage,
-    loadPage: (page) => client.list<WordPressResourceEntity>(config.route, buildResourceQuery(input, { page, perPage: 100 }, true)),
+    loadPage: (page) => client.request<WordPressResourceEntity[]>({
+      method: "GET",
+      path: `wp/v2/${config.route}`,
+      query: buildResourceQuery(input, { page, perPage: 100 }, true)
+    }).then(toListResult),
     consumePage: async (items) => {
       transferItems.push(...items.map((entity) => createResourceTransferItem(entity, input.target)));
     },
@@ -638,10 +647,14 @@ export async function countResource(client: WordPressClient, input: ResourceCoun
   assertPerPage(input.perPage);
   assertUniquePositiveIds(input.include, "Include");
   const perPage = input.perPage ?? 100;
-  const result = await client.list<WordPressResourceEntity>(config.route, {
-    ...buildResourceQuery(input, { page: 1, perPage: 1 }),
-    _fields: "id"
-  });
+  const result = await client.request<WordPressResourceEntity[]>({
+    method: "GET",
+    path: `wp/v2/${config.route}`,
+    query: {
+      ...buildResourceQuery(input, { page: 1, perPage: 1 }),
+      _fields: "id"
+    }
+  }).then(toListResult);
   return { target: input.target, total: result.pagination.total, totalPages: Math.ceil(result.pagination.total / perPage), perPage };
 }
 
@@ -659,11 +672,15 @@ export async function listResource(client: WordPressClient, input: ResourceListI
   if (input.exportOnly !== undefined && typeof input.exportOnly !== "boolean") throw new Error("exportOnly must be a boolean.");
   if (input.exportOnly && input.outputFile === undefined) throw new Error("Resource JSON exportOnly requires outputFile.");
   if (input.exportOnly) return { exportOnly: true, export: await exportResourceJson(client, input) };
-  const result = await client.list<WordPressResourceEntity>(config.route, {
-    ...buildResourceQuery(input),
-    page: input.page,
-    per_page: input.perPage
-  });
+  const result = await client.request<WordPressResourceEntity[]>({
+    method: "GET",
+    path: `wp/v2/${config.route}`,
+    query: {
+      ...buildResourceQuery(input),
+      page: input.page,
+      per_page: input.perPage
+    }
+  }).then(toListResult);
   const response: ResourceListResult = { items: result.items, pagination: result.pagination };
   if (input.outputFile !== undefined) response.export = await exportResourceJson(client, input);
   return response;
@@ -675,7 +692,11 @@ export async function getResource(client: WordPressClient, input: ResourceGetInp
   if (input.context !== undefined && input.context !== "view" && input.context !== "edit") {
     throw new TypeError("context must be view or edit.");
   }
-  return client.get<WordPressResourceEntity>(getResourceTargetConfig(input.target).route, input.id, input.context ? { context: input.context } : undefined);
+  return client.request<WordPressResourceEntity>({
+    method: "GET",
+    path: `wp/v2/${getResourceTargetConfig(input.target).route}/${input.id}`,
+    query: input.context ? { context: input.context } : undefined
+  }).then((response) => response.data);
 }
 
 /** 创建单个资源。 */
@@ -683,7 +704,12 @@ export async function createResource(client: WordPressClient, input: ResourceCre
   const full = wantsFullResult(input.detail);
   const body = await buildResourceBody(input.target, input.data);
   if (Object.keys(body).length === 0) throw new Error("At least one applicable resource field is required to create a resource.");
-  const entity = await client.create<WordPressResourceEntity>(getResourceTargetConfig(input.target).route, body, full ? undefined : { _fields: "id,status" });
+  const entity = await client.request<WordPressResourceEntity>({
+    method: "POST",
+    path: `wp/v2/${getResourceTargetConfig(input.target).route}`,
+    body,
+    query: full ? undefined : { _fields: "id,status" }
+  }).then((response) => response.data);
   return full ? entity : mutationReceipt("create", entity);
 }
 
@@ -693,7 +719,12 @@ export async function updateResource(client: WordPressClient, input: ResourceUpd
   assertPositiveId(input.id, "Resource id");
   const body = await buildResourceBody(input.target, input.data);
   if (Object.keys(body).length === 0) throw new Error("No update fields were provided.");
-  const entity = await client.update<WordPressResourceEntity>(getResourceTargetConfig(input.target).route, input.id, body, full ? undefined : { _fields: "id,status" });
+  const entity = await client.request<WordPressResourceEntity>({
+    method: "POST",
+    path: `wp/v2/${getResourceTargetConfig(input.target).route}/${input.id}`,
+    body,
+    query: full ? undefined : { _fields: "id,status" }
+  }).then((response) => response.data);
   return full ? entity : mutationReceipt("update", entity, input.id);
 }
 
@@ -705,8 +736,11 @@ export async function deleteResource(client: WordPressClient, input: ResourceDel
   if (config.deleteMode === "force" && input.force !== true) {
     throw new Error("Taxonomy terms do not support trash; set force to true to confirm permanent deletion.");
   }
-  const entity = await client.delete<WordPressResourceEntity>(config.route, input.id, { force: config.deleteMode === "force" ? true : input.force === true },
-    full ? undefined : { _fields: "id,status,deleted,previous.id" });
+  const entity = await client.request<WordPressResourceEntity>({
+    method: "DELETE",
+    path: `wp/v2/${config.route}/${input.id}`,
+    query: { ...(full ? undefined : { _fields: "id,status,deleted,previous.id" }), ...({ force: config.deleteMode === "force" ? true : input.force === true }) }
+  }).then((response) => response.data);
   return full ? entity : mutationReceipt("delete", entity, input.id);
 }
 
@@ -720,7 +754,7 @@ async function prepareBatchCreateItems(input: ResourceBatchCreateInput): Promise
     if (item.id !== undefined) assertPositiveId(item.id, `Resource create item ${index + 1} source id`);
     const body = await buildResourceBody(input.target, item.data);
     if (Object.keys(body).length === 0) throw new Error(`Resource create item ${index + 1} requires at least one applicable field.`);
-    const request: WordPressBatchRequest = { method: "POST", path: `/wp/v2/${route}?_fields=id,status`, body };
+    const request: WordPressBatchRequest = { method: "POST", path: `/wp/v2/${route}`, query: { _fields: "id,status" }, body };
     prepared.push({ index, sourceId: item.id, request });
   }
   return prepared;
@@ -740,7 +774,7 @@ async function prepareBatchUpdateItems(input: ResourceBatchUpdateInput): Promise
     seenIds.add(id);
     const body = await buildResourceBody(input.target, item.data);
     if (Object.keys(body).length === 0) throw new Error(`Resource update item ${index + 1} requires at least one update field.`);
-    const request: WordPressBatchRequest = { method: "POST", path: `/wp/v2/${route}/${id}?_fields=id,status`, body };
+    const request: WordPressBatchRequest = { method: "POST", path: `/wp/v2/${route}/${id}`, query: { _fields: "id,status" }, body };
     prepared.push({ index, id, request });
   }
   return prepared;
@@ -852,7 +886,7 @@ async function batchDeleteResources(
     id,
     request: {
       method: "DELETE",
-      path: `/wp/v2/${config.route}/${id}?force=${force ? "true" : "false"}&_fields=id,status,deleted,previous.id`,
+      path: `/wp/v2/${config.route}/${id}`, query: { force, _fields: "id,status,deleted,previous.id" },
       body: {}
     }
   }));

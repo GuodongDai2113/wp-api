@@ -1,4 +1,6 @@
-import type { ListResult, QueryParams, WordPressClient } from "../../core/wordpress/client.js";
+import { uploadPackageFile, activateTheme } from "./upload.js";
+import { toPackageListResult, type ListResult } from "../support/response.js";
+import type { WordPressClient } from "../../core/index.js";
 /** 管理 WordPress 插件与主题。 */
 
 /** MCP 软件包工具支持的软件包类型。 */
@@ -209,12 +211,16 @@ export function hasActiveChufan(items: readonly unknown[]): boolean {
 export async function assertChufanIsActive(client: WordPressClient): Promise<void> {
   let page = 1;
   while (true) {
-    const result = await client.list<ChufanPluginCandidate>("plugins", {
-      status: "active",
-      page,
-      per_page: 100,
-      _fields: "plugin,slug,status"
-    });
+    const result = await client.request<ChufanPluginCandidate[]>({
+      method: "GET",
+      path: "wp/v2/plugins",
+      query: {
+        status: "active",
+        page,
+        per_page: 100,
+        _fields: "plugin,slug,status"
+      }
+    }).then(toPackageListResult);
     if (hasActiveChufan(result.items)) {
       return;
     }
@@ -235,7 +241,7 @@ export async function listPackages(
   input: PackageListInput
 ): Promise<ListResult<PluginEntity | ThemeEntity>> {
   const packageType = validatePackageType(input.packageType);
-  const query: QueryParams = {};
+  const query: Record<string, string> = {};
 
   if (input.status !== undefined) {
     if (input.status !== "active" && input.status !== "inactive") {
@@ -247,7 +253,11 @@ export async function listPackages(
     query.search = input.search;
   }
 
-  return client.list<PluginEntity | ThemeEntity>(packageRoute(packageType), query);
+  return client.request<(PluginEntity | ThemeEntity)[]>({
+    method: "GET",
+    path: `wp/v2/${packageRoute(packageType)}`,
+    query
+  }).then(toPackageListResult);
 }
 
 /** 直接读取单个 WordPress 插件或主题。 */
@@ -257,38 +267,42 @@ export async function getPackage(
 ): Promise<PluginEntity | ThemeEntity> {
   const packageType = validatePackageType(input.packageType);
   const packageName = validatePackageIdentifier(packageType, input.package);
-  const result = await client.request<PluginEntity | ThemeEntity>(`${packageRoute(packageType)}/${packageName}`);
+  const result = await client.request<PluginEntity | ThemeEntity>({
+    method: "GET",
+    path: `wp/v2/${packageRoute(packageType)}/${packageName}`
+  });
   return result.data;
 }
 
 /** 执行本地 ZIP 软件包安装或更新共用的 Chufan 调用流程。 */
 async function mutatePackageFromFile(
   client: WordPressClient,
-  input: PackageFileMutationInput
+  input: PackageFileMutationInput,
+  chufanPassword: string
 ): Promise<ChufanPluginInstallResult | ChufanThemeInstallResult> {
   const packageType = validatePackageType(input.packageType);
   const file = validateRequiredString(input.file, "file");
   await assertChufanIsActive(client);
 
-  return packageType === "plugin"
-    ? client.uploadPluginFromFile<ChufanPluginInstallResult>(file)
-    : client.uploadThemeFromFile<ChufanThemeInstallResult>(file);
+  return uploadPackageFile(client, file, packageType, chufanPassword);
 }
 
 /** 从本地 ZIP 安装插件或主题，并在变更前校验 Chufan。 */
 export async function installPackage(
   client: WordPressClient,
-  input: PackageFileMutationInput
+  input: PackageFileMutationInput,
+  chufanPassword: string = ""
 ): Promise<ChufanPluginInstallResult | ChufanThemeInstallResult> {
-  return mutatePackageFromFile(client, input);
+  return mutatePackageFromFile(client, input, chufanPassword);
 }
 
 /** 从本地 ZIP 更新插件或主题，并在变更前校验 Chufan。 */
 export async function updatePackage(
   client: WordPressClient,
-  input: PackageFileMutationInput
+  input: PackageFileMutationInput,
+  chufanPassword: string = ""
 ): Promise<ChufanPluginInstallResult | ChufanThemeInstallResult> {
-  return mutatePackageFromFile(client, input);
+  return mutatePackageFromFile(client, input, chufanPassword);
 }
 
 /**
@@ -297,17 +311,19 @@ export async function updatePackage(
  */
 export async function activatePackage(
   client: WordPressClient,
-  input: PackageStatusMutationInput
+  input: PackageStatusMutationInput,
+  chufanPassword: string = ""
 ): Promise<PluginEntity | unknown> {
   const packageType = validatePackageType(input.packageType);
   const packageName = validatePackageIdentifier(packageType, input.package);
 
   if (packageType === "theme") {
     await assertChufanIsActive(client);
-    return client.updateThemeStatus(packageName, "active");
+    return activateTheme(client, packageName, chufanPassword);
   }
 
-  const result = await client.request<PluginEntity>(`plugins/${packageName}`, {
+  const result = await client.request<PluginEntity>({
+    path: `wp/v2/plugins/${packageName}`,
     method: "PUT",
     body: { status: "active" }
   });
@@ -325,7 +341,8 @@ export async function deactivatePackage(
   }
 
   const packageName = validatePackageIdentifier(packageType, input.package);
-  const result = await client.request<PluginEntity>(`plugins/${packageName}`, {
+  const result = await client.request<PluginEntity>({
+    path: `wp/v2/plugins/${packageName}`,
     method: "PUT",
     body: { status: "inactive" }
   });

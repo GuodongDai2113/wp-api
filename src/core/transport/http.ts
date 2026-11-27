@@ -1,6 +1,7 @@
+import { CoreError } from "../errors/base-error.js";
 import { NetworkError } from "../errors/network-error.js";
 import { TimeoutError } from "../errors/timeout-error.js";
-import type { NormalizedRequest } from "./contracts.js";
+import type { NormalizedRequest } from "../contracts/request.js";
 import { createTimeoutSignal } from "./timeout.js";
 
 /** 可注入的 Fetch 实现，便于测试和替换传输环境。 */
@@ -16,29 +17,40 @@ export class HttpTransport {
     this.fetchImplementation = fetchImplementation;
   }
 
-  /** 执行一次 HTTP 请求，并统一转换超时与网络异常。 */
-  async send(request: NormalizedRequest): Promise<Response> {
+  /** 执行一次请求并在同一超时范围内消费响应；未传消费函数时仅返回响应头阶段的 Response。 */
+  async send<T = Response>(
+    request: NormalizedRequest,
+    consume: (response: Response, signal: AbortSignal) => Promise<T> = async (
+      response,
+    ) => response as T,
+  ): Promise<T> {
     const timeout = createTimeoutSignal(request.timeoutMs, request.signal);
     try {
-      return await this.fetchImplementation(request.url, {
+      timeout.signal.throwIfAborted();
+      const init: RequestInit & { duplex?: "half" } = {
         method: request.method,
         headers: request.headers,
         body: request.body,
         redirect: "manual",
-        signal: timeout.signal
-      });
+        signal: timeout.signal,
+        ...(request.body instanceof ReadableStream
+          ? { duplex: "half" as const }
+          : {}),
+      };
+      const response = await this.fetchImplementation(request.url, init);
+      return await consume(response, timeout.signal);
     } catch (error) {
       if (timeout.didTimeout()) {
         throw new TimeoutError(request.timeoutMs, { cause: error });
       }
       if (request.signal?.aborted) throw request.signal.reason ?? error;
+      if (error instanceof CoreError) throw error;
       throw new NetworkError("Unable to complete the HTTP request.", {
         cause: error,
-        details: { method: request.method, url: request.url }
+        details: { method: request.method, url: request.url },
       });
     } finally {
       timeout.dispose();
     }
   }
 }
-

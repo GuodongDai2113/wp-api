@@ -21,7 +21,8 @@ function delay(durationMs: number, signal?: AbortSignal): Promise<void> {
 
   return new Promise((resolve, reject) => {
     /** 清理计时器和取消监听器。 */
-    const cleanup = (): void => signal?.removeEventListener("abort", handleAbort);
+    const cleanup = (): void =>
+      signal?.removeEventListener("abort", handleAbort);
     /** 在等待期间收到取消信号时拒绝当前 Promise。 */
     const handleAbort = (): void => {
       clearTimeout(timer);
@@ -37,7 +38,10 @@ function delay(durationMs: number, signal?: AbortSignal): Promise<void> {
 }
 
 /** 使用指数退避执行异步操作，并仅重试明确标记为可重试的异常。 */
-export async function executeWithRetry<T>(operation: () => Promise<T>, options: RetryOptions): Promise<T> {
+export async function executeWithRetry<T>(
+  operation: () => Promise<T>,
+  options: RetryOptions,
+): Promise<T> {
   if (!Number.isSafeInteger(options.attempts) || options.attempts < 0) {
     throw new TypeError("Retry attempts must be a non-negative integer.");
   }
@@ -62,4 +66,3 @@ export async function executeWithRetry<T>(operation: () => Promise<T>, options: 
     }
   }
 }
-

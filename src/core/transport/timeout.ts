@@ -25,6 +25,7 @@ export function createTimeoutSignal(timeoutMs: number, externalSignal?: AbortSig
   else externalSignal?.addEventListener("abort", forwardExternalAbort, { once: true });
 
   const timer = setTimeout(() => {
+    if (controller.signal.aborted) return;
     timedOut = true;
     controller.abort(new TimeoutError(timeoutMs));
   }, timeoutMs);
@@ -38,4 +39,3 @@ export function createTimeoutSignal(timeoutMs: number, externalSignal?: AbortSig
     didTimeout: () => timedOut
   };
 }
-

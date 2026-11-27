@@ -14,5 +14,5 @@ export const DEFAULT_RETRY_DELAY_MS = 300;
 export const DEFAULT_API_ROOT = "/wp-json";
 
 /** 用于标识客户端请求来源的默认 User-Agent。 */
-export const DEFAULT_USER_AGENT = "wp-api-mcp/next";
+export const DEFAULT_USER_AGENT = "wp-api/jelly";
 

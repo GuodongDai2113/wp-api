@@ -1,5 +1,6 @@
-import { WordPressClient, type Pagination } from "../../core/wordpress/client.js";
-import { isJsonObject, readJsonObjectArrayFile, type JsonObject } from "../../core/files/json.js";
+import { toListResult, type Pagination } from "../support/response.js";
+import type { WordPressClient } from "../../core/index.js";
+import { isJsonObject, readJsonObjectArrayFile, type JsonObject } from "../support/files/json.js";
 import { projectResource, resolveProjection } from "../../mcp/support/projection.js";
 import {
   executeWordPressBatch,
@@ -421,8 +422,15 @@ export async function listMenus(client: WordPressClient, input: MenuListInput): 
   assertMenuPagination(input);
   assertOptionalBoolean(input.includeLocations, "includeLocations");
   const [menus, locations] = await Promise.all([
-    client.list("menus", compactObject({ search: input.search, page: input.page, per_page: input.perPage })),
-    input.includeLocations === false ? undefined : client.request<Record<string, unknown>>("menu-locations")
+    client.request<unknown[]>({
+      method: "GET",
+      path: "wp/v2/menus",
+      query: compactObject({ search: input.search, page: input.page, per_page: input.perPage })
+    }).then(toListResult),
+    input.includeLocations === false ? undefined : client.request<Record<string, unknown>>({
+      method: "GET",
+      path: "wp/v2/menu-locations"
+    })
   ]);
   return { menus: menus.items, pagination: menus.pagination, ...(locations === undefined ? {} : { locations: locations.data }) };
 }
@@ -444,10 +452,18 @@ export async function getMenu(client: WordPressClient, input: MenuGetInput): Pro
   }
   if (input.allItems === true && hasPagination) throw new TypeError("allItems=true cannot be combined with page or perPage.");
   const allItems = input.allItems ?? !hasPagination;
-  const menu = await client.get("menus", input.id, { context: "edit" });
+  const menu = await client.request<unknown>({
+    method: "GET",
+    path: `wp/v2/menus/${input.id}`,
+    query: { context: "edit" }
+  }).then((response) => response.data);
   if (input.includeItems === false) return { menu };
   if (input.itemId !== undefined) {
-    const item = await client.get<Record<string, unknown>>("menu-items", input.itemId, { context: "edit" });
+    const item = await client.request<Record<string, unknown>>({
+      method: "GET",
+      path: `wp/v2/menu-items/${input.itemId}`,
+      query: { context: "edit" }
+    }).then((response) => response.data);
     const memberships = Array.isArray(item.menus) ? item.menus : [item.menus];
     if (item.id !== input.itemId || !memberships.includes(input.id)) throw new Error("Menu item does not belong to the requested menu.");
     return { menu, items: [projectResource(item, fields)] };
@@ -457,15 +473,19 @@ export async function getMenu(client: WordPressClient, input: MenuGetInput): Pro
   const perPage = allItems ? 100 : input.perPage ?? 20;
   let totalPages = 1;
   do {
-    const result = await client.list<Record<string, unknown>>("menu-items", {
-      menus: input.id,
-      context: "edit",
-      order: "asc",
-      orderby: "menu_order",
-      page,
-      per_page: perPage,
-      ...(fields ? { _fields: fields.join(",") } : {})
-    });
+    const result = await client.request<Record<string, unknown>[]>({
+      method: "GET",
+      path: "wp/v2/menu-items",
+      query: {
+        menus: input.id,
+        context: "edit",
+        order: "asc",
+        orderby: "menu_order",
+        page,
+        per_page: perPage,
+        ...(fields ? { _fields: fields.join(",") } : {})
+      }
+    }).then(toListResult);
     items.push(...result.items.map((item) => projectResource(item, fields)));
     totalPages = result.pagination.totalPages;
     if (!allItems) {
@@ -487,7 +507,11 @@ export async function createMenu(client: WordPressClient, input: MenuCreateInput
   if (typeof input.data.name !== "string" || input.data.name.trim() === "") {
     throw new TypeError("Menu creation requires a non-blank name.");
   }
-  return client.create("menus", body);
+  return client.request<unknown>({
+    method: "POST",
+    path: "wp/v2/menus",
+    body
+  }).then((response) => response.data);
 }
 
 /** 更新 WordPress 导航菜单及其主题位置分配。 */
@@ -495,7 +519,11 @@ export async function updateMenu(client: WordPressClient, input: MenuUpdateInput
   assertPositiveId(input.id, "Menu id");
   const body = buildMenuBody(input.data);
   if (Object.keys(body).length === 0) throw new Error("No menu update fields were provided.");
-  return client.update("menus", input.id, body);
+  return client.request<unknown>({
+    method: "POST",
+    path: `wp/v2/menus/${input.id}`,
+    body
+  }).then((response) => response.data);
 }
 
 /** 永久删除 WordPress 导航菜单。 */
@@ -504,13 +532,21 @@ export async function deleteMenu(client: WordPressClient, input: MenuDeleteInput
   if (input.force !== true) {
     throw new Error("Menus do not support trash; set force to true to confirm permanent deletion.");
   }
-  return client.delete("menus", input.id, { force: true });
+  return client.request<unknown>({
+    method: "DELETE",
+    path: `wp/v2/menus/${input.id}`,
+    query: { force: true }
+  }).then((response) => response.data);
 }
 
 /** 创建 WordPress 导航菜单项。 */
 export async function createMenuItem(client: WordPressClient, input: MenuItemCreateInput): Promise<unknown> {
   assertCreatableMenuItem(input.data);
-  return client.create("menu-items", buildMenuItemBody(input.data));
+  return client.request<unknown>({
+    method: "POST",
+    path: "wp/v2/menu-items",
+    body: buildMenuItemBody(input.data)
+  }).then((response) => response.data);
 }
 
 /** 更新 WordPress 导航菜单项，并支持调整父级、顺序或所属菜单。 */
@@ -519,13 +555,21 @@ export async function updateMenuItem(client: WordPressClient, input: MenuItemUpd
   if (input.data.menuId !== undefined) assertPositiveId(input.data.menuId, "Menu item menuId");
   const body = buildMenuItemBody(input.data);
   if (Object.keys(body).length === 0) throw new Error("No menu item update fields were provided.");
-  return client.update("menu-items", input.id, body);
+  return client.request<unknown>({
+    method: "POST",
+    path: `wp/v2/menu-items/${input.id}`,
+    body
+  }).then((response) => response.data);
 }
 
 /** 删除 WordPress 导航菜单项；可选择移入回收站或永久删除。 */
 export async function deleteMenuItem(client: WordPressClient, input: MenuItemDeleteInput): Promise<unknown> {
   assertPositiveId(input.id, "Menu item id");
-  return client.delete("menu-items", input.id, { force: input.force === true });
+  return client.request<unknown>({
+    method: "DELETE",
+    path: `wp/v2/menu-items/${input.id}`,
+    query: { force: input.force === true }
+  }).then((response) => response.data);
 }
 
 /** 根据 operation 统一执行菜单列表或单条查询。 */
@@ -566,7 +610,7 @@ async function prepareMenuWriteBatch(
     return {
       index,
       ...(operation === "create" ? { sourceId: value.id } : { id }),
-      request: { method: "POST", path: `/wp/v2/${route}${id === undefined ? "" : `/${id}`}?_fields=id`, body }
+      request: { method: "POST", path: `/wp/v2/${route}${id === undefined ? "" : `/${id}`}`, query: { _fields: "id" }, body }
     };
   });
 }
@@ -624,7 +668,7 @@ async function batchDeleteMenus(client: WordPressClient, input: MenuDeleteToolIn
   const entries: PreparedMenuBatchEntry[] = values.map((value, index) => ({
     index,
     id: value.id,
-    request: { method: "DELETE", path: `/wp/v2/${route}/${value.id}?force=${force ? "true" : "false"}&_fields=id,deleted,previous.id`, body: {} }
+    request: { method: "DELETE", path: `/wp/v2/${route}/${value.id}`, query: { force, _fields: "id,deleted,previous.id" }, body: {} }
   }));
   const outcomes = await executeWordPressBatch(client, entries, "Menu batch delete", (body, entry) => {
     const previous = isJsonObject(body.previous) ? body.previous : {};

@@ -26,4 +26,3 @@ export class CoreError extends Error {
     this.retryable = options.retryable ?? false;
   }
 }
-

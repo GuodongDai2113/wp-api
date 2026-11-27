@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.src.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "./build/feature-tests",
+    "noEmitOnError": true
+  },
+  "include": ["src/tests/features/**/*.ts"],
+  "exclude": ["node_modules", "build"]
+}

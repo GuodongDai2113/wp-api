@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, realpath, unlink, open, readdir } from "node:fs/promises";
 import { resolve, basename } from "node:path";
 import { lockResultDirectory } from "./lock.js";
-import { readBoundedJsonFileWithMetadata } from "../../../core/files/json.js";
+import { readBoundedJsonFileWithMetadata } from "../../support/files/json.js";
 import { projectResource, resolveProjection } from "../../../mcp/support/projection.js";
 
 /** 当前服务器会话的托管结果存储配置；不管理用户导出及 Elementor 工作文件。 */

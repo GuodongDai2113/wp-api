@@ -1,4 +1,4 @@
-import type { WordPressClient } from "../../core/wordpress/client.js";
+import type { WordPressClient } from "../../core/index.js";
 import { projectResource, resolveProjection } from "../../mcp/support/projection.js";
 
 /** Inquiry 询价列表工具的输入参数。 */
@@ -33,7 +33,9 @@ export async function listInquiries(
   input: InquiryListInput
 ): Promise<unknown> {
   const fields = resolveProjection({ detail: input.detail }, ["id", "is_read", "tags", "country", "page_title", "page_url", "created_at"], "full");
-  const result = await client.requestApiPath("jelly-form/v1/inquiries", {
+  const result = await client.request<unknown>({
+    method: "GET",
+    path: "jelly-form/v1/inquiries",
     query: {
       search: input.search,
       page: input.page,
@@ -55,6 +57,9 @@ export async function getInquiry(
   client: WordPressClient,
   input: InquiryGetInput
 ): Promise<unknown> {
-  const result = await client.requestApiPath(`jelly-form/v1/inquiries/${input.id}`);
+  const result = await client.request<unknown>({
+    method: "GET",
+    path: `jelly-form/v1/inquiries/${input.id}`
+  });
   return result.data;
 }

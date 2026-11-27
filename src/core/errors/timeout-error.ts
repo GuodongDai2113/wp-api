@@ -10,9 +10,8 @@ export class TimeoutError extends CoreError {
     super(`Request timed out after ${timeoutMs} ms.`, {
       ...options,
       code: options.code ?? "REQUEST_TIMEOUT",
-      retryable: options.retryable ?? true
+      retryable: options.retryable ?? true,
     });
     this.timeoutMs = timeoutMs;
   }
 }
-

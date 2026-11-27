@@ -46,7 +46,10 @@
     "dev:app": "vite --config app/vite.config.ts",
     "start": "node build/bin/wp-api-mcp.js",
     "start:app": "node build/bin/wp-api-config.js",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "typecheck:core": "tsc -p tsconfig.core.json",
+    "test:core": "tsc -p tsconfig.core-tests.json && node scripts/run-core-tests.mjs",
+    "test:features": "tsc -p tsconfig.feature-tests.json && node scripts/run-feature-tests.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",

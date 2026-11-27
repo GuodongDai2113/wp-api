@@ -1,13 +1,16 @@
+import { loadEnvironmentConfig } from "../config/environment.js";
+import { createDiagnosticFetch } from "../features/support/diagnostic-fetch.js";
 import { getResultStore, type ResultReadInput } from "../features/results/storage/store.js";
 import { getMetadataCache } from "../features/rest-api/cache/metadata-cache.js";
 import { mkdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import { createPackageArchive } from "../features/packages/archive.js";
-import { WordPressClient } from "../core/wordpress/client.js";
+import { WordPressClient } from "../core/index.js";
 import {
   queryStoredClients,
-  resolveWordPressClient,
+  resolveWordPressConnection,
+  type ResolvedWordPressConnection,
   type StoredClientQueryInput,
   type WordPressConnectionContext,
   type WordPressConnectionInput
@@ -134,11 +137,11 @@ export type WpApiToolName = typeof WP_API_TOOL_NAMES[number];
 /** MCP 工具收到的原始 JSON 对象。 */
 export type WpApiToolInput = Record<string, unknown>;
 
-/** 可注入的 WordPress client 解析函数签名。 */
-export type ResolveWordPressClientImpl = (
+/** 可注入的 WordPress 连接解析函数签名，包含客户端与业务上下文。 */
+export type ResolveWordPressConnectionImpl = (
   input: WordPressConnectionInput,
   context?: WordPressConnectionContext
-) => Promise<WordPressClient>;
+) => Promise<ResolvedWordPressConnection>;
 
 /** 执行 MCP 工具时允许注入的运行上下文。 */
 export interface WpApiToolContext extends WordPressConnectionContext {
@@ -158,8 +161,8 @@ export interface WpApiToolContext extends WordPressConnectionContext {
   resultDirectory?: string;
   /** Elementor data 的最大紧凑 JSON 字节数；默认 100 MiB。 */
   maxElementorDataBytes?: number;
-  /** 覆盖 WordPress client 解析函数，主要用于不访问真实配置与网络的测试。 */
-  resolveClientImpl?: ResolveWordPressClientImpl;
+  /** 覆盖 WordPress 连接解析函数，主要用于不访问真实配置与网络的测试。 */
+  resolveConnectionImpl?: ResolveWordPressConnectionImpl;
 }
 
 /** 一个允许 MCP 访问的本地根目录及其消除符号链接后的真实位置。 */
@@ -433,11 +436,13 @@ function readConnectionInput(input: WpApiToolInput): WordPressConnectionInput {
 async function executeRemoteTool(
   toolName: WpApiToolName,
   input: WpApiToolInput,
-  client: WordPressClient,
+  connection: ResolvedWordPressConnection,
   context: WpApiToolContext
 ): Promise<unknown> {
+  const { client } = connection;
   if (isElementorToolName(toolName)) {
     return executeElementorTool(toolName, client, input, {
+      siteUrl: connection.siteUrl,
       resultDirectory: context.resultDirectory,
       maxDataBytes: context.maxElementorDataBytes
     });
@@ -497,11 +502,11 @@ async function executeRemoteTool(
     case "wp_package_get":
       return getPackage(client, input as unknown as PackageGetInput);
     case "wp_package_install":
-      return installPackage(client, input as unknown as PackageFileMutationInput);
+      return installPackage(client, input as unknown as PackageFileMutationInput, connection.chufanPassword);
     case "wp_package_update":
-      return updatePackage(client, input as unknown as PackageFileMutationInput);
+      return updatePackage(client, input as unknown as PackageFileMutationInput, connection.chufanPassword);
     case "wp_package_activate":
-      return activatePackage(client, input as unknown as PackageStatusMutationInput);
+      return activatePackage(client, input as unknown as PackageStatusMutationInput, connection.chufanPassword);
     case "wp_package_deactivate":
       return deactivatePackage(client, input as unknown as PackageStatusMutationInput);
     case "wp_inquiry_list":
@@ -536,14 +541,11 @@ export async function executeWpApiTool(
         throw new Error("wp_api_route does not accept client or siteUrl. Provide domain only.");
       }
       const domain = normalizeRestApiDomain(validatedInput.domain);
+      const { debug, ...communication } = loadEnvironmentConfig();
       const publicClient = new WordPressClient({
         baseUrl: `https://${domain}`,
-        username: "",
-        appPassword: "",
-        chufanPassword: "",
-        authentication: "none",
-        fetchImpl: context.fetchImpl,
-        logger: context.logger
+        communication,
+        fetchImplementation: createDiagnosticFetch(context.fetchImpl, debug ? context.logger ?? console : undefined)
       });
       return getApiRoute(publicClient, validatedInput as unknown as ApiRouteInput, getMetadataCache(context));
     }
@@ -561,9 +563,9 @@ export async function executeWpApiTool(
         readOptionalString(validatedInput, "outputPath")
       );
     default: {
-      const resolver = context.resolveClientImpl ?? resolveWordPressClient;
-      const client = await resolver(readConnectionInput(validatedInput), context);
-      return executeRemoteTool(toolName, validatedInput, client, context);
+      const resolver = context.resolveConnectionImpl ?? resolveWordPressConnection;
+      const connection = await resolver(readConnectionInput(validatedInput), context);
+      return executeRemoteTool(toolName, validatedInput, connection, context);
     }
   }
 }
