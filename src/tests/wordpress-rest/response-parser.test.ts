@@ -104,4 +104,14 @@ test("parseResponse 拒绝无效 JSON", async () => {
   await assert.rejects(() => parseResponse(response), /server returned invalid JSON/);
 });
 
+/** 验证协议层会在读取过程中阻止超过调用方预算的响应体。 */
+test("parseResponse 限制响应体字节数", async () => {
+  const response = new Response("response-too-large", {
+    status: 200,
+    headers: { "Content-Type": "text/plain" }
+  });
+
+  await assert.rejects(() => parseResponse(response, 4), /exceeds 4 bytes/);
+});
+
 /** WordPress REST 响应解析测试。 */

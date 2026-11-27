@@ -148,10 +148,17 @@ test("parseBatchResponse 解析逐项结果", () => {
   assert.equal(result.succeeded, 1);
   assert.equal(result.failed, 1);
   assert.deepEqual(result.items.map((item) => item.state), ["succeeded", "failed"]);
-  assert.equal(result.items[0].response?.data.id, 3);
-  assert.equal(result.items[0].response?.headers["x-wp-total"], "1");
-  assert.equal(result.items[0].response?.url, "https://example.com/wp-json/wp/v2/posts?page=2&include=3&include=5");
-  assert.ok(result.items[1].error instanceof WordPressError);
+  const succeeded = result.items[0];
+  const failed = result.items[1];
+  assert.equal(succeeded.state, "succeeded");
+  assert.equal(failed.state, "failed");
+  if (succeeded.state !== "succeeded" || failed.state !== "failed") {
+    throw new Error("Batch result states did not match the expected success and failure order.");
+  }
+  assert.equal(succeeded.response.data.id, 3);
+  assert.equal(succeeded.response.headers["x-wp-total"], "1");
+  assert.equal(succeeded.response.url, "https://example.com/wp-json/wp/v2/posts?page=2&include=3&include=5");
+  assert.ok(failed.error instanceof WordPressError);
 });
 
 /** 验证子响应数量与请求数量不一致时拒绝返回不可靠结果。 */

@@ -1,6 +1,9 @@
 /** 默认请求超时时间，单位为毫秒。 */
 export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 
+/** 默认响应体最大字节数。 */
+export const DEFAULT_MAX_RESPONSE_BYTES = 25 * 1024 * 1024;
+
 /** 默认重试次数，不包含首次请求。 */
 export const DEFAULT_RETRY_ATTEMPTS = 2;
 

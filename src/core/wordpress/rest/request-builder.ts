@@ -19,6 +19,8 @@ export interface RequestBuilderOptions {
   defaultHeaders: Readonly<Record<string, string>>;
   /** 运行时环境配置。 */
   environment: EnvironmentConfig;
+  /** 默认响应体最大字节数。 */
+  maxResponseBytes: number;
 }
 
 /** 判断 HTTP 方法是否具备默认重试所需的幂等语义。 */
@@ -46,8 +48,10 @@ export function normalizeRequest<TBody>(
   const timeoutMs = request.timeoutMs ?? options.environment.requestTimeoutMs;
   const retryAttempts = request.retryAttempts
     ?? (isIdempotentMethod(method) ? options.environment.retryAttempts : 0);
+  const maxResponseBytes = request.maxResponseBytes ?? options.maxResponseBytes;
   assertInteger("Request timeout", timeoutMs, 1);
   assertInteger("Retry attempts", retryAttempts, 0);
+  assertInteger("Response byte limit", maxResponseBytes, 1);
 
   const initialHeaders = mergeHeaders(options.defaultHeaders, request.headers);
   if (hasHeader(initialHeaders, "authorization")) {
@@ -66,6 +70,7 @@ export function normalizeRequest<TBody>(
     ...(serialized.body === undefined ? {} : { body: serialized.body }),
     timeoutMs,
     retryAttempts,
+    maxResponseBytes,
     ...(request.signal ? { signal: request.signal } : {})
   };
 }

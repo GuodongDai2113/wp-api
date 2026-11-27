@@ -5,13 +5,22 @@ import { isIP } from "node:net";
 import { basename, extname } from "node:path";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 
+import {
+  DEFAULT_MAX_RESPONSE_BYTES,
+  DEFAULT_REQUEST_TIMEOUT_MS
+} from "../../config/constants.js";
 import { prepareMediaImage } from "../../features/media/image.js";
-
-/** 单次 WordPress 请求默认允许等待的最长时间。 */
-const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
-
-/** 单个 WordPress REST 响应体默认允许占用的最大字节数。 */
-const DEFAULT_MAX_RESPONSE_BYTES = 25 * 1024 * 1024;
+import { HttpError } from "../errors/http-error.js";
+import { NetworkError } from "../errors/network-error.js";
+import { TimeoutError } from "../errors/timeout-error.js";
+import { WordPressRestClient } from "./rest/client.js";
+import type {
+  BatchOptions,
+  BatchRequestItem,
+  BatchResult
+} from "./rest/contracts/batch.js";
+import type { HttpMethod } from "./rest/contracts/request.js";
+import { WordPressError } from "./rest/wordpress-error.js";
 
 /** 单个本地媒体文件默认允许读取的最大字节数。 */
 const DEFAULT_MAX_MEDIA_FILE_BYTES = 50 * 1024 * 1024;
@@ -148,9 +157,11 @@ export interface WordPressClientOptions {
   /** WordPress 用户名。 */
   username: string;
   /** WordPress 应用密码。 */
-  appPassword: string;
-  /** Chufan 请求签名使用的共享密码。 */
-  chufanPassword: string;
+  applicationPassword?: string;
+  /** 旧版应用密码字段；新代码应使用 applicationPassword。 */
+  appPassword?: string;
+  /** Chufan 请求签名使用的可选共享密码，仅调用 Chufan 接口时需要。 */
+  chufanPassword?: string;
   /** 请求是否使用 WordPress 应用密码认证；默认 basic，公开 schema 查询可使用 none。 */
   authentication?: "basic" | "none";
   /** 可注入的 fetch 实现。 */
@@ -238,34 +249,6 @@ function joinApiUrl(baseUrl: string, apiPath: string, query?: QueryParams): stri
   return url.toString();
 }
 
-/** 创建 WordPress 应用密码的 Basic 认证头。 */
-function createAuthHeader(username: string, appPassword: string): string {
-  return `Basic ${Buffer.from(`${username}:${appPassword}`).toString("base64")}`;
-}
-
-/** 构造认证请求头，并阻止额外请求头以任意大小写覆盖凭据和固定的响应类型。 */
-function buildAuthenticatedHeaders(
-  username: string,
-  appPassword: string,
-  extraHeaders: Record<string, string> | undefined,
-  jsonBody: boolean
-): Record<string, string> {
-  const headers = Object.fromEntries(
-    Object.entries(extraHeaders ?? {}).filter(([name]) => {
-      const normalizedName = name.toLowerCase();
-      return normalizedName !== "authorization"
-        && normalizedName !== "accept"
-        && !(jsonBody && normalizedName === "content-type");
-    })
-  );
-  headers.Authorization = createAuthHeader(username, appPassword);
-  headers.Accept = "application/json";
-  if (jsonBody) {
-    headers["Content-Type"] = "application/json";
-  }
-  return headers;
-}
-
 /** 构造不携带凭据的公开 REST 请求头，并阻止额外请求头注入 Authorization。 */
 function buildPublicHeaders(
   extraHeaders: Record<string, string> | undefined,
@@ -301,6 +284,9 @@ function buildChufanRequestHeaders(
   body: string | Uint8Array,
   chufanPassword: string
 ): Record<string, string> {
+  if (!chufanPassword.trim()) {
+    throw new Error("Chufan password is required for Chufan plugin and theme operations.");
+  }
   const timestamp = String(Math.floor(Date.now() / 1000));
   const nonce = randomBytes(18).toString("base64url");
   const route = `/${apiPath.replace(/^\/+/, "")}`;
@@ -427,6 +413,23 @@ function normalizeNonNegativeInteger(value: number | undefined, fallback: number
   return normalized;
 }
 
+/** 将高层客户端接收的方法名称规范化为协议层支持的 HTTP 方法。 */
+function normalizeHttpMethod(method: string): HttpMethod {
+  const normalized = method.toUpperCase();
+  if (!["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].includes(normalized)) {
+    throw new TypeError(`Unsupported HTTP method: ${method}`);
+  }
+  return normalized as HttpMethod;
+}
+
+/** 将旧业务查询参数转换为协议层输入，并保留原有的空值省略语义。 */
+function normalizeProtocolQuery(query?: QueryParams): QueryParams | undefined {
+  if (!query) return undefined;
+  return Object.fromEntries(
+    Object.entries(query).filter(([, value]) => value !== undefined && value !== null && value !== "")
+  ) as QueryParams;
+}
+
 /** 为不直接接受 AbortSignal 的异步操作附加超时拒绝，避免 DNS 等准备阶段无限等待。 */
 async function waitWithinTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
@@ -445,18 +448,6 @@ async function waitWithinTimeout<T>(operation: Promise<T>, timeoutMs: number): P
       }
     );
   });
-}
-
-/** 将 WordPress 分页响应头解析为非负安全整数，缺失时返回零。 */
-function parsePaginationHeader(value: string | null, headerName: string): number {
-  if (value === null || value === "") {
-    return 0;
-  }
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed < 0) {
-    throw new Error(`WordPress returned an invalid ${headerName} pagination header.`);
-  }
-  return parsed;
 }
 
 /** 判断 HTTP 状态码是否表示可能触发 fetch 自动跳转的重定向。 */
@@ -656,16 +647,6 @@ async function discardResponseBody(response: Response): Promise<void> {
   }
 }
 
-/** 受限读取 HTTP 响应体，并将空 JSON 响应规范化为 null。 */
-async function readResponsePayload(response: Response, maxBytes: number): Promise<unknown> {
-  const text = (await readResponseBytes(response, maxBytes, "WordPress response body")).toString("utf8");
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!contentType.includes("application/json")) {
-    return text;
-  }
-  return text === "" ? null : JSON.parse(text) as unknown;
-}
-
 /** 表示 WordPress REST API 返回的非 2xx 错误。 */
 export class WordPressApiError extends Error {
   /** HTTP 状态码。 */
@@ -757,13 +738,16 @@ export class WordPressClient {
   maxRemoteRedirects: number;
   /** 远程插件下载使用的主机名解析函数。 */
   remoteHostnameResolver: RemoteHostnameResolver;
+  /** 所有 WordPress REST 业务请求共用的核心协议客户端。 */
+  private readonly restClient: WordPressRestClient;
 
   /** 创建一个绑定到指定 WordPress 站点的 API client。 */
   constructor({
     baseUrl,
     username,
+    applicationPassword,
     appPassword,
-    chufanPassword,
+    chufanPassword = "",
     authentication = "basic",
     fetchImpl,
     verbose = false,
@@ -775,9 +759,13 @@ export class WordPressClient {
     maxRemoteRedirects,
     remoteHostnameResolver
   }: WordPressClientOptions) {
+    const resolvedApplicationPassword = applicationPassword ?? appPassword ?? "";
+    if (authentication === "basic" && !resolvedApplicationPassword.trim()) {
+      throw new TypeError("WordPress application password must not be empty when Basic authentication is enabled.");
+    }
     this.baseUrl = normalizeWordPressBaseUrl(baseUrl);
     this.username = username;
-    this.appPassword = appPassword;
+    this.appPassword = resolvedApplicationPassword;
     this.chufanPassword = chufanPassword;
     this.authentication = authentication;
     this.fetchImpl = fetchImpl ?? fetch;
@@ -789,6 +777,33 @@ export class WordPressClient {
     this.maxPackageFileBytes = normalizePositiveInteger(maxPackageFileBytes, DEFAULT_MAX_PACKAGE_FILE_BYTES, "maxPackageFileBytes");
     this.maxRemoteRedirects = normalizeNonNegativeInteger(maxRemoteRedirects, DEFAULT_MAX_REMOTE_REDIRECTS, "maxRemoteRedirects");
     this.remoteHostnameResolver = remoteHostnameResolver ?? defaultRemoteHostnameResolver;
+    /** 包装 Fetch 以保留现有的 MCP 请求数量和上游耗时诊断。 */
+    const diagnosticFetch: typeof fetch = async (input, init) => {
+      const started = performance.now();
+      recordDiagnostic("requests", 1);
+      try {
+        return await this.fetchImpl(input, init);
+      } finally {
+        recordDiagnostic("upstreamMs", performance.now() - started);
+      }
+    };
+    this.restClient = new WordPressRestClient({
+      baseUrl: this.baseUrl,
+      authentication: this.authentication === "basic"
+        ? { username: this.username, applicationPassword: this.appPassword }
+        : undefined,
+      environment: { requestTimeoutMs: this.requestTimeoutMs, retryAttempts: 0 },
+      maxResponseBytes: this.maxResponseBytes,
+      fetchImplementation: diagnosticFetch,
+      logger: {
+        debug: (message, context) => {
+          if (this.verbose) this.logger.error?.(`[wp-api] ${message} ${context ? JSON.stringify(context) : ""}`.trim());
+        },
+        info: () => undefined,
+        warn: (message, context) => this.logger.error?.(`[wp-api] ${message} ${context ? JSON.stringify(context) : ""}`.trim()),
+        error: (message, context) => this.logger.error?.(`[wp-api] ${message} ${context ? JSON.stringify(context) : ""}`.trim())
+      }
+    });
   }
 
   /** 使用统一超时和手动重定向策略执行单次网络请求。 */
@@ -804,23 +819,6 @@ export class WordPressClient {
     } finally {
       recordDiagnostic("upstreamMs", performance.now() - started);
     }
-  }
-
-  /** 拒绝 REST 请求收到的重定向；认证模式下同时确保凭据不会被带到其他 origin。 */
-  private async assertRequestDidNotRedirect(response: Response, url: string): Promise<void> {
-    if (!isRedirectStatus(response.status)) {
-      return;
-    }
-    await discardResponseBody(response);
-    throw new WordPressApiError({
-      status: response.status,
-      code: "unsafe_redirect",
-      message: `${this.authentication === "basic" ? "Authenticated" : "Public"} WordPress requests do not follow redirects. Configure the canonical site URL instead.`,
-      data: {
-        requestUrl: url,
-        location: response.headers.get("location")
-      }
-    });
   }
 
   /**
@@ -847,111 +845,105 @@ export class WordPressClient {
     }
   }
 
+  /** 将核心协议异常转换为现有业务和配置界面依赖的高层异常。 */
+  private rethrowProtocolError(error: unknown, method: string, url: string): never {
+    if (error instanceof WordPressError) {
+      throw new WordPressApiError({
+        status: error.status,
+        code: error.wordpressCode,
+        message: error.message,
+        data: isObject(error.wordpressData) ? error.wordpressData : null
+      });
+    }
+    if (error instanceof HttpError) {
+      const payload = asWordPressErrorPayload(error.responseBody);
+      const redirected = error.code === "UNSAFE_REDIRECT";
+      throw new WordPressApiError({
+        status: error.status,
+        code: redirected ? "unsafe_redirect" : payload.code,
+        message: redirected
+          ? `${this.authentication === "basic" ? "Authenticated" : "Public"} WordPress requests do not follow redirects. Configure the canonical site URL instead.`
+          : payload.message ?? `Request failed with HTTP ${error.status}`,
+        data: redirected
+          ? { requestUrl: url, location: error.details?.location ?? null }
+          : payload.data
+      });
+    }
+    if (error instanceof NetworkError || error instanceof TimeoutError) {
+      throw new WordPressNetworkError({ method, url, cause: error });
+    }
+    throw error;
+  }
+
+  /** 通过核心 WordPress REST 协议执行 JSON 或原始正文请求。 */
+  private async requestThroughProtocol<T>(
+    apiPath: string,
+    method: string,
+    query: QueryParams | undefined,
+    body: unknown,
+    headers: Record<string, string> | undefined,
+    maxResponseBytes: number,
+    jsonBody: boolean
+  ): Promise<RequestResult<T>> {
+    const normalizedQuery = normalizeProtocolQuery(query);
+    const url = joinApiUrl(this.baseUrl, apiPath, normalizedQuery);
+    try {
+      const response = await this.restClient.request<T>({
+        method: normalizeHttpMethod(method),
+        path: apiPath,
+        query: normalizedQuery,
+        body,
+        headers: buildPublicHeaders(headers, jsonBody),
+        maxResponseBytes,
+        retryAttempts: 0
+      });
+      return {
+        data: response.data,
+        pagination: {
+          total: response.pagination?.total ?? 0,
+          totalPages: response.pagination?.totalPages ?? 0
+        }
+      };
+    } catch (error) {
+      this.rethrowProtocolError(error, method, url);
+    }
+  }
+
   /** 直接请求 `wp-json/` 下的指定 API path。 */
   async requestApiPath<T = unknown>(apiPath: string, {
     method = "GET",
     query,
     body,
-    headers: extraHeaders,
+    headers,
     maxResponseBytes
   }: RequestOptions = {}): Promise<RequestResult<T>> {
-    const url = joinApiUrl(this.baseUrl, apiPath, query);
     const responseLimit = normalizePositiveInteger(
       maxResponseBytes,
       this.maxResponseBytes,
       "Request maxResponseBytes"
     );
-    const headers = this.authentication === "basic"
-      ? buildAuthenticatedHeaders(this.username, this.appPassword, extraHeaders, body !== undefined)
-      : buildPublicHeaders(extraHeaders, body !== undefined);
-
-    if (this.verbose) {
-      this.logger.error?.(`[wp-api] ${method} ${url}`);
-    }
-
-    let response: Response;
-    try {
-      response = await this.fetchWithLimits(url, {
-        method,
-        headers,
-        body: body === undefined ? undefined : serializeJsonRequestBody(body)
-      });
-    } catch (error) {
-      throw new WordPressNetworkError({ method, url, cause: error });
-    }
-
-    await this.assertRequestDidNotRedirect(response, url);
-    const payload = await readResponsePayload(response, responseLimit);
-
-    if (!response.ok) {
-      const errorPayload = asWordPressErrorPayload(payload);
-      throw new WordPressApiError({
-        status: response.status,
-        code: errorPayload.code,
-        message: errorPayload.message ?? `Request failed with HTTP ${response.status}`,
-        data: errorPayload.data
-      });
-    }
-
-    return {
-      data: payload as T,
-      pagination: {
-        total: parsePaginationHeader(response.headers.get("x-wp-total"), "X-WP-Total"),
-        totalPages: parsePaginationHeader(response.headers.get("x-wp-totalpages"), "X-WP-TotalPages")
-      }
-    };
+    return this.requestThroughProtocol<T>(apiPath, method, query, body, headers, responseLimit, body !== undefined);
   }
 
   /** 直接请求 `wp-json/` 下的指定 API path，并发送非 JSON 请求体。 */
   async requestApiPathWithRawBody<T = unknown>(
     apiPath: string,
-    { method = "POST", headers: extraHeaders, body, query }: MediaUploadRequestOptions
+    { method = "POST", headers, body, query }: MediaUploadRequestOptions
   ): Promise<RequestResult<T>> {
-    const url = joinApiUrl(this.baseUrl, apiPath, query);
-    const headers = this.authentication === "basic"
-      ? buildAuthenticatedHeaders(this.username, this.appPassword, extraHeaders, false)
-      : buildPublicHeaders(extraHeaders, false);
-
-    if (this.verbose) {
-      this.logger.error?.(`[wp-api] ${method} ${url}`);
-    }
-
-    let response: Response;
-    try {
-      response = await this.fetchWithLimits(url, {
-        method,
-        headers,
-        body
-      });
-    } catch (error) {
-      throw new WordPressNetworkError({ method, url, cause: error });
-    }
-
-    await this.assertRequestDidNotRedirect(response, url);
-    const payload = await readResponsePayload(response, this.maxResponseBytes);
-
-    if (!response.ok) {
-      const errorPayload = asWordPressErrorPayload(payload);
-      throw new WordPressApiError({
-        status: response.status,
-        code: errorPayload.code,
-        message: errorPayload.message ?? `Request failed with HTTP ${response.status}`,
-        data: errorPayload.data
-      });
-    }
-
-    return {
-      data: payload as T,
-      pagination: {
-        total: parsePaginationHeader(response.headers.get("x-wp-total"), "X-WP-Total"),
-        totalPages: parsePaginationHeader(response.headers.get("x-wp-totalpages"), "X-WP-TotalPages")
-      }
-    };
+    return this.requestThroughProtocol<T>(apiPath, method, query, body, headers, this.maxResponseBytes, false);
   }
 
   /** 请求 WordPress `wp/v2` route。 */
   async request<T = unknown>(route: string, options: RequestOptions = {}): Promise<RequestResult<T>> {
     return this.requestApiPath<T>(`wp/v2/${route}`, options);
+  }
+
+  /** 通过核心协议的 WordPress batch/v1 支持执行一组可关联的 REST 子请求。 */
+  async batch<T = unknown>(
+    items: readonly BatchRequestItem[],
+    options: BatchOptions = {}
+  ): Promise<BatchResult<T>> {
+    return this.restClient.batch<T>(items, { ...options, retryAttempts: options.retryAttempts ?? 0 });
   }
 
   /** 列出某个 WordPress route 的单个分页，不在内存中自动聚合全量结果。 */

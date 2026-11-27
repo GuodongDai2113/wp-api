@@ -38,9 +38,8 @@ export function buildRequestUrl(
   apiRoot: string = DEFAULT_API_ROOT
 ): string {
   const normalizedPath = path.trim().replace(/^\/+/, "");
-  if (!normalizedPath) throw new TypeError("Request path must not be empty.");
-
-  const url = new URL(`${normalizeBaseUrl(baseUrl)}${normalizeApiRoot(apiRoot)}/${normalizedPath}`);
+  const root = `${normalizeBaseUrl(baseUrl)}${normalizeApiRoot(apiRoot)}/`;
+  const url = new URL(normalizedPath ? `${root}${normalizedPath}` : root);
   const queryString = serializeQuery(query);
   if (queryString) url.search = queryString;
   return url.toString();

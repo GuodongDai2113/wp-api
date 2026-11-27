@@ -18,6 +18,7 @@ export function createRequestBuilderOptions(
     apiRoot: "/wp-json",
     defaultHeaders: { Accept: "application/json" },
     environment: TEST_ENVIRONMENT,
+    maxResponseBytes: 1024 * 1024,
     ...overrides
   };
 }

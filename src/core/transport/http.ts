@@ -24,6 +24,7 @@ export class HttpTransport {
         method: request.method,
         headers: request.headers,
         body: request.body,
+        redirect: "manual",
         signal: timeout.signal
       });
     } catch (error) {

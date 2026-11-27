@@ -1,5 +1,6 @@
 import {
   DEFAULT_API_ROOT,
+  DEFAULT_MAX_RESPONSE_BYTES,
   DEFAULT_USER_AGENT
 } from "../../../config/constants.js";
 import { resolveEnvironmentConfig, type EnvironmentConfig } from "../../../config/environment.js";
@@ -33,6 +34,8 @@ export interface WordPressRestClientOptions {
   defaultHeaders?: Readonly<Record<string, string>>;
   /** 覆盖从环境变量读取的运行时配置。 */
   environment?: Partial<EnvironmentConfig>;
+  /** 单个响应体允许读取的最大字节数。 */
+  maxResponseBytes?: number;
   /** 可替换的 Fetch 实现。 */
   fetchImplementation?: FetchImplementation;
   /** 可替换的结构化日志器。 */
@@ -62,7 +65,8 @@ export class WordPressRestClient {
         { Accept: "application/json", "User-Agent": DEFAULT_USER_AGENT },
         options.defaultHeaders
       ),
-      environment
+      environment,
+      maxResponseBytes: options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES
     };
     this.dispatcher = new RequestDispatcher({
       environment,

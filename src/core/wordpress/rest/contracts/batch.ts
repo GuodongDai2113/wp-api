@@ -10,19 +10,32 @@ export interface BatchRequestItem<TBody = unknown> {
   request: RestRequest<TBody>;
 }
 
-/** 单个批量请求项的执行结果。 */
-export interface BatchResultItem<TData = unknown> {
+/** 成功批量请求项的执行结果。 */
+export interface BatchSucceededResultItem<TData = unknown> {
   /** 与输入项一致的唯一标识。 */
   id: string;
-  /** 当前项的最终执行状态。 */
-  state: "succeeded" | "failed";
-  /** 当前项是否执行成功。 */
-  success: boolean;
-  /** 成功时返回的通信响应。 */
-  response?: RestResponse<TData>;
-  /** 失败时捕获的异常。 */
-  error?: unknown;
+  /** 当前项已确认成功。 */
+  state: "succeeded";
+  /** 成功项固定为 true。 */
+  success: true;
+  /** 成功请求的完整通信响应。 */
+  response: RestResponse<TData>;
 }
+
+/** 失败批量请求项的执行结果。 */
+export interface BatchFailedResultItem {
+  /** 与输入项一致的唯一标识。 */
+  id: string;
+  /** 当前项已确认失败。 */
+  state: "failed";
+  /** 失败项固定为 false。 */
+  success: false;
+  /** 失败请求转换后的异常。 */
+  error: unknown;
+}
+
+/** 单个批量请求项的可辨识执行结果。 */
+export type BatchResultItem<TData = unknown> = BatchSucceededResultItem<TData> | BatchFailedResultItem;
 
 /** WordPress 批量接口支持的验证模式。 */
 export type BatchValidationMode = "normal" | "require-all-validate";

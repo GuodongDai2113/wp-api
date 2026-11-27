@@ -1,4 +1,5 @@
 import { WordPressApiError, type WordPressClient } from "../../core/wordpress/client.js";
+import { HttpError } from "../../core/errors/http-error.js";
 /** 提供 WordPress 批量操作的公共执行语义。 */
 
 /** WordPress batch/v1 默认支持的单批最大子请求数。 */
@@ -153,11 +154,23 @@ export async function executeWordPressBatch<T extends { request: WordPressBatchR
     }
     let responses: WordPressBatchSubresponse[];
     try {
-      const batch = await client.requestApiPath<WordPressBatchResponse>("batch/v1", {
-        method: "POST", body: { validation: "normal", requests: chunk.map((entry) => entry.request) }
+      const batch = await client.batch<Record<string, unknown>>(
+        chunk.map((entry, index) => ({
+          id: String(index),
+          request: entry.request
+        })),
+        { validation: "normal", retryAttempts: 0 }
+      );
+      if (batch.items.length !== chunk.length) throw new Error("Unmatched batch responses");
+      responses = batch.items.map((item) => {
+        if (item.state === "succeeded") {
+          return { status: item.response.status, body: item.response.data };
+        }
+        if (item.error instanceof HttpError) {
+          return { status: item.error.status, body: item.error.responseBody };
+        }
+        throw item.error;
       });
-      if (!Array.isArray(batch.data?.responses) || batch.data.responses.length !== chunk.length) throw new Error("Unmatched batch responses");
-      responses = batch.data.responses;
     } catch {
       outcomes.push(...chunk.map((entry) => ({ entry, state: "unknown" as const })));
       interrupted = true;

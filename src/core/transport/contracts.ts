@@ -24,6 +24,8 @@ export interface NormalizedRequest {
   timeoutMs: number;
   /** 请求允许的重试次数，不包含首次请求。 */
   retryAttempts: number;
+  /** 响应体允许读取的最大字节数。 */
+  maxResponseBytes: number;
   /** 外部取消信号。 */
   signal?: AbortSignal;
 }

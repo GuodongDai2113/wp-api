@@ -13,6 +13,7 @@ function createRequest(overrides: Partial<NormalizedRequest> = {}): NormalizedRe
     headers: {},
     timeoutMs: 1_000,
     retryAttempts: 0,
+    maxResponseBytes: 1024 * 1024,
     ...overrides
   };
 }
@@ -73,6 +74,18 @@ test("HttpTransport 保留外部取消原因", async () => {
   controller.abort(cancellation);
 
   await assert.rejects(operation, (error: unknown) => error === cancellation);
+});
+
+/** 验证底层传输固定禁用自动重定向，避免认证信息跨地址发送。 */
+test("HttpTransport 使用手动重定向策略", async () => {
+  let redirect: RequestRedirect | undefined;
+  const transport = new HttpTransport(asFetch(async (_input, init) => {
+    redirect = init?.redirect;
+    return new Response(null, { status: 204 });
+  }));
+
+  await transport.send(createRequest());
+  assert.equal(redirect, "manual");
 });
 
 /** WordPress REST HTTP 传输测试。 */

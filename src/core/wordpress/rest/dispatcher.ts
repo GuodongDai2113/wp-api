@@ -36,7 +36,7 @@ export class RequestDispatcher {
   async dispatch<TData = unknown>(request: NormalizedRequest): Promise<RestResponse<TData>> {
     this.logger.debug("Dispatching WordPress request.", { method: request.method, url: request.url });
     return executeWithRetry(
-      async () => parseResponse<TData>(await this.transport.send(request)),
+      async () => parseResponse<TData>(await this.transport.send(request), request.maxResponseBytes),
       {
         attempts: request.retryAttempts,
         delayMs: this.environment.retryDelayMs,
