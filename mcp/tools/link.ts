@@ -34,6 +34,15 @@ export interface LinkInput {
   newText?: string;
 }
 
+/** SEO 链接查询工具输入。 */
+export type LinkQueryInput = Omit<LinkInput, "action" | "newHref" | "newText">;
+
+/** SEO 链接替换工具输入，operation 保留新增、替换和移除能力。 */
+export type LinkReplaceInput = Omit<LinkInput, "action" | "offset" | "limit"> & {
+  /** 正文链接写入操作。 */
+  operation: "add" | "update" | "remove";
+};
+
 /** 链接工具返回的稳定结构。 */
 export interface LinkPayload {
   /** 文章、页面或产品 ID。 */
@@ -144,4 +153,14 @@ export async function manageLink(
     newText: input.newText,
     replacements: result.replacements
   };
+}
+
+/** 查询文章、页面或产品正文中的链接。 */
+export async function queryLinks(client: WordPressClient, input: LinkQueryInput): Promise<LinkPayload> {
+  return manageLink(client, { ...input, action: "list" });
+}
+
+/** 新增、替换或移除文章、页面或产品正文中的链接。 */
+export async function replaceLinks(client: WordPressClient, input: LinkReplaceInput): Promise<LinkPayload> {
+  return manageLink(client, { ...input, action: input.operation });
 }

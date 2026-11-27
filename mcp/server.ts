@@ -82,31 +82,21 @@ const outputSchema = {
 export const WP_API_TOOL_ANNOTATIONS = {
   /** 只读本会话签发的本地结果，不访问 WordPress。 */
   wp_result_read: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  wp_client_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  wp_client_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  wp_client_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   wp_structure_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   wp_api_route: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_resource_count: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_resource_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_resource_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  wp_resource_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_resource_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  wp_resource_batch_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   wp_resource_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-  wp_resource_batch_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   wp_resource_delete: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
-  wp_menu_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_menu_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  wp_menu_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_menu_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   wp_menu_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   wp_menu_delete: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
-  wp_menu_item_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  wp_menu_item_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-  wp_menu_item_delete: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
-  wp_seo_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  wp_seo_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_seo_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-  wp_seo_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_seo_batch_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-  wp_link: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  wp_seo_link_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  wp_seo_link_replace: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   wp_media_upload: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   wp_media_batch_import: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   wp_media_category_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -131,8 +121,6 @@ export const WP_API_TOOL_ANNOTATIONS = {
   wp_package_deactivate: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   wp_package_pack_theme: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   wp_package_pack_plugin: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-  wp_inquiry_settings_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_inquiry_settings_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   wp_inquiry_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_inquiry_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
 } satisfies Record<WpApiToolName, ToolAnnotations>;
@@ -180,9 +168,6 @@ const resourceDataSchema = z.object({
   ...postResourceBodyShape,
   ...taxonomyResourceBodyShape
 }).strict();
-
-/** 批量资源字段 schema，不包含不支持逐项读取的本地文件字段。 */
-const resourceBatchDataSchema = resourceDataSchema.omit({ contentFile: true, metaFile: true });
 
 /** 菜单创建与更新共用的可写字段 schema。 */
 const menuDataShape = {
@@ -341,29 +326,19 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     }, outputSchema
   }, createToolCallback("wp_result_read", context));
   server.registerTool(
-    "wp_client_list",
+    "wp_client_query",
     {
-      title: "List wp-api clients",
-      description: "List the names and site URLs of all saved local wp-api clients.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_client_list,
-      inputSchema: {},
-      outputSchema
-    },
-    createToolCallback("wp_client_list", context)
-  );
-
-  server.registerTool(
-    "wp_client_get",
-    {
-      title: "Get wp-api client",
-      description: "Get one saved local wp-api client's name and site URL. Missing clients return an error.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_client_get,
+      title: "Query wp-api clients",
+      description: "List every saved wp-api client's public name and site URL, or get one client by name. Credentials are never returned.",
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_client_query,
       inputSchema: {
-        name: nonBlankStringSchema.describe("Saved client name to find.")
+        /** 选择全部列表或按名称读取单个客户端。 */
+        operation: z.enum(["list", "get"]).describe("Query operation. list returns all clients; get returns one client by name."),
+        name: nonBlankStringSchema.optional().describe("Required only for operation=get; not accepted by list.")
       },
       outputSchema
     },
-    createToolCallback("wp_client_get", context)
+    createToolCallback("wp_client_query", context)
   );
 
   server.registerTool(
@@ -411,160 +386,85 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
   );
 
   server.registerTool(
-    "wp_resource_count",
+    "wp_resource_query",
     {
-      title: "Count WordPress resources",
-      description: "Read X-WP-Total and X-WP-TotalPages for a filtered WordPress resource collection without loading every matching entity.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_resource_count,
+      title: "Query WordPress resources",
+      description: "Count, list, or get one WordPress or Jelly Catalog resource. List mode can export every match to the same JSON object-array format accepted by batch update and create.",
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_resource_query,
       inputSchema: {
         ...globalInputShape,
+        /** 选择计数、分页列表或按 ID 读取。 */
+        operation: z.enum(["count", "list", "get"]).describe("Query operation. count returns totals, list returns one page, and get returns one resource by id."),
         target: resourceTargetSchema,
-        search: z.string().optional().describe("Search text."),
-        status: z.string().optional().describe("Resource status filter."),
-        include: z.array(z.number().int().positive()).optional().describe("Optional resource ID whitelist."),
-        perPage: z.number().int().refine(isValidPerPage, "Items per page must be between 1 and 100.").optional().describe("Page size used to calculate totalPages; defaults to 100.")
-      },
-      outputSchema
-    },
-    createToolCallback("wp_resource_count", context)
-  );
-
-  server.registerTool(
-    "wp_resource_list",
-    {
-      title: "List WordPress resources",
-      description: "List one page of WordPress resources and optionally export every matching editable resource to a type-specific CSV file.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_resource_list,
-      inputSchema: {
-        ...globalInputShape,
-        target: resourceTargetSchema,
-        search: z.string().optional().describe("Search text."),
-        page: z.number().int().positive().optional().describe("Page number."),
-        perPage: z.number().int().refine(isValidPerPage, "Items per page must be between 1 and 100.").optional().describe("Inline items per page, between 1 and 100."),
-        status: z.string().optional().describe("Resource status filter."),
-        include: z.array(z.number().int().positive()).optional().describe("Optional resource ID whitelist."),
-        outputFile: nonBlankStringSchema.optional().describe("Optional post or taxonomy CSV output path. Exports every match independently of page and perPage."),
+        search: z.string().optional().describe("Search text for count or list."),
+        status: z.string().optional().describe("Resource status filter for count or list."),
+        include: z.array(z.number().int().positive()).optional().describe("Optional resource ID whitelist for count or list."),
+        id: z.number().int().positive().optional().describe("Required only for operation=get."),
+        context: z.enum(["view", "edit"]).optional().describe("Get context. Use edit before updating content or dynamic meta; requires object edit permission."),
+        page: z.number().int().positive().optional().describe("List page number."),
+        perPage: z.number().int().refine(isValidPerPage, "Items per page must be between 1 and 100.").optional().describe("Count page-size basis or list page size, between 1 and 100."),
+        outputFile: nonBlankStringSchema.optional().describe("List-only JSON output path. Exports [{id,data}] for direct reuse by batch update or create, independently of page and perPage."),
         /** 仅导出模式省略内联预览，避免重复读取第一页。 */
-        exportOnly: z.boolean().optional().describe("Requires outputFile. Skip the preview request and return only exportOnly=true and export metadata; page/perPage do not limit the export."),
-        overwrite: z.boolean().optional().describe("Set true to atomically replace an existing outputFile after the export succeeds. Defaults to false.")
+        exportOnly: z.boolean().optional().describe("List-only. Requires outputFile and skips the preview request."),
+        overwrite: z.boolean().optional().describe("List-only. Atomically replace an existing outputFile after export succeeds.")
       },
       outputSchema
     },
-    createToolCallback("wp_resource_list", context)
-  );
-
-  server.registerTool(
-    "wp_resource_get",
-    {
-      title: "Get WordPress resource",
-      description: "Get one WordPress or Jelly Catalog resource by ID. Use context=edit to read the original editable entity before remote edits.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_resource_get,
-      inputSchema: {
-        ...globalInputShape,
-        target: resourceTargetSchema,
-        id: z.number().int().positive().describe("Resource ID."),
-        context: z.enum(["view", "edit"]).optional().describe("Use edit before updating content or dynamic meta; requires object edit permission. Defaults to WordPress view context.")
-      },
-      outputSchema
-    },
-    createToolCallback("wp_resource_get", context)
+    createToolCallback("wp_resource_query", context)
   );
 
   server.registerTool(
     "wp_resource_create",
     {
       title: "Create WordPress resource",
-      description: "Create a post, page, category, or Jelly Catalog product or product category.",
+      description: "Create one resource from data or many resources from a JSON object-array file processed through WordPress batch/v1.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_resource_create,
       inputSchema: {
         ...globalInputShape,
         /** 默认返回有界回执；full 恢复完整实体。 */
-        detail: z.enum(["summary", "full"]).optional().describe("Default summary returns a bounded receipt. Use full for the complete legacy entity. Verify unknown outcomes before retrying."),
+        detail: z.enum(["summary", "full"]).optional().describe("Single create only. Default summary returns a bounded receipt; full returns the complete entity."),
         target: resourceTargetSchema,
-        data: resourceDataSchema.describe("Resource fields matching target.type.")
+        data: resourceDataSchema.optional().describe("Single-create JSON object matching target.type. Mutually exclusive with jsonFile."),
+        jsonFile: nonBlankStringSchema.optional().describe("Batch JSON file containing an array of {data, id?} objects. Mutually exclusive with data.")
       },
       outputSchema
     },
     createToolCallback("wp_resource_create", context)
   );
 
-  /** 批量创建条目的严格 MCP schema。 */
-  const resourceBatchCreateItemSchema = z.object({
-    id: z.number().int().positive().optional().describe("Optional source ID used only to correlate a CSV export with the created result."),
-    data: resourceBatchDataSchema.describe("Direct resource fields matching target.type.")
-  }).strict();
-
-  server.registerTool(
-    "wp_resource_batch_create",
-    {
-      title: "Batch create WordPress resources",
-      description: "Create resources through WordPress batch/v1 using inline items or a type-specific resource CSV file. Requests are split at 25 items or 8 MiB of serialized JSON, with a 25 MiB total call limit.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_resource_batch_create,
-      inputSchema: {
-        ...globalInputShape,
-        target: resourceTargetSchema,
-        items: z.array(resourceBatchCreateItemSchema).min(1).optional().describe("Inline resource creates. Provide exactly one of items or csvFile."),
-        csvFile: nonBlankStringSchema.optional().describe("Post or taxonomy CSV path matching target.type. Provide exactly one of csvFile or items.")
-      },
-      outputSchema
-    },
-    createToolCallback("wp_resource_batch_create", context)
-  );
-
   server.registerTool(
     "wp_resource_update",
     {
       title: "Update WordPress resource",
-      description: "Update a post, page, category, or Jelly Catalog product or product category.",
+      description: "Update one resource from id and data or many resources from a JSON object-array file processed through WordPress batch/v1.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_resource_update,
       inputSchema: {
         ...globalInputShape,
         /** 默认返回有界回执；full 恢复完整实体。 */
-        detail: z.enum(["summary", "full"]).optional().describe("Default summary returns a bounded receipt. Use full for the complete legacy entity. Verify unknown outcomes before retrying."),
+        detail: z.enum(["summary", "full"]).optional().describe("Single update only. Default summary returns a bounded receipt; full returns the complete entity."),
         target: resourceTargetSchema,
-        id: z.number().int().positive().describe("Resource ID."),
-        data: resourceDataSchema.describe("Resource fields matching target.type.")
+        id: z.number().int().positive().optional().describe("Single-update resource ID. Must be provided with data."),
+        data: resourceDataSchema.optional().describe("Single-update JSON object matching target.type. Must be provided with id."),
+        jsonFile: nonBlankStringSchema.optional().describe("Batch JSON file containing an array of {id,data} objects. Mutually exclusive with id and data.")
       },
       outputSchema
     },
     createToolCallback("wp_resource_update", context)
   );
 
-  /** 批量更新条目的严格 MCP schema。 */
-  const resourceBatchUpdateItemSchema = z.object({
-    id: z.number().int().positive().describe("Resource ID used to select the update target."),
-    data: resourceBatchDataSchema.describe("Direct resource fields matching target.type.")
-  }).strict();
-
-  server.registerTool(
-    "wp_resource_batch_update",
-    {
-      title: "Batch update WordPress resources",
-      description: "Update resources by ID through WordPress batch/v1 using inline items or a type-specific resource CSV file. Requests are split at 25 items or 8 MiB of serialized JSON, with a 25 MiB total call limit.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_resource_batch_update,
-      inputSchema: {
-        ...globalInputShape,
-        target: resourceTargetSchema,
-        items: z.array(resourceBatchUpdateItemSchema).min(1).optional().describe("Inline resource updates. Provide exactly one of items or csvFile."),
-        csvFile: nonBlankStringSchema.optional().describe("Post or taxonomy CSV path matching target.type. Provide exactly one of csvFile or items.")
-      },
-      outputSchema
-    },
-    createToolCallback("wp_resource_batch_update", context)
-  );
-
   server.registerTool(
     "wp_resource_delete",
     {
       title: "Delete WordPress resource",
-      description: "Delete a post, page, category, or Jelly Catalog product or product category. Taxonomy terms require force=true because they are permanently deleted.",
+      description: "Delete one resource by id or many resources from a JSON object-array file. Batch deletion uses WordPress batch/v1. Taxonomy terms require force=true because they are permanently deleted.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_resource_delete,
       inputSchema: {
         ...globalInputShape,
         /** 默认返回有界回执；full 恢复完整实体。 */
-        detail: z.enum(["summary", "full"]).optional().describe("Default summary returns a bounded receipt. Use full for the complete legacy entity. Verify unknown outcomes before retrying."),
+        detail: z.enum(["summary", "full"]).optional().describe("Single delete only. Default summary returns a bounded receipt; full returns the complete entity."),
         target: resourceTargetSchema,
-        id: z.number().int().positive().describe("Resource ID."),
+        id: z.number().int().positive().optional().describe("Single-delete resource ID. Mutually exclusive with jsonFile."),
+        jsonFile: nonBlankStringSchema.optional().describe("Batch JSON file containing an array of {id} objects. Mutually exclusive with id; duplicate IDs are rejected."),
         force: z.boolean().optional().describe("Force permanent deletion. Required for every taxonomy target because taxonomy terms do not support trash.")
       },
       outputSchema
@@ -573,60 +473,41 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
   );
 
   server.registerTool(
-    "wp_menu_list",
+    "wp_menu_query",
     {
-      title: "List WordPress navigation menus",
-      description: "List one page of classic WordPress navigation menus. Theme locations are included by default; disable includeLocations when they are not needed to save a request.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_menu_list,
+      title: "Query WordPress navigation menus",
+      description: "List classic menus or get one menu with editable items. Use itemId in get mode to select one child item.",
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_menu_query,
       inputSchema: {
         ...globalInputShape,
-        search: z.string().optional().describe("Optional menu name search text."),
-        /** 默认保留主题位置查询，显式 false 时省略查询和返回字段。 */
-        includeLocations: z.boolean().optional().describe("Default true. Set false to skip theme locations; locations is then omitted."),
-        page: z.number().int().positive().optional().describe("Menu result page; defaults to 1."),
-        perPage: z.number().int().min(1).max(100).optional().describe("Menus per page, from 1 to 100.")
+        /** 选择菜单列表或单个菜单读取。 */
+        operation: z.enum(["list", "get"]).describe("Query operation."),
+        id: z.number().int().positive().optional().describe("Get-only menu term ID."),
+        search: z.string().optional().describe("List-only menu-name search."),
+        includeLocations: z.boolean().optional().describe("List-only. Default true."),
+        includeItems: z.boolean().optional().describe("Get-only. False returns only the menu."),
+        itemId: z.number().int().positive().optional().describe("Get-only menu item ID; membership is verified."),
+        detail: z.enum(["summary", "full"]).optional().describe("Get-only item detail; default full."),
+        allItems: z.boolean().optional().describe("Get-only. Aggregate all items when true."),
+        page: z.number().int().positive().optional().describe("List page or get item page."),
+        perPage: z.number().int().min(1).max(100).optional().describe("List menu count or get item count per page.")
       },
       outputSchema
     },
-    createToolCallback("wp_menu_list", context)
-  );
-
-  server.registerTool(
-    "wp_menu_get",
-    {
-      title: "Get WordPress navigation menu",
-      description: "Get a classic menu with editable raw items in menu_order order. Default reads all items for compatibility. Use page/perPage or allItems=false for one page; includeItems=false reads only the menu. Paginated items retain full fields and parent IDs; pagination is not a snapshot.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_menu_get,
-      inputSchema: {
-        ...globalInputShape,
-        id: z.number().int().positive().describe("Menu term ID."),
-        /** 仅读取菜单时省略 items，不允许再传菜单项分页参数。 */
-        includeItems: z.boolean().optional().describe("Default true. False omits items; cannot combine with allItems/page/perPage."),
-        /** 指定项读取保留完整编辑数据并校验菜单归属。 */
-        itemId: z.number().int().positive().optional().describe("Read one item and verify menu membership; cannot combine with pagination/allItems/includeItems=false."),
-        /** 摘要保留定位、来源、层级和状态；默认 full。 */
-        detail: z.enum(["summary", "full"]).optional().describe("Default full. Summary retains identity, hierarchy, source, title, URL and status."),
-        /** 默认完整读取兼容旧调用；显式分页避免遍历全部菜单项。 */
-        allItems: z.boolean().optional().describe("Default true without pagination, false with page/perPage. True cannot combine with page/perPage."),
-        /** 单页模式的页码，保持菜单项原始父子关系。 */
-        page: z.number().int().positive().optional().describe("Item page, default 1 in paginated mode."),
-        /** 单页模式的页面大小，完整模式固定每页 100 条聚合。 */
-        perPage: z.number().int().min(1).max(100).optional().describe("Items per page, default 20 in paginated mode. Response includes total, returned, nextPage and complete.")
-      },
-      outputSchema
-    },
-    createToolCallback("wp_menu_get", context)
+    createToolCallback("wp_menu_query", context)
   );
 
   server.registerTool(
     "wp_menu_create",
     {
       title: "Create WordPress navigation menu",
-      description: "Create a classic WordPress navigation menu and optionally assign it to theme locations.",
+      description: "Create one menu or menu item from data, or batch create from a JSON object-array file. Set item=true for menu items.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_menu_create,
       inputSchema: {
         ...globalInputShape,
-        data: z.object({ ...menuDataShape, name: nonBlankStringSchema.describe("Required menu name.") }).strict()
+        item: z.boolean().optional().describe("True creates menu items; default false creates menus."),
+        data: z.union([z.object(menuDataShape).strict(), menuItemDataSchema]).optional().describe("Single-create data matching item."),
+        jsonFile: nonBlankStringSchema.optional().describe("Batch JSON file containing [{data,id?}]. Mutually exclusive with data.")
       },
       outputSchema
     },
@@ -637,12 +518,14 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     "wp_menu_update",
     {
       title: "Update WordPress navigation menu",
-      description: "Update a classic WordPress navigation menu. locations replaces this menu's complete theme-location assignment, so read wp_menu_list first.",
+      description: "Update one menu or menu item from id/data, or batch update from JSON. Set item=true for menu items.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_menu_update,
       inputSchema: {
         ...globalInputShape,
-        id: z.number().int().positive().describe("Menu term ID."),
-        data: z.object(menuDataShape).strict()
+        item: z.boolean().optional().describe("True updates menu items; default false updates menus."),
+        id: z.number().int().positive().optional().describe("Single-update ID."),
+        data: z.union([z.object(menuDataShape).strict(), menuItemDataSchema]).optional().describe("Single-update data matching item."),
+        jsonFile: nonBlankStringSchema.optional().describe("Batch JSON file containing [{id,data}]. Mutually exclusive with id/data.")
       },
       outputSchema
     },
@@ -653,12 +536,14 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     "wp_menu_delete",
     {
       title: "Delete WordPress navigation menu",
-      description: "Permanently delete a classic WordPress navigation menu. Menus have no trash, so force=true is required.",
+      description: "Delete one menu or menu item by id, or batch delete from JSON. Set item=true for menu items; menus require force=true.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_menu_delete,
       inputSchema: {
         ...globalInputShape,
-        id: z.number().int().positive().describe("Menu term ID."),
-        force: z.literal(true).describe("Required permanent-deletion confirmation.")
+        item: z.boolean().optional().describe("True deletes menu items; default false deletes menus."),
+        id: z.number().int().positive().optional().describe("Single-delete ID."),
+        jsonFile: nonBlankStringSchema.optional().describe("Batch JSON file containing [{id}]. Mutually exclusive with id."),
+        force: z.boolean().optional().describe("Required true for menus; optional permanent deletion for menu items.")
       },
       outputSchema
     },
@@ -666,81 +551,45 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
   );
 
   server.registerTool(
-    "wp_menu_item_create",
+    "wp_seo_query",
     {
-      title: "Create WordPress navigation menu item",
-      description: "Create a custom link, post, taxonomy, or post-type archive item in a classic WordPress navigation menu.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_menu_item_create,
+      title: "Query Rank Math SEO fields",
+      description: "List or get Rank Math REST meta. List mode can export the same JSON object-array format accepted by wp_seo_update.",
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_seo_query,
       inputSchema: {
         ...globalInputShape,
-        data: menuItemDataSchema.extend({ menuId: z.number().int().positive().describe("Required parent menu term ID.") })
-      },
-      outputSchema
-    },
-    createToolCallback("wp_menu_item_create", context)
-  );
-
-  server.registerTool(
-    "wp_menu_item_update",
-    {
-      title: "Update WordPress navigation menu item",
-      description: "Update, reorder, reparent, or move a classic WordPress navigation menu item. Send only changed fields.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_menu_item_update,
-      inputSchema: {
-        ...globalInputShape,
-        id: z.number().int().positive().describe("Menu item post ID."),
-        data: menuItemDataSchema
-      },
-      outputSchema
-    },
-    createToolCallback("wp_menu_item_update", context)
-  );
-
-  server.registerTool(
-    "wp_menu_item_delete",
-    {
-      title: "Delete WordPress navigation menu item",
-      description: "Delete a classic WordPress navigation menu item. By default it moves to trash; set force=true to delete it permanently.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_menu_item_delete,
-      inputSchema: {
-        ...globalInputShape,
-        id: z.number().int().positive().describe("Menu item post ID."),
-        force: z.boolean().optional().describe("Permanently delete instead of moving to trash; defaults to false.")
-      },
-      outputSchema
-    },
-    createToolCallback("wp_menu_item_delete", context)
-  );
-
-  server.registerTool(
-    "wp_seo_get",
-    {
-      title: "Get Rank Math SEO fields",
-      description: "Read Rank Math REST meta fields from a supported WordPress resource.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_seo_get,
-      inputSchema: {
-        ...globalInputShape,
+        /** 选择分页列表或按 ID 读取。 */
+        operation: z.enum(["list", "get"]).describe("Query operation."),
         resource: resourceSchema,
-        id: z.number().int().positive().describe("Resource ID.")
+        id: z.number().int().positive().optional().describe("Required only for operation=get."),
+        search: z.string().optional().describe("List-only WordPress full-text search."),
+        status: z.string().optional().describe("List-only resource status filter."),
+        page: z.number().int().positive().optional().describe("List-only page number."),
+        perPage: z.number().int().refine(isValidPerPage, "SEO items per page must be between 1 and 100.").optional().describe("List-only page size."),
+        include: z.array(z.number().int().positive()).optional().describe("List-only resource ID whitelist."),
+        outputFile: nonBlankStringSchema.optional().describe("List-only JSON output path containing [{id,title,description,focusKeyword}]."),
+        exportOnly: z.boolean().optional().describe("List-only. Requires outputFile and skips the inline preview."),
+        overwrite: z.boolean().optional().describe("List-only. Atomically replace an existing output file.")
       },
       outputSchema
     },
-    createToolCallback("wp_seo_get", context)
+    createToolCallback("wp_seo_query", context)
   );
 
   server.registerTool(
     "wp_seo_update",
     {
       title: "Update Rank Math SEO fields",
-      description: "Update Rank Math REST meta fields through the resource's native WordPress REST endpoint.",
+      description: "Update one SEO record from inline fields or many records from a JSON object-array file.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_seo_update,
       inputSchema: {
         ...globalInputShape,
         resource: resourceSchema,
-        id: z.number().int().positive().describe("Resource ID."),
-        title: z.string().optional().describe("Rank Math SEO title."),
-        description: z.string().optional().describe("Rank Math SEO description."),
-        focusKeyword: z.string().optional().describe("Rank Math focus keyword.")
+        id: z.number().int().positive().optional().describe("Single-update resource ID."),
+        title: z.string().optional().describe("Single-update SEO title; empty string clears it."),
+        description: z.string().optional().describe("Single-update SEO description; empty string clears it."),
+        focusKeyword: z.string().optional().describe("Single-update focus keyword; empty string clears it."),
+        jsonFile: nonBlankStringSchema.optional().describe("Batch JSON file containing [{id,title?,description?,focusKeyword?}]. Mutually exclusive with single fields.")
       },
       outputSchema
     },
@@ -748,76 +597,44 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
   );
 
   server.registerTool(
-    "wp_seo_list",
+    "wp_seo_link_query",
     {
-      title: "List and export Rank Math SEO fields",
-      description: "List one page of Rank Math REST meta and optionally export every matching resource to CSV.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_seo_list,
+      title: "Query links in WordPress content",
+      description: "List and filter links in editable post, page, or product content.",
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_seo_link_query,
       inputSchema: {
         ...globalInputShape,
-        resource: resourceSchema,
-        search: z.string().optional().describe("Optional WordPress full-text search."),
-        status: z.string().optional().describe("Optional WordPress resource status filter."),
-        page: z.number().int().positive().optional().describe("Inline result page number."),
-        perPage: z.number().int().refine(isValidPerPage, "SEO items per page must be between 1 and 100.").optional().describe("Inline results per page, between 1 and 100."),
-        include: z.array(z.number().int().positive()).optional().describe("Optional resource ID whitelist."),
-        outputFile: nonBlankStringSchema.optional().describe("Optional local CSV output path. Exports every match, independently of page and perPage."),
-        /** 仅导出模式省略 SEO 列表预览，保留全量导出的既有字段。 */
-        exportOnly: z.boolean().optional().describe("Requires outputFile. Skip the preview request and return only exportOnly=true and export metadata; page/perPage do not limit the export."),
-        overwrite: z.boolean().optional().describe("Set true to atomically replace an existing outputFile after the export succeeds. Defaults to false.")
+        resource: postResourceSchema,
+        id: z.number().int().positive().describe("Resource ID."),
+        offset: z.number().int().nonnegative().optional().describe("Zero-based result offset."),
+        limit: z.number().int().min(1).max(100).optional().describe("Maximum links; follow nextOffset."),
+        text: z.string().min(1).optional().describe("Optional exact anchor-text filter."),
+        href: z.string().min(1).optional().describe("Optional exact URL filter.")
       },
       outputSchema
     },
-    createToolCallback("wp_seo_list", context)
-  );
-
-  const seoBatchItemSchema = z.object({
-    id: z.number().int().positive().describe("Resource ID."),
-    title: z.string().optional().describe("Rank Math SEO title; empty string clears it."),
-    description: z.string().optional().describe("Rank Math SEO description; empty string clears it."),
-    focusKeyword: z.string().optional().describe("Rank Math focus keyword; empty string clears it.")
-  }).strict();
-
-  server.registerTool(
-    "wp_seo_batch_update",
-    {
-      title: "Batch update Rank Math SEO fields",
-      description: "Update multiple Rank Math REST meta records through WordPress batch/v1 using inline items or a local CSV file.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_seo_batch_update,
-      inputSchema: {
-        ...globalInputShape,
-        resource: resourceSchema,
-        items: z.array(seoBatchItemSchema).min(1).optional().describe("Inline SEO updates. Provide exactly one of items or csvFile."),
-        csvFile: nonBlankStringSchema.optional().describe("Local SEO CSV import path. Provide exactly one of csvFile or items.")
-      },
-      outputSchema
-    },
-    createToolCallback("wp_seo_batch_update", context)
+    createToolCallback("wp_seo_link_query", context)
   );
 
   server.registerTool(
-    "wp_link",
+    "wp_seo_link_replace",
     {
-      title: "Manage links in WordPress content",
-      description: "List, add, update, or remove links in the editable raw content of a post, page, or product.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_link,
+      title: "Replace links in WordPress content",
+      description: "Add, update, or remove links in editable post, page, or product content.",
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_seo_link_replace,
       inputSchema: {
         ...globalInputShape,
-        resource: postResourceSchema.describe("Post-type resource: posts, pages, or products."),
-        action: z.enum(["list", "add", "update", "remove"]).describe("Link operation to perform."),
-        /** 仅列表动作可使用的有界窗口；省略窗口保持兼容全量列表。 */
-        offset: z.number().int().nonnegative().optional().describe("List only: zero-based offset after exact href/text filtering."),
-        /** 显式分页默认 20 条，最大 100 条。 */
-        limit: z.number().int().min(1).max(100).optional().describe("List only: page size; default 20 when offset is supplied. Follow nextOffset."),
-        id: z.number().int().positive().describe("Resource ID (post, page, or product)."),
-        text: z.string().min(1).optional().describe("Add: exact visible text to link. Update/remove: optional anchor text filter."),
-        href: z.string().min(1).optional().describe("Add: new link URL. Update/remove: existing link URL to locate."),
-        newHref: z.string().min(1).optional().describe("Update: replacement link URL."),
-        newText: z.string().min(1).optional().describe("Update: replacement anchor text.")
+        operation: z.enum(["add", "update", "remove"]).describe("Link write operation."),
+        resource: postResourceSchema,
+        id: z.number().int().positive().describe("Resource ID."),
+        text: z.string().min(1).optional().describe("Add text or optional update/remove anchor filter."),
+        href: z.string().min(1).optional().describe("Add URL or existing update/remove URL."),
+        newHref: z.string().min(1).optional().describe("Update replacement URL."),
+        newText: z.string().min(1).optional().describe("Update replacement anchor text.")
       },
       outputSchema
     },
-    createToolCallback("wp_link", context)
+    createToolCallback("wp_seo_link_replace", context)
   );
 
   /** Jelly Editor 媒体分类可写字段，共享创建和更新的字段类型。 */
@@ -1079,11 +896,14 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     server,
     context,
     "wp_elementor_pull",
-    "Pull Elementor page data",
-    "Pull the complete Elementor data tree from a WordPress page into a versioned local JSON file. Edit only the file's data field, then call wp_elementor_push.",
+    "Pull Elementor content data",
+    "Pull the complete Elementor data tree from a WordPress page or elementor_library item into a versioned local JSON file. Edit only the file's data field, then call wp_elementor_push.",
     {
       ...globalInputShape,
-      postId: z.number().int().positive().describe("WordPress page ID."),
+      /** 指定普通页面或 Elementor 模板库内容，默认保持 page 行为。 */
+      postType: z.enum(["page", "elementor_library"]).optional().describe("WordPress content type; defaults to page."),
+      /** 要拉取的 WordPress 内容 ID。 */
+      postId: z.number().int().positive().describe("WordPress page or Elementor library item ID."),
       outputFile: nonBlankStringSchema.optional().describe("Optional local JSON output path. A unique file in WP_API_RESULT_DIR is created when omitted."),
       overwrite: z.boolean().optional().describe("Allow atomic replacement of an existing outputFile. Defaults to false.")
     }
@@ -1124,58 +944,12 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     server,
     context,
     "wp_elementor_push",
-    "Push Elementor page data",
-    "Validate and upload a versioned local Elementor JSON file. The embedded site, page ID, and baseline revision prevent accidental or concurrent overwrites; successful pushes refresh Elementor caches and update the local baseline atomically.",
+    "Push Elementor content data",
+    "Validate and upload a versioned local Elementor JSON file. The embedded site, post type, content ID, and baseline revision prevent accidental or concurrent overwrites; successful pushes refresh Elementor caches and update the local baseline atomically.",
     {
       ...globalInputShape,
       dataFile: nonBlankStringSchema.describe("Versioned local JSON file created by wp_elementor_pull. Edit only its data field before pushing.")
     }
-  );
-
-  const inquirySmtpSchema = z.object({
-    host: z.string().optional().describe("SMTP host name."),
-    port: z.number().int().min(1).max(65535).optional().describe("SMTP port."),
-    encryption: z.enum(["none", "ssl", "tls"]).optional().describe("SMTP encryption mode."),
-    username: z.string().optional().describe("SMTP login username."),
-    password: z.string().optional().describe("New SMTP password; omit or leave empty to preserve the saved password."),
-    clearPassword: z.boolean().optional().describe("Explicitly clear the saved SMTP password."),
-    fromEmail: z.string().email().or(z.literal("")).optional().describe("SMTP from email; use an empty string to clear it."),
-    fromName: z.string().optional().describe("SMTP from name.")
-  }).strict();
-
-  server.registerTool(
-    "wp_inquiry_settings_get",
-    {
-      title: "Get Inquiry settings",
-      description: "Read Inquiry recipient email, notification, redirect, and redacted SMTP settings.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_inquiry_settings_get,
-      inputSchema: { ...globalInputShape },
-      outputSchema
-    },
-    createToolCallback("wp_inquiry_settings_get", context)
-  );
-
-  server.registerTool(
-    "wp_inquiry_settings_update",
-    {
-      title: "Update Inquiry settings",
-      description: "Update selected Inquiry recipient email, notification, redirect, or SMTP settings.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_inquiry_settings_update,
-      inputSchema: {
-        ...globalInputShape,
-        recipientEmail: z.string().email().optional().describe("Email address that receives inquiry notifications."),
-        emailEnabled: z.boolean().optional().describe("Enable inquiry notification emails."),
-        popupEnabled: z.boolean().optional().describe("Enable the front-end popup."),
-        ipinfoToken: z.string().regex(/^[a-zA-Z0-9]*$/).optional().describe("IPInfo token; use an empty string to clear it."),
-        redirectSlug: z.string().optional().describe("Success redirect path; use an empty string to disable redirects."),
-        smtpEnabled: z.boolean().optional().describe("Enable custom SMTP delivery."),
-        smtp: inquirySmtpSchema.optional().describe("Selected SMTP fields to update."),
-        /** 摘要仅提供本次修改字段的上游实际值，秘密值始终脱敏。 */
-        detail: z.enum(["summary", "full"]).optional().describe("Default full redacted settings; summary returns only changed fields actually returned by the server.")
-      },
-      outputSchema
-    },
-    createToolCallback("wp_inquiry_settings_update", context)
   );
 
   server.registerTool(

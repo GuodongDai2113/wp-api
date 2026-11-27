@@ -47,7 +47,9 @@ export interface ElementorWorkflowOptions {
 export interface ElementorFileSource {
   /** 规范化后的 WordPress 站点根地址。 */
   site_url: string;
-  /** WordPress 页面 ID。 */
+  /** WordPress 内容类型；旧版文件省略时按 page 处理。 */
+  post_type?: ElementorPostType;
+  /** WordPress 内容 ID。 */
   post_id: number;
   /** 拉取或最近一次成功同步时的远端 data revision。 */
   revision: string;
@@ -73,7 +75,9 @@ export interface ElementorPullPayload {
   file_path: string;
   /** 规范化后的来源站点地址。 */
   site_url: string;
-  /** 来源页面 ID。 */
+  /** 来源 WordPress 内容类型。 */
+  post_type: ElementorPostType;
+  /** 来源内容 ID。 */
   post_id: number;
   /** 元素树中的递归元素数量。 */
   elements_count: number;
@@ -99,7 +103,9 @@ export interface ElementorPushPayload {
   file_path: string;
   /** 规范化后的目标站点地址。 */
   site_url: string;
-  /** 目标页面 ID。 */
+  /** 目标 WordPress 内容类型。 */
+  post_type: ElementorPostType;
+  /** 目标内容 ID。 */
   post_id: number;
   /** 元素树中的递归元素数量。 */
   elements_count: number;
@@ -147,7 +153,9 @@ export interface ElementorInspectPayload {
   file_sha256: string;
   /** 文件中的来源站点地址。 */
   site_url: string;
-  /** 文件中的来源页面 ID。 */
+  /** 文件中的来源 WordPress 内容类型。 */
+  post_type: ElementorPostType;
+  /** 文件中的来源内容 ID。 */
   post_id: number;
   /** 文件保存的远端基线 revision。 */
   baseline_revision: string;
@@ -270,8 +278,16 @@ export type ElementorToolPayload =
   | ElementorEditPayload
   | ElementorPushPayload;
 
-/** Elementor 页面使用的固定 WordPress REST route。 */
-const ELEMENTOR_PAGE_ROUTE = "pages";
+/** Elementor 工具支持的 WordPress 内容类型。 */
+export type ElementorPostType = "page" | "elementor_library";
+
+/** Elementor 内容类型对应的 WordPress REST route。 */
+const ELEMENTOR_POST_TYPE_ROUTES: Readonly<Record<ElementorPostType, string>> = Object.freeze({
+  /** WordPress 标准页面的 REST route。 */
+  page: "pages",
+  /** Elementor 模板库内容的 REST route。 */
+  elementor_library: "elementor_library"
+});
 
 /** Elementor Core 提供的全站缓存清理 REST 路径。 */
 const ELEMENTOR_CACHE_API_PATH = "elementor/v1/cache";
@@ -364,13 +380,27 @@ function calculateEnvelopeLimit(maxDataBytes: number): number {
   return limit;
 }
 
-/** 从工具输入读取正整数页面 ID。 */
+/** 从工具输入读取正整数内容 ID。 */
 function readPostId(input: ElementorToolInput): number {
   const postId = input.postId;
   if (typeof postId !== "number" || !Number.isInteger(postId) || postId <= 0) {
     throw new Error("postId must be a positive integer.");
   }
   return postId;
+}
+
+/** 从工具输入读取 Elementor 内容类型，省略时保持原有页面行为。 */
+function readPostType(input: ElementorToolInput): ElementorPostType {
+  const postType = input.postType ?? "page";
+  if (postType !== "page" && postType !== "elementor_library") {
+    throw new Error("postType must be page or elementor_library.");
+  }
+  return postType;
+}
+
+/** 返回 Elementor 内容类型使用的 WordPress REST route。 */
+function getElementorPostRoute(postType: ElementorPostType): string {
+  return ELEMENTOR_POST_TYPE_ROUTES[postType];
 }
 
 /** 确保需要远端访问的 Elementor 工具已经解析 WordPress client。 */
@@ -533,12 +563,16 @@ function validateElementorDataFile(value: unknown, maxDataBytes: number): Elemen
   }
   const siteUrl = value.source.site_url;
   const postId = value.source.post_id;
+  const postType = value.source.post_type;
   const revision = value.source.revision;
   if (typeof siteUrl !== "string" || siteUrl.trim() === "") {
     throw new Error("Elementor data file source.site_url must be a non-blank string.");
   }
   if (typeof postId !== "number" || !Number.isInteger(postId) || postId <= 0) {
     throw new Error("Elementor data file source.post_id must be a positive integer.");
+  }
+  if (postType !== undefined && postType !== "page" && postType !== "elementor_library") {
+    throw new Error("Elementor data file source.post_type must be page or elementor_library.");
   }
   if (typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision)) {
     throw new Error("Elementor data file source.revision must be a lowercase SHA-256 value.");
@@ -547,7 +581,12 @@ function validateElementorDataFile(value: unknown, maxDataBytes: number): Elemen
   return {
     format: ELEMENTOR_FILE_FORMAT,
     version: ELEMENTOR_FILE_VERSION,
-    source: { site_url: normalizeWordPressBaseUrl(siteUrl), post_id: postId, revision },
+    source: {
+      site_url: normalizeWordPressBaseUrl(siteUrl),
+      ...(postType !== undefined ? { post_type: postType } : {}),
+      post_id: postId,
+      revision
+    },
     data: validated.data
   };
 }
@@ -840,34 +879,36 @@ function applyEditOperations(
 /** 使用 edit 上下文读取并校验远端 Elementor 元素树。 */
 async function readElementorTree(
   client: WordPressClient,
+  postType: ElementorPostType,
   postId: number,
   maxDataBytes: number
 ): Promise<ValidatedElementorTree> {
-  const result = await client.request<unknown>(`${ELEMENTOR_PAGE_ROUTE}/${postId}`, {
+  const result = await client.request<unknown>(`${getElementorPostRoute(postType)}/${postId}`, {
     query: { context: "edit", _fields: "id,meta._elementor_data" },
     maxResponseBytes: calculateEnvelopeLimit(maxDataBytes)
   });
   return validateElementorTree(readElementorDataFromEntity(result.data), maxDataBytes);
 }
 
-/** 把完整 Elementor 元素树写回固定 pages route，并校验保存响应。 */
+/** 把完整 Elementor 元素树写回对应内容类型的 REST route，并校验保存响应。 */
 async function saveElementorTree(
   client: WordPressClient,
+  postType: ElementorPostType,
   postId: number,
   data: ElementorElement[],
   maxDataBytes: number
 ): Promise<string> {
   const requestedRevision = createElementorRevision(data);
-  const result = await client.request<unknown>(`${ELEMENTOR_PAGE_ROUTE}/${postId}`, {
+  const result = await client.request<unknown>(`${getElementorPostRoute(postType)}/${postId}`, {
     method: "POST",
     query: { context: "edit", _fields: "id,meta._elementor_data" },
-    body: buildElementorMeta(data, { templateType: "wp-page" }),
+    body: buildElementorMeta(data, postType === "page" ? { templateType: "wp-page" } : {}),
     maxResponseBytes: calculateEnvelopeLimit(maxDataBytes)
   });
   const savedData = validateElementorTree(readElementorDataFromEntity(result.data), maxDataBytes).data;
   const persistedRevision = createElementorRevision(savedData);
   if (persistedRevision !== requestedRevision) {
-    throw new Error("WordPress did not persist the requested Elementor page data.");
+    throw new Error("WordPress did not persist the requested Elementor content data.");
   }
   return persistedRevision;
 }
@@ -878,13 +919,14 @@ async function refreshElementorCacheAfterSave(client: WordPressClient): Promise<
     await client.requestApiPath(ELEMENTOR_CACHE_API_PATH, { method: "DELETE" });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Elementor page data was saved, but cache refresh failed: ${message}`);
+    throw new Error(`Elementor content data was saved, but cache refresh failed: ${message}`);
   }
 }
 
 /** 构造新的版本化 Elementor 本地文件。 */
 function createElementorDataFile(
   client: WordPressClient,
+  postType: ElementorPostType,
   postId: number,
   revision: string,
   data: ElementorElement[]
@@ -894,6 +936,7 @@ function createElementorDataFile(
     version: ELEMENTOR_FILE_VERSION,
     source: {
       site_url: client.baseUrl,
+      post_type: postType,
       post_id: postId,
       revision
     },
@@ -916,10 +959,11 @@ export async function pullElementorPage(
   input: ElementorToolInput,
   options: ElementorWorkflowOptions = {}
 ): Promise<ElementorPullPayload> {
+  const postType = readPostType(input);
   const postId = readPostId(input);
   const overwrite = readOptionalBoolean(input, "overwrite", false);
   const maxDataBytes = normalizeMaxDataBytes(options.maxDataBytes);
-  const tree = await readElementorTree(client, postId, maxDataBytes);
+  const tree = await readElementorTree(client, postType, postId, maxDataBytes);
   const revision = createElementorRevision(tree.data);
   const outputFile = readOptionalString(input, "outputFile") ?? resolve(
     options.resultDirectory ?? resolve(process.cwd(), ".wp-api-results"),
@@ -927,7 +971,7 @@ export async function pullElementorPage(
   );
   const file = await writeJsonFileAtomically({
     outputFile,
-    value: createElementorDataFile(client, postId, revision, tree.data),
+    value: createElementorDataFile(client, postType, postId, revision, tree.data),
     overwrite,
     label: "Elementor pull"
   });
@@ -935,6 +979,7 @@ export async function pullElementorPage(
     pulled: true,
     ...toFileSummary(file),
     site_url: client.baseUrl,
+    post_type: postType,
     post_id: postId,
     elements_count: tree.elementsCount,
     data_bytes: tree.dataBytes,
@@ -970,6 +1015,7 @@ export async function inspectElementorPage(
     file_bytes: loaded.file.bytes,
     file_sha256: loaded.file.sha256,
     site_url: loaded.envelope.source.site_url,
+    post_type: loaded.envelope.source.post_type ?? "page",
     post_id: loaded.envelope.source.post_id,
     baseline_revision: loaded.envelope.source.revision,
     data_revision: createElementorRevision(loaded.envelope.data),
@@ -1084,6 +1130,7 @@ export async function pushElementorPage(
   const maxDataBytes = normalizeMaxDataBytes(options.maxDataBytes);
   const loaded = await loadElementorDataFile(dataFile, maxDataBytes);
   const envelope = loaded.envelope;
+  const postType = envelope.source.post_type ?? "page";
   if (envelope.source.site_url !== client.baseUrl) {
     throw new Error(
       `Elementor data file belongs to ${envelope.source.site_url}, not the selected site ${client.baseUrl}.`
@@ -1092,16 +1139,16 @@ export async function pushElementorPage(
 
   const validated = validateElementorTree(envelope.data, maxDataBytes);
   const desiredRevision = createElementorRevision(validated.data);
-  const current = await readElementorTree(client, envelope.source.post_id, maxDataBytes);
+  const current = await readElementorTree(client, postType, envelope.source.post_id, maxDataBytes);
   const currentRevision = createElementorRevision(current.data);
   let remoteUpdated = false;
   let cacheRefreshed = false;
 
   if (currentRevision !== desiredRevision) {
     if (currentRevision !== envelope.source.revision) {
-      throw new Error("Elementor page changed after it was pulled. Pull the page again before pushing local data.");
+      throw new Error("Elementor content changed after it was pulled. Pull it again before pushing local data.");
     }
-    await saveElementorTree(client, envelope.source.post_id, validated.data, maxDataBytes);
+    await saveElementorTree(client, postType, envelope.source.post_id, validated.data, maxDataBytes);
     remoteUpdated = true;
     await refreshElementorCacheAfterSave(client);
     cacheRefreshed = true;
@@ -1119,7 +1166,7 @@ export async function pushElementorPage(
     expectedExistingSha256: loaded.file.sha256
   }).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Elementor page data was saved, but the local revision update failed: ${message}`);
+    throw new Error(`Elementor content data was saved, but the local revision update failed: ${message}`);
   });
 
   return {
@@ -1128,6 +1175,7 @@ export async function pushElementorPage(
     cache_refreshed: cacheRefreshed,
     ...toFileSummary(file),
     site_url: client.baseUrl,
+    post_type: postType,
     post_id: envelope.source.post_id,
     elements_count: validated.elementsCount,
     data_bytes: validated.dataBytes,

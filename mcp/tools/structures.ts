@@ -9,7 +9,6 @@ export const WP_STRUCTURE_NAMES = [
   "media",
   "media-category",
   "inquiry",
-  "inquiry-settings",
   "seo-meta",
   "elementor-page"
 ] as const;
@@ -135,6 +134,7 @@ function createTaxonomyWriteShape(resource: "categories" | "product-categories")
   return {
     target: `{type:"taxonomy",resource:"${resource}"}`,
     id: "required positive integer for update/get/delete; omit for create",
+    jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
     data: {
       name: "string; required when creating a term",
       slug: "string",
@@ -159,10 +159,11 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
       title: "WordPress post",
       description: "Standard WordPress post resource, including body content, post categories, featured media, and registered meta.",
       remoteSchemaPath: "wp-json/wp/v2/posts",
-      mcpTools: ["wp_resource_count", "wp_resource_list", "wp_resource_get", "wp_resource_create", "wp_resource_batch_create", "wp_resource_update", "wp_resource_batch_update", "wp_resource_delete", "wp_link", "wp_seo_get", "wp_seo_update", "wp_seo_list", "wp_seo_batch_update"],
+      mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_link_query", "wp_seo_link_replace", "wp_seo_query", "wp_seo_update"],
       writeShape: {
         target: "{type:\"post\",resource:\"posts\"}",
         id: "required positive integer for update/get/delete; omit for create",
+        jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
         data: {
           ...contentData,
           categories: "positive integer[]; [] clears all post categories"
@@ -194,10 +195,11 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
       title: "WordPress page",
       description: "Standard hierarchical WordPress page. Elementor tools operate on this resource through page meta; Jelly Editor adds optional REST-visible custom layout meta for full-page HTML/CSS overrides.",
       remoteSchemaPath: "wp-json/wp/v2/pages",
-      mcpTools: ["wp_resource_count", "wp_resource_list", "wp_resource_get", "wp_resource_create", "wp_resource_batch_create", "wp_resource_update", "wp_resource_batch_update", "wp_resource_delete", "wp_link", "wp_seo_get", "wp_seo_update", "wp_seo_list", "wp_seo_batch_update", "wp_elementor_pull", "wp_elementor_inspect", "wp_elementor_edit", "wp_elementor_push"],
+      mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_link_query", "wp_seo_link_replace", "wp_seo_query", "wp_seo_update", "wp_elementor_pull", "wp_elementor_inspect", "wp_elementor_edit", "wp_elementor_push"],
       writeShape: {
         target: "{type:\"post\",resource:\"pages\"}",
         id: "required positive integer for update/get/delete; omit for create",
+        jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
         data: {
           ...contentData,
           meta: {
@@ -239,10 +241,11 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
       title: "Jelly Catalog product",
       description: "Jelly Catalog product content with product categories, site-defined dynamic fields, gallery, attributes, FAQ, video, download attachment meta, and optional custom HTML/CSS layout.",
       remoteSchemaPath: "wp-json/wp/v2/product",
-      mcpTools: ["wp_api_route", "wp_resource_count", "wp_resource_list", "wp_resource_get", "wp_resource_create", "wp_resource_batch_create", "wp_resource_update", "wp_resource_batch_update", "wp_resource_delete", "wp_link", "wp_seo_get", "wp_seo_update", "wp_seo_list", "wp_seo_batch_update"],
+      mcpTools: ["wp_api_route", "wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_link_query", "wp_seo_link_replace", "wp_seo_query", "wp_seo_update"],
       writeShape: {
         target: "{type:\"post\",resource:\"products\"}",
         id: "required positive integer for update/get/delete; omit for create",
+        jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
         data: {
           ...contentData,
           categories: "positive integer[]; mapped to REST product_cat; [] clears assignments",
@@ -292,7 +295,7 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
       title: "WordPress post category",
       description: "Native hierarchical category assigned to WordPress posts.",
       remoteSchemaPath: "wp-json/wp/v2/categories",
-      mcpTools: ["wp_resource_count", "wp_resource_list", "wp_resource_get", "wp_resource_create", "wp_resource_batch_create", "wp_resource_update", "wp_resource_batch_update", "wp_resource_delete", "wp_seo_get", "wp_seo_update", "wp_seo_list", "wp_seo_batch_update"],
+      mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_query", "wp_seo_update"],
       writeShape: createTaxonomyWriteShape("categories"),
       responseShape: taxonomyResponse,
       example: { target: { type: "taxonomy", resource: "categories" }, data: { name: "Guides", slug: "guides", parent: 0 } },
@@ -303,7 +306,7 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
       title: "Jelly Catalog product category (product_cat)",
       description: "Hierarchical Jelly Catalog product_cat taxonomy with category marketing content, site-defined dynamic fields, media meta, and optional custom HTML/CSS layout.",
       remoteSchemaPath: "wp-json/wp/v2/product_cat",
-      mcpTools: ["wp_api_route", "wp_resource_count", "wp_resource_list", "wp_resource_get", "wp_resource_create", "wp_resource_batch_create", "wp_resource_update", "wp_resource_batch_update", "wp_resource_delete", "wp_seo_get", "wp_seo_update", "wp_seo_list", "wp_seo_batch_update"],
+      mcpTools: ["wp_api_route", "wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_query", "wp_seo_update"],
       writeShape: {
         ...createTaxonomyWriteShape("product-categories"),
         data: {
@@ -363,8 +366,10 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
       title: "WordPress classic navigation menu",
       description: "Classic WordPress navigation menus, active-theme locations, and ordered hierarchical menu items.",
       remoteSchemaPath: "wp-json/wp/v2/menus",
-      mcpTools: ["wp_menu_list", "wp_menu_get", "wp_menu_create", "wp_menu_update", "wp_menu_delete", "wp_menu_item_create", "wp_menu_item_update", "wp_menu_item_delete"],
+      mcpTools: ["wp_menu_query", "wp_menu_create", "wp_menu_update", "wp_menu_delete"],
       writeShape: {
+        item: "boolean; true operates on menu items, false or omitted operates on menus",
+        jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
         menu: {
           data: {
             name: "string; required when creating",
@@ -401,12 +406,12 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
       },
       example: {
         createMenu: { data: { name: "Primary navigation", locations: ["primary"] } },
-        createCustomItem: { data: { menuId: 12, title: "Contact", type: "custom", url: "https://example.com/contact/", menuOrder: 1 } },
-        createProductCategoryItem: { data: { menuId: 12, title: "Pumps", type: "taxonomy", object: "product_cat", objectId: 8, parent: 0 } }
+        createCustomItem: { item: true, data: { menuId: 12, title: "Contact", type: "custom", url: "https://example.com/contact/", menuOrder: 1 } },
+        createProductCategoryItem: { item: true, data: { menuId: 12, title: "Pumps", type: "taxonomy", object: "product_cat", objectId: 8, parent: 0 } }
       },
       notes: [
-        "Call wp_menu_list first to discover menu IDs and valid theme location names, then wp_menu_get before changing hierarchy or order.",
-        "Menu reads preserve legacy defaults. Set includeLocations=false on wp_menu_list to skip locations. wp_menu_get supports includeItems=false for menu only, or page/perPage or allItems=false for one full-field item page (default 20). Check pagination.complete; a last page is not the complete tree. Use allItems=true without pagination for global reordering. Pagination is not a concurrent snapshot.",
+        "Call wp_menu_query with operation=list first to discover menu IDs and valid theme location names, then operation=get before changing hierarchy or order.",
+        "Set includeLocations=false in list mode to skip locations. Get mode supports includeItems=false, or page/perPage or allItems=false for one full-field item page. Check pagination.complete; a last page is not the complete tree.",
         "Updating locations replaces every location assigned to that menu; omitted locations are preserved.",
         "Deleting a menu requires force=true because menus do not support trash; menu items use trash unless force=true."
       ]
@@ -531,65 +536,12 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
         "Inquiries contain personal data; request only the records needed and avoid unnecessary export."
       ]
     },
-    "inquiry-settings": {
-      name: "inquiry-settings",
-      title: "Jelly Form inquiry settings",
-      description: "Jelly Form notification, popup, redirect, IPInfo, and SMTP settings exposed through jelly-form/v1/settings. SMTP passwords are never returned.",
-      remoteSchemaPath: "wp-json/jelly-form/v1/settings",
-      mcpTools: ["wp_inquiry_settings_get", "wp_inquiry_settings_update"],
-      writeShape: {
-        recipientEmail: "email address that receives inquiry notifications",
-        emailEnabled: "boolean; send notification emails",
-        popupEnabled: "boolean; render the front-end popup form",
-        ipinfoToken: "string of letters and digits; empty string clears it",
-        redirectSlug: "site-relative success path; empty string disables redirecting",
-        smtpEnabled: "boolean; deliver notification email through custom SMTP",
-        smtp: {
-          host: "string",
-          port: "integer 1-65535",
-          encryption: "none | ssl | tls",
-          username: "string",
-          password: "string; omit or leave empty to keep the saved password",
-          clearPassword: "boolean; true clears the saved password",
-          fromEmail: "email address or empty string",
-          fromName: "string"
-        }
-      },
-      responseShape: {
-        recipient_email: "string",
-        email_enabled: "boolean",
-        popup_enabled: "boolean",
-        conversion_tracking_enabled: "boolean",
-        conversion_anonymize_ip: "boolean",
-        conversion_retention_days: "integer; 0, 90, 180, or 365",
-        async_processing_enabled: "boolean",
-        ipinfo_token_set: "boolean; whether the upstream token is set; token plaintext is never returned",
-        redirect_slug: "string; empty string means no redirect",
-        smtp_enabled: "boolean",
-        smtp: "{host:string, port:integer, encryption:string, username:string, from_email:string, from_name:string, password_set:boolean}"
-      },
-      example: {
-        update: {
-          recipientEmail: "sales@example.com",
-          emailEnabled: true,
-          redirectSlug: "/thanks/",
-          smtpEnabled: true,
-          smtp: { host: "smtp.example.com", port: 465, encryption: "ssl", username: "sales@example.com", password: "<smtp-password>", fromEmail: "sales@example.com", fromName: "Sales" }
-        }
-      },
-      notes: [
-        "Requires Jelly Form to be active and the Application Password user to have manage_options.",
-        "wp_inquiry_settings_update changes only the submitted fields; omitted settings keep their current values.",
-        "SMTP password is never returned; password_set indicates whether one is saved. Set clearPassword=true to remove it.",
-        "conversion_tracking_enabled, conversion_anonymize_ip, conversion_retention_days, and async_processing_enabled are writable through POST jelly-form/v1/settings but are not exposed by wp_inquiry_settings_update."
-      ]
-    },
     "seo-meta": {
       name: "seo-meta",
       title: "Rank Math SEO meta",
-      description: "Stable Rank Math SEO subset supported by single, list, CSV, and batch tools.",
+      description: "Stable Rank Math SEO subset supported by unified query, JSON export, and single or JSON-batch update.",
       remoteSchemaPath: null,
-      mcpTools: ["wp_seo_get", "wp_seo_update", "wp_seo_list", "wp_seo_batch_update"],
+      mcpTools: ["wp_seo_query", "wp_seo_update"],
       writeShape: {
         resource: "posts, pages, products, categories, or product-categories",
         id: "required positive resource ID",
@@ -605,19 +557,19 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
         rank_math_focus_keyword: "string"
       },
       example: { resource: "pages", id: 20, title: "SEO title", description: "SEO description", focusKeyword: "primary keyword" },
-      notes: ["Jelly SEO or an equivalent plugin must register these string meta keys with show_in_rest and authenticated write access for the selected resource.", "wp_seo_list can export every match to CSV while keeping its inline result paginated.", "wp_seo_batch_update sends at most 25 updates per batch/v1 request.", "At least one inline update field must be supplied; imported CSV empty cells explicitly clear values."]
+      notes: ["Jelly SEO or an equivalent plugin must register these string meta keys with show_in_rest and authenticated write access for the selected resource.", "wp_seo_query can export every match to JSON while keeping its inline result paginated.", "The exported [{id,title,description,focusKeyword}] array can be passed directly to wp_seo_update as jsonFile.", "At least one SEO field must be supplied per update object; empty strings explicitly clear values."]
     },
     "elementor-page": {
       name: "elementor-page",
-      title: "Elementor page content",
-      description: "Pull complete Elementor page data into a versioned local JSON file, inspect and edit it with bounded local tools, then safely push the full tree back.",
-      remoteSchemaPath: "wp-json/wp/v2/pages",
+      title: "Elementor content",
+      description: "Pull complete Elementor page or template-library data into a versioned local JSON file, inspect and edit it with bounded local tools, then safely push the full tree back.",
+      remoteSchemaPath: "wp-json/wp/v2/pages or wp-json/wp/v2/elementor_library",
       mcpTools: ["wp_elementor_pull", "wp_elementor_inspect", "wp_elementor_edit", "wp_elementor_push"],
       writeShape: {
-        pull: "postId:positive integer plus optional outputFile:string and overwrite:boolean",
+        pull: "postId:positive integer plus optional postType:page|elementor_library, outputFile:string, and overwrite:boolean",
         inspect: "dataFile:string plus optional jsonPointer or elementId/widgetType/searchText filters",
         edit: "dataFile:string, expectedFileSha256:string, and either operations or operationsFile; supports update_settings, replace_element, insert_child, remove_element, and move_element",
-        push: "dataFile:string; site, page ID, and baseline revision are read from the file"
+        push: "dataFile:string; site, post type, content ID, and baseline revision are read from the file"
       },
       responseShape: {
         pull: "pulled=true plus file path, hashes, source, revision, element count, and byte counts",
@@ -631,7 +583,7 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
         edit: { dataFile: "elementor-page-20.json", expectedFileSha256: "<latest file hash>", operations: [{ op: "update_settings", elementId: "a1b2c3d4", settings: { title: "New heading" } }] },
         push: { dataFile: "elementor-page-20.json" }
       },
-      notes: ["The pull file uses format wp-api.elementor-page version 1 and embeds normalized site URL, page ID, and baseline revision.", "Inspect and edit are pure local tools and do not require a client; edit requires the latest file hash and atomically validates the complete tree before replacement.", "Push rejects a changed remote revision unless the remote data already equals the local desired data during a safe retry.", "Successful writes verify persisted data, refresh the site-wide Elementor cache, and atomically update the local baseline.", "The default compact data limit is 100 MiB and can be changed with WP_API_MAX_ELEMENTOR_DATA_BYTES.", "The target site must expose _elementor_data through REST."]
+      notes: ["The pull file uses format wp-api.elementor-page version 1 and embeds normalized site URL, post type, content ID, and baseline revision; files created before post-type support default to page.", "Inspect and edit are pure local tools and do not require a client; edit requires the latest file hash and atomically validates the complete tree before replacement.", "Push rejects a changed remote revision unless the remote data already equals the local desired data during a safe retry.", "Successful writes verify persisted data, refresh the site-wide Elementor cache, and atomically update the local baseline.", "The default compact data limit is 100 MiB and can be changed with WP_API_MAX_ELEMENTOR_DATA_BYTES.", "The target site must expose _elementor_data through REST."]
     }
   };
 }

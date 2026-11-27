@@ -26,7 +26,7 @@ export interface ElementorElement {
 
 /** Elementor 元数据构造选项。 */
 export interface BuildElementorMetaOptions {
-  /** Elementor 模板类型；本项目固定页面写入时使用 wp-page。 */
+  /** Elementor 模板类型；普通页面写入时使用 wp-page，模板库内容省略以保留原类型。 */
   templateType?: string;
 }
 
@@ -55,7 +55,7 @@ export function parseElementorData(value: unknown): ElementorElement[] {
   return parsed as ElementorElement[];
 }
 
-/** 从 WordPress REST 页面实体中读取 Elementor 元素树。 */
+/** 从 WordPress REST 内容实体中读取 Elementor 元素树。 */
 export function readElementorDataFromEntity(entity: unknown): ElementorElement[] {
   if (
     !isObject(entity)
@@ -63,13 +63,13 @@ export function readElementorDataFromEntity(entity: unknown): ElementorElement[]
     || !Object.prototype.hasOwnProperty.call(entity.meta, "_elementor_data")
   ) {
     throw new Error(
-      "Elementor _elementor_data is not exposed by the pages REST response; register this private meta with show_in_rest before using Elementor tools."
+      "Elementor _elementor_data is not exposed by the WordPress REST response; register this private meta with show_in_rest before using Elementor tools."
     );
   }
   return parseElementorData(entity.meta._elementor_data);
 }
 
-/** 构造写回 WordPress 页面 REST API 的 Elementor meta 请求体。 */
+/** 构造写回 WordPress 内容 REST API 的 Elementor meta 请求体。 */
 export function buildElementorMeta(
   data: ElementorElement[],
   options: BuildElementorMetaOptions = {}

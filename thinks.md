@@ -6,3 +6,50 @@
 常见工作：更新文章、上传文章、设定 SEO 字段、修改elementor页面内容、更新产品详情、上传产品、修改更新菜单。
 
 本 MCP 的最终目标是让 agent 理解并可以读写站点。
+
+
+## Resource
+
+wp_resource_query
+查询资源，支持列表、单条查询、数量统计。
+
+wp_resource_create
+支持单条和批量创建。
+
+wp_resource_update
+支持单条和批量更新。
+
+wp_resource_delete
+支持单条和批量删除。
+
+
+## SEO
+
+wp_seo_query
+查询 seo 设置，支持列表、单条查询。
+
+wp_seo_update
+支持单条和批量更新。
+
+wp_seo_link_query
+支持查询资源正文中的链接。
+
+wp_seo_link_replace
+支持替换正文中的链接，常用于 404 链接的改造。
+
+
+## Menus
+
+传入item则为编辑子项。
+
+wp_menu_query
+查询资源，支持列表、单条查询。
+
+wp_menu_create
+支持单条和批量创建。
+
+wp_menu_update
+支持单条和批量更新。
+
+wp_menu_delete
+支持单条和批量删除。

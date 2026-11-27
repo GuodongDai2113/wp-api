@@ -19,6 +19,14 @@ export interface WordPressConnectionInput {
   siteUrl?: string;
 }
 
+/** 已保存客户端统一查询工具输入。 */
+export interface StoredClientQueryInput {
+  /** 查询操作；list 返回全部公开客户端信息，get 按名称返回单个客户端。 */
+  operation: "list" | "get";
+  /** get 操作必填的客户端名称；list 操作不接受。 */
+  name?: string;
+}
+
 /** 校验 MCP client 字符串字段存在且不是空字符串。 */
 function requireNonEmptyString(value: unknown, fieldName: string): string {
   if (typeof value !== "string" || value.trim().length === 0) {
@@ -51,6 +59,23 @@ export async function getStoredClient(
     throw new Error(`Client "${requestedName}" not found.`);
   }
   return { name: client.name, siteUrl: client.siteUrl };
+}
+
+/** 根据 operation 统一执行客户端列表或单条查询，并拒绝不适用字段。 */
+export async function queryStoredClients(
+  input: StoredClientQueryInput,
+  context: WordPressConnectionContext = {}
+): Promise<PublicClient[] | PublicClient> {
+  if (input.operation === "list") {
+    if (input.name !== undefined) {
+      throw new Error("Client list does not accept name; use operation=get for one client.");
+    }
+    return listStoredClients(context);
+  }
+  if (input.operation === "get") {
+    return getStoredClient(requireNonEmptyString(input.name, "Client name"), context);
+  }
+  throw new TypeError("operation must be list or get.");
 }
 
 /**

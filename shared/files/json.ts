@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 
-import { assertExportTargetAbsent, publishFileExclusive } from "./csv.js";
+import { assertOutputTargetAbsent, publishFileExclusive } from "./atomic.js";
 
 /** 通用 MCP JSON 输入文件默认允许占用的最大字节数。 */
 const DEFAULT_MAX_JSON_FILE_BYTES = 10 * 1024 * 1024;
@@ -13,6 +13,20 @@ export interface ReadBoundedJsonFileOptions {
   maxBytes?: number;
   /** 错误消息中标识当前文件用途的名称。 */
   label?: string;
+}
+
+/** JSON 根对象；排除 null 和数组，供单次领域操作复用。 */
+export type JsonObject = Record<string, unknown>;
+
+/** JSON 对象数组；供批量领域操作复用。 */
+export type JsonObjectArray = JsonObject[];
+
+/** JSON 对象数组文件读取选项。 */
+export interface ReadJsonObjectArrayFileOptions extends ReadBoundedJsonFileOptions {
+  /** 数组允许包含的最少对象数，默认不限制。 */
+  minItems?: number;
+  /** 数组允许包含的最多对象数，默认不限制。 */
+  maxItems?: number;
 }
 
 /** 原子 JSON 文件写入选项。 */
@@ -56,6 +70,56 @@ function normalizeMaxJsonFileBytes(maxBytes: number | undefined): number {
     throw new TypeError("JSON file maxBytes must be a positive safe integer.");
   }
   return normalized;
+}
+
+/** 判断未知值是否为非 null、非数组的 JSON 根对象。 */
+export function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** 校验可选数组条目边界，并返回规范化后的限制。 */
+function normalizeJsonArrayItemLimit(value: number | undefined, label: string): number | undefined {
+  if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
+    throw new TypeError(`${label} must be a non-negative safe integer.`);
+  }
+  return value;
+}
+
+/** 读取根节点必须为单个普通对象的有界 JSON 文件。 */
+export async function readJsonObjectFile(
+  filePath: string,
+  options: ReadBoundedJsonFileOptions = {}
+): Promise<JsonObject> {
+  const label = options.label?.trim() || "JSON object file";
+  const value = await readBoundedJsonFile(filePath, { ...options, label });
+  if (!isJsonObject(value)) {
+    throw new Error(`${label} root must be a JSON object.`);
+  }
+  return value;
+}
+
+/** 读取根节点必须为普通对象数组的有界 JSON 文件，并校验可选条目数量边界。 */
+export async function readJsonObjectArrayFile(
+  filePath: string,
+  options: ReadJsonObjectArrayFileOptions = {}
+): Promise<JsonObjectArray> {
+  const label = options.label?.trim() || "JSON object array file";
+  const minItems = normalizeJsonArrayItemLimit(options.minItems, `${label} minItems`);
+  const maxItems = normalizeJsonArrayItemLimit(options.maxItems, `${label} maxItems`);
+  if (minItems !== undefined && maxItems !== undefined && minItems > maxItems) {
+    throw new TypeError(`${label} minItems must not exceed maxItems.`);
+  }
+  const value = await readBoundedJsonFile(filePath, { maxBytes: options.maxBytes, label });
+  if (!Array.isArray(value) || value.some((item) => !isJsonObject(item))) {
+    throw new Error(`${label} root must be an array containing only JSON objects.`);
+  }
+  if (minItems !== undefined && value.length < minItems) {
+    throw new Error(`${label} must contain at least ${minItems} object${minItems === 1 ? "" : "s"}.`);
+  }
+  if (maxItems !== undefined && value.length > maxItems) {
+    throw new Error(`${label} must contain at most ${maxItems} objects.`);
+  }
+  return value as JsonObjectArray;
 }
 
 /** 以分块方式计算普通文件的 SHA-256。 */
@@ -157,7 +221,7 @@ export async function writeJsonFileAtomically({
   const resolvedOutputFile = resolve(outputFile);
   await mkdir(dirname(resolvedOutputFile), { recursive: true });
   if (!overwrite) {
-    await assertExportTargetAbsent(resolvedOutputFile, label);
+    await assertOutputTargetAbsent(resolvedOutputFile, label);
   }
   if (expectedExistingSha256 !== undefined && !/^[a-f0-9]{64}$/.test(expectedExistingSha256)) {
     throw new TypeError(`${label} expectedExistingSha256 must be a lowercase SHA-256 value.`);

@@ -18,7 +18,7 @@ const EMPTY_WORDPRESS_BATCH_PAYLOAD_BYTES = Buffer.byteLength(
 /** 发送给 WordPress batch/v1 的单个写入子请求。 */
 export interface WordPressBatchRequest {
   /** 子请求使用的 HTTP 方法。 */
-  method: "POST";
+  method: "POST" | "DELETE";
   /** wp-json 根路径下的子请求路径。 */
   path: string;
   /** 已完成字段映射和校验的 REST 请求体。 */

@@ -1,11 +1,6 @@
-import {
-  encodeCsvField,
-  forEachDynamicPage,
-  parseCsvRows,
-  readBoundedCsvFile,
-  writeCsvFileAtomically
-} from "../../shared/files/csv.js";
+import { readJsonObjectArrayFile, writeJsonFileAtomically, type JsonObject } from "../../shared/files/json.js";
 import { compactObject } from "../../shared/objects.js";
+import { forEachDynamicPage } from "../../shared/pagination.js";
 import { getResourceConfig, type ResourceName } from "../../wordpress/resources.js";
 import { type Pagination, type QueryParams, WordPressClient } from "../../wordpress/client.js";
 import {
@@ -16,18 +11,10 @@ import {
 } from "../shared/wordpress.js";
 import { assertPerPage, assertPositiveId, assertUniquePositiveIds } from "../shared/validation.js";
 
-/** SEO CSV 文件固定使用的列名。 */
-const SEO_CSV_HEADERS = [
-  "id",
-  "rank_math_title",
-  "rank_math_description",
-  "rank_math_focus_keyword"
-] as const;
+/** SEO 批量导入导出 JSON 文件允许占用的最大字节数。 */
+const MAX_SEO_JSON_BYTES = 25 * 1024 * 1024;
 
-/** 单个 SEO CSV 导入文件允许占用的最大字节数。 */
-const MAX_SEO_CSV_BYTES = 10 * 1024 * 1024;
-
-/** WordPress SEO 实体中当前工具需要读取的最小字段集合。 */
+/** WordPress SEO 实体中当前工具读取的最小字段集合。 */
 interface SeoResourceEntity {
   /** WordPress 资源 ID。 */
   id?: number;
@@ -37,15 +24,7 @@ interface SeoResourceEntity {
   [key: string]: unknown;
 }
 
-/** Rank Math SEO 读取工具输入。 */
-export interface ResourceSeoGetInput {
-  /** 要读取的 WordPress 资源类型。 */
-  resource: ResourceName;
-  /** 要读取的资源 ID。 */
-  id: number;
-}
-
-/** Rank Math SEO 单条更新字段。 */
+/** Rank Math SEO 单条更新对象，也是批量 JSON 数组的元素格式。 */
 export interface ResourceSeoUpdateItem {
   /** 要更新的资源 ID。 */
   id: number;
@@ -57,39 +36,46 @@ export interface ResourceSeoUpdateItem {
   focusKeyword?: string;
 }
 
-/** Rank Math SEO 单条更新工具输入。 */
-export interface ResourceSeoUpdateInput extends ResourceSeoGetInput, Omit<ResourceSeoUpdateItem, "id"> {}
-
-/** Rank Math SEO 列表工具输入。 */
-export interface ResourceSeoListInput {
+/** SEO 统一查询工具输入。 */
+export interface ResourceSeoQueryInput {
+  /** 查询操作；list 返回分页列表，get 按 ID 返回单条。 */
+  operation: "list" | "get";
   /** 要查询的 WordPress 资源类型。 */
   resource: ResourceName;
-  /** 可选全文搜索文本。 */
+  /** get 操作必填的资源 ID。 */
+  id?: number;
+  /** list 操作可选的全文搜索文本。 */
   search?: string;
-  /** 可选资源状态。 */
+  /** list 操作可选的资源状态。 */
   status?: string;
-  /** 当前内联结果页码。 */
+  /** list 操作当前页码。 */
   page?: number;
-  /** 当前内联结果每页条数。 */
+  /** list 操作每页条数。 */
   perPage?: number;
-  /** 可选资源 ID 白名单。 */
+  /** list 操作可选的资源 ID 白名单。 */
   include?: number[];
-  /** 可选全量 CSV 输出路径。 */
+  /** list 操作可选的全量 JSON 输出路径。 */
   outputFile?: string;
-  /** 仅导出全部匹配记录，不查询列表预览；必须同时提供 outputFile。 */
+  /** 是否仅导出全部匹配记录。 */
   exportOnly?: boolean;
-  /** 是否在导出全部成功后原子替换已存在的输出文件。 */
+  /** 是否原子替换已有输出文件。 */
   overwrite?: boolean;
 }
 
-/** Rank Math SEO 批量更新工具输入。 */
-export interface ResourceSeoBatchUpdateInput {
+/** SEO 统一更新工具输入；单条字段与批量 JSON 文件互斥。 */
+export interface ResourceSeoUpdateInput {
   /** 要更新的 WordPress 资源类型。 */
   resource: ResourceName;
-  /** 内联更新记录，与 csvFile 二选一。 */
-  items?: ResourceSeoUpdateItem[];
-  /** CSV 导入文件，与 items 二选一。 */
-  csvFile?: string;
+  /** 单条更新的资源 ID。 */
+  id?: number;
+  /** 单条更新的 SEO 标题。 */
+  title?: string;
+  /** 单条更新的 SEO 描述。 */
+  description?: string;
+  /** 单条更新的焦点关键词。 */
+  focusKeyword?: string;
+  /** 批量更新对象数组 JSON 文件。 */
+  jsonFile?: string;
 }
 
 /** Rank Math SEO 工具返回的稳定结构。 */
@@ -106,21 +92,25 @@ export interface ResourceSeoPayload {
   rank_math_focus_keyword: string;
 }
 
-/** SEO 全量 CSV 导出结果。 */
+/** SEO JSON 全量导出结果。 */
 export interface ResourceSeoExportResult {
-  /** CSV 文件绝对路径。 */
+  /** JSON 文件绝对路径。 */
   file_path: string;
-  /** 实际导出的数据行数。 */
+  /** 实际导出的对象数。 */
   rows: number;
-  /** 实际成功读取并写入的分页数。 */
+  /** 实际读取的分页数。 */
   totalPages: number;
+  /** JSON 文件的 UTF-8 字节数。 */
+  bytes: number;
+  /** JSON 文件内容的 SHA-256。 */
+  sha256: string;
 }
 
-/** SEO 仅导出模式的返回结构，省略未执行的预览与分页。 */
+/** SEO 仅导出模式返回结构。 */
 export interface ResourceSeoExportOnlyResult {
-  /** 标记本次调用仅生成导出文件。 */
+  /** 标记本次调用没有查询内联预览。 */
   exportOnly: true;
-  /** 实际写出的文件、行数与读取页数。 */
+  /** 实际写出的 JSON 文件信息。 */
   export: ResourceSeoExportResult;
 }
 
@@ -130,7 +120,7 @@ export interface ResourceSeoListResult {
   items: ResourceSeoPayload[];
   /** 当前查询的 WordPress 分页信息。 */
   pagination: Pagination;
-  /** 提供 outputFile 时生成的全量 CSV 信息。 */
+  /** 可选全量 JSON 导出信息。 */
   export?: ResourceSeoExportResult;
 }
 
@@ -139,13 +129,13 @@ export type ResourceSeoBatchError = WordPressBatchError;
 
 /** SEO 批量更新单项结果。 */
 export interface ResourceSeoBatchItemResult {
-  /** 原始输入中的零基索引，用于恢复及失败定位。 */
+  /** 原始输入中的零基索引。 */
   index: number;
   /** 输入记录 ID。 */
   id: number;
   /** 当前记录是否更新成功。 */
   success: boolean | null;
-  /** 未知或尚未执行时 success=null，不能混作失败重试。 */
+  /** 未知或尚未执行时的执行状态。 */
   state?: "unknown" | "not_executed";
   /** 更新成功后的稳定 SEO 字段。 */
   seo?: ResourceSeoPayload;
@@ -167,7 +157,7 @@ export interface ResourceSeoBatchUpdateResult {
   unknown: number;
   /** 中断后没有发送的条目数。 */
   notExecuted: number;
-  /** 结果未知时先核查远端，不自动重复整批写入。 */
+  /** 结果未知时的恢复提示。 */
   recovery?: string;
   /** 与输入顺序一致的逐项结果。 */
   items: ResourceSeoBatchItemResult[];
@@ -185,6 +175,16 @@ function extractResourceSeo(resource: ResourceName, entity: SeoResourceEntity, r
   };
 }
 
+/** 将稳定 SEO 返回结构转换为可直接批量更新的统一 JSON 对象。 */
+function createSeoTransferItem(payload: ResourceSeoPayload): ResourceSeoUpdateItem {
+  return {
+    id: payload.id,
+    title: payload.rank_math_title,
+    description: payload.rank_math_description,
+    focusKeyword: payload.rank_math_focus_keyword
+  };
+}
+
 /** 把 MCP SEO 更新字段映射为 WordPress REST meta 请求体。 */
 function buildSeoMeta(item: ResourceSeoUpdateItem): Record<string, string> {
   if (item.title === undefined && item.description === undefined && item.focusKeyword === undefined) {
@@ -197,31 +197,8 @@ function buildSeoMeta(item: ResourceSeoUpdateItem): Record<string, string> {
   }) as Record<string, string>;
 }
 
-/** 校验列表分页、include ID 和输出路径等业务输入。 */
-function validateSeoListInput(input: ResourceSeoListInput): void {
-  if (input.exportOnly !== undefined && typeof input.exportOnly !== "boolean") throw new Error("exportOnly must be a boolean.");
-  if (input.exportOnly && input.outputFile === undefined) throw new Error("SEO CSV exportOnly requires outputFile.");
-  if (getResourceConfig(input.resource).type === "taxonomy" && input.status !== undefined) {
-    throw new Error("Taxonomy resource queries do not support status.");
-  }
-  if (input.page !== undefined) {
-    assertPositiveId(input.page, "Page");
-  }
-  assertPerPage(input.perPage);
-  assertUniquePositiveIds(input.include, "Include");
-  if (input.outputFile !== undefined && input.outputFile.trim().length === 0) {
-    throw new Error("SEO CSV outputFile must not be blank.");
-  }
-  if (input.overwrite !== undefined && input.outputFile === undefined) {
-    throw new Error("SEO CSV overwrite requires outputFile.");
-  }
-}
-
-/** 构造 SEO 资源集合查询，并可覆盖分页窗口。 */
-function buildSeoListQuery(
-  input: ResourceSeoListInput,
-  pagination?: { page: number; perPage: number }
-): QueryParams {
+/** 构造 SEO 列表查询，并可覆盖分页窗口。 */
+function buildSeoListQuery(input: ResourceSeoQueryInput, pagination?: { page: number; perPage: number }): QueryParams {
   return compactObject({
     search: input.search,
     status: input.status,
@@ -232,136 +209,107 @@ function buildSeoListQuery(
   }) as QueryParams;
 }
 
-/** 将稳定 SEO 数据编码为一行 CSV。 */
-function encodeSeoCsvRow(item: ResourceSeoPayload): string {
-  return [
-    item.id,
-    item.rank_math_title,
-    item.rank_math_description,
-    item.rank_math_focus_keyword
-  ].map(encodeCsvField).join(",");
+/** 校验 JSON 对象只包含允许字段。 */
+function assertExactFields(value: JsonObject, allowed: ReadonlySet<string>, label: string): void {
+  const unknown = Object.keys(value).filter((field) => !allowed.has(field));
+  if (unknown.length > 0) throw new Error(`${label} contains unsupported fields: ${unknown.join(", ")}.`);
 }
 
-/** 从有界 CSV 文件读取并校验批量 SEO 更新记录。 */
-async function readSeoCsvItems(filePath: string): Promise<ResourceSeoUpdateItem[]> {
-  const csvText = await readBoundedCsvFile(filePath, { label: "SEO CSV", maxBytes: MAX_SEO_CSV_BYTES });
-  const rows = parseCsvRows(csvText, "SEO CSV");
-  if (rows.length === 0 || rows[0].join("\u0000") !== SEO_CSV_HEADERS.join("\u0000")) {
-    throw new Error(`SEO CSV header must be exactly: ${SEO_CSV_HEADERS.join(",")}.`);
-  }
-  const dataRows = rows.slice(1).filter((row) => !(row.length === 1 && row[0] === ""));
-  if (dataRows.length === 0) {
-    throw new Error("SEO CSV must contain at least one data row.");
-  }
-  return dataRows.map((row, index) => {
-    if (row.length !== SEO_CSV_HEADERS.length) {
-      throw new Error(`SEO CSV row ${index + 2} must contain exactly ${SEO_CSV_HEADERS.length} columns.`);
-    }
-    if (!/^\d+$/.test(row[0])) {
-      throw new Error(`SEO CSV row ${index + 2} contains an invalid id.`);
-    }
-    const id = Number(row[0]);
-    assertPositiveId(id, `SEO CSV row ${index + 2} id`);
-    return { id, title: row[1], description: row[2], focusKeyword: row[3] };
-  });
-}
-
-/** 校验批量更新来源、记录字段和重复 ID。 */
-async function resolveBatchItems(input: ResourceSeoBatchUpdateInput): Promise<ResourceSeoUpdateItem[]> {
-  if ((input.items === undefined) === (input.csvFile === undefined)) {
-    throw new Error("Provide exactly one of items or csvFile for wp_seo_batch_update.");
-  }
-  const items = input.csvFile === undefined ? input.items as ResourceSeoUpdateItem[] : await readSeoCsvItems(input.csvFile);
-  if (!Array.isArray(items) || items.length === 0) {
-    throw new Error("wp_seo_batch_update requires at least one item.");
-  }
+/** 从对象数组 JSON 文件读取并校验 SEO 更新记录。 */
+async function readSeoJsonItems(jsonFile: string): Promise<ResourceSeoUpdateItem[]> {
+  const values = await readJsonObjectArrayFile(jsonFile, { label: "SEO batch JSON file", maxBytes: MAX_SEO_JSON_BYTES, minItems: 1 });
   const seenIds = new Set<number>();
-  for (const item of items) {
-    assertPositiveId(item.id, "SEO item id");
-    buildSeoMeta(item);
-    if (seenIds.has(item.id)) {
-      throw new Error(`Duplicate SEO item id: ${item.id}.`);
+  return values.map((value, index) => {
+    const label = `SEO batch item ${index + 1}`;
+    assertExactFields(value, new Set(["id", "title", "description", "focusKeyword"]), label);
+    assertPositiveId(value.id, `${label} id`);
+    for (const field of ["title", "description", "focusKeyword"] as const) {
+      if (value[field] !== undefined && typeof value[field] !== "string") throw new Error(`${label}.${field} must be a string.`);
     }
+    const item = value as unknown as ResourceSeoUpdateItem;
+    buildSeoMeta(item);
+    if (seenIds.has(item.id)) throw new Error(`Duplicate SEO item id: ${item.id}.`);
     seenIds.add(item.id);
-  }
-  return items;
+    return item;
+  });
 }
 
-/** 将全部匹配 SEO 记录逐页写入临时 CSV，并在成功后替换为最终文件。 */
-async function exportSeoCsv(
-  client: WordPressClient,
-  input: ResourceSeoListInput
-): Promise<ResourceSeoExportResult> {
-  const exported = await writeCsvFileAtomically({
-    outputFile: input.outputFile as string,
-    label: "SEO CSV",
-    headers: SEO_CSV_HEADERS,
-    overwrite: input.overwrite,
-    writeRows: async (file) => {
-      let rows = 0;
-      const config = getResourceConfig(input.resource);
-      const firstPage = await client.list<SeoResourceEntity>(config.route, buildSeoListQuery(input, { page: 1, perPage: 100 }));
-      const totalPages = await forEachDynamicPage({
-        firstPage,
-        loadPage: (page) => client.list<SeoResourceEntity>(config.route, buildSeoListQuery(input, { page, perPage: 100 })),
-        consumePage: async (items) => {
-          const payloads = items.map((entity) => extractResourceSeo(input.resource, entity, entity.id ?? 0));
-          await file.write(`${payloads.map(encodeSeoCsvRow).join("\r\n")}\r\n`, undefined, "utf8");
-          rows += payloads.length;
-        },
-        isTerminalPageError: isInvalidWordPressPageNumberError
-      });
-      return { rows, totalPages };
-    }
+/** 校验 SEO 列表查询参数。 */
+function validateSeoListInput(input: ResourceSeoQueryInput): void {
+  if (getResourceConfig(input.resource).type === "taxonomy" && input.status !== undefined) throw new Error("Taxonomy resource queries do not support status.");
+  if (input.page !== undefined) assertPositiveId(input.page, "Page");
+  assertPerPage(input.perPage);
+  assertUniquePositiveIds(input.include, "Include");
+  if (input.outputFile !== undefined && input.outputFile.trim().length === 0) throw new Error("SEO JSON outputFile must not be blank.");
+  if (input.overwrite !== undefined && input.outputFile === undefined) throw new Error("SEO JSON overwrite requires outputFile.");
+  if (input.exportOnly && input.outputFile === undefined) throw new Error("SEO JSON exportOnly requires outputFile.");
+}
+
+/** 将全部匹配 SEO 记录导出为可直接批量更新的 JSON 对象数组。 */
+async function exportSeoJson(client: WordPressClient, input: ResourceSeoQueryInput): Promise<ResourceSeoExportResult> {
+  const config = getResourceConfig(input.resource);
+  const transferItems: ResourceSeoUpdateItem[] = [];
+  const firstPage = await client.list<SeoResourceEntity>(config.route, buildSeoListQuery(input, { page: 1, perPage: 100 }));
+  const totalPages = await forEachDynamicPage({
+    firstPage,
+    loadPage: (page) => client.list<SeoResourceEntity>(config.route, buildSeoListQuery(input, { page, perPage: 100 })),
+    consumePage: async (items) => {
+      transferItems.push(...items.map((entity) => createSeoTransferItem(extractResourceSeo(input.resource, entity, entity.id ?? 0))));
+    },
+    isTerminalPageError: isInvalidWordPressPageNumberError
   });
-  return { file_path: exported.filePath, ...exported.result };
+  const serializedBytes = Buffer.byteLength(`${JSON.stringify(transferItems, null, 2)}\n`, "utf8");
+  if (serializedBytes > MAX_SEO_JSON_BYTES) throw new Error(`SEO JSON export exceeds ${MAX_SEO_JSON_BYTES} bytes; narrow the query before exporting.`);
+  const exported = await writeJsonFileAtomically({ outputFile: input.outputFile as string, value: transferItems, overwrite: input.overwrite, label: "SEO JSON" });
+  return { file_path: exported.filePath, rows: transferItems.length, totalPages, bytes: exported.bytes, sha256: exported.sha256 };
 }
 
 /** 读取指定资源的 Rank Math SEO 字段。 */
-export async function getResourceSeo(client: WordPressClient, input: ResourceSeoGetInput): Promise<ResourceSeoPayload> {
-  assertPositiveId(input.id, "Resource id");
-  const config = getResourceConfig(input.resource);
-  const entity = await client.get<SeoResourceEntity>(config.route, input.id, { _fields: "id,meta" });
-  return extractResourceSeo(input.resource, entity, input.id);
+async function getResourceSeo(client: WordPressClient, resource: ResourceName, id: number): Promise<ResourceSeoPayload> {
+  assertPositiveId(id, "Resource id");
+  const config = getResourceConfig(resource);
+  const entity = await client.get<SeoResourceEntity>(config.route, id, { _fields: "id,meta" });
+  return extractResourceSeo(resource, entity, id);
 }
 
-/** 更新指定资源的 Rank Math SEO 字段，并保留空字符串清空语义。 */
-export async function updateResourceSeo(
+/** 查询单条或分页 SEO 数据，并可生成可回导的 JSON 文件。 */
+export async function queryResourceSeo(
   client: WordPressClient,
-  input: ResourceSeoUpdateInput
-): Promise<ResourceSeoPayload> {
-  assertPositiveId(input.id, "Resource id");
-  if (input.title === undefined && input.description === undefined && input.focusKeyword === undefined) {
-    throw new Error("wp_seo_update requires at least one SEO field to update.");
+  input: ResourceSeoQueryInput
+): Promise<ResourceSeoPayload | ResourceSeoListResult | ResourceSeoExportOnlyResult> {
+  if (input.operation === "get") {
+    if (input.id === undefined) throw new Error("SEO get requires id.");
+    if ([input.search, input.status, input.page, input.perPage, input.include, input.outputFile, input.exportOnly, input.overwrite].some((value) => value !== undefined)) {
+      throw new Error("SEO get accepts only resource and id query fields.");
+    }
+    return getResourceSeo(client, input.resource, input.id);
   }
-  const config = getResourceConfig(input.resource);
-  const entity = await client.update<SeoResourceEntity>(config.route, input.id, { meta: buildSeoMeta(input) });
-  return extractResourceSeo(input.resource, entity, input.id);
-}
-
-/** 查询当前分页 SEO 数据并可全量导出；仅导出模式跳过预览请求。 */
-export async function listResourceSeo(
-  client: WordPressClient,
-  input: ResourceSeoListInput
-): Promise<ResourceSeoListResult | ResourceSeoExportOnlyResult> {
+  if (input.operation !== "list") throw new TypeError("operation must be list or get.");
+  if (input.id !== undefined) throw new Error("SEO list does not accept id; use operation=get.");
   validateSeoListInput(input);
-  if (input.exportOnly) return { exportOnly: true, export: await exportSeoCsv(client, input) };
+  if (input.exportOnly) return { exportOnly: true, export: await exportSeoJson(client, input) };
   const config = getResourceConfig(input.resource);
   const result = await client.list<SeoResourceEntity>(config.route, buildSeoListQuery(input));
   const response: ResourceSeoListResult = {
     items: result.items.map((entity) => extractResourceSeo(input.resource, entity, entity.id ?? 0)),
     pagination: result.pagination
   };
-  if (input.outputFile !== undefined) {
-    response.export = await exportSeoCsv(client, input);
-  }
+  if (input.outputFile !== undefined) response.export = await exportSeoJson(client, input);
   return response;
 }
 
-/** 分块更新 SEO 并保留中途失败前的实际返回值；未知块不自动重试。 */
-export async function batchUpdateResourceSeo(client: WordPressClient, input: ResourceSeoBatchUpdateInput): Promise<ResourceSeoBatchUpdateResult> {
-  const items = await resolveBatchItems(input);
-  const config = getResourceConfig(input.resource);
+/** 更新指定资源的 Rank Math SEO 字段。 */
+async function updateSingleResourceSeo(client: WordPressClient, resource: ResourceName, item: ResourceSeoUpdateItem): Promise<ResourceSeoPayload> {
+  assertPositiveId(item.id, "Resource id");
+  const config = getResourceConfig(resource);
+  const entity = await client.update<SeoResourceEntity>(config.route, item.id, { meta: buildSeoMeta(item) });
+  return extractResourceSeo(resource, entity, item.id);
+}
+
+/** 分块更新 SEO 并保留部分失败、未知与未执行状态。 */
+async function batchUpdateResourceSeo(client: WordPressClient, resource: ResourceName, jsonFile: string): Promise<ResourceSeoBatchUpdateResult> {
+  const items = await readSeoJsonItems(jsonFile);
+  const config = getResourceConfig(resource);
   const prepared = items.map((item, index) => ({ item, index, request: {
     method: "POST" as const, path: `/wp/v2/${config.route}/${item.id}?_fields=id,meta`, body: { meta: buildSeoMeta(item) }
   } }));
@@ -369,15 +317,33 @@ export async function batchUpdateResourceSeo(client: WordPressClient, input: Res
     (body, entry) => body.id === entry.item.id && typeof body.meta === "object" && body.meta !== null && !Array.isArray(body.meta));
   const results: ResourceSeoBatchItemResult[] = outcomes.map(({ entry, state, response }) => {
     const base = { index: entry.index, id: entry.item.id };
-    if (state === "succeeded") return { ...base, success: true, seo: extractResourceSeo(input.resource, response!.body as SeoResourceEntity, entry.item.id) };
+    if (state === "succeeded") return { ...base, success: true, seo: extractResourceSeo(resource, response!.body as SeoResourceEntity, entry.item.id) };
     if (state === "failed") return { ...base, success: false, error: normalizeWordPressBatchError(response!, "WordPress batch item update failed.") };
     return { ...base, success: null, state };
   });
-  return { resource: input.resource, total: results.length,
+  return { resource, total: results.length,
     succeeded: results.filter((item) => item.success === true).length,
     failed: results.filter((item) => item.success === false).length,
     unknown: results.filter((item) => item.state === "unknown").length,
     notExecuted: results.filter((item) => item.state === "not_executed").length,
     ...(results.some((item) => item.state === "unknown") ? { recovery: "Verify unknown entries on the site before retrying; do not repeat the complete batch. not_executed entries were not sent." } : {}),
     items: results };
+}
+
+/** 根据单条字段或 jsonFile 统一执行 SEO 更新。 */
+export async function updateResourceSeo(
+  client: WordPressClient,
+  input: ResourceSeoUpdateInput
+): Promise<ResourceSeoPayload | ResourceSeoBatchUpdateResult> {
+  const hasSingle = input.id !== undefined || input.title !== undefined || input.description !== undefined || input.focusKeyword !== undefined;
+  const hasBatch = input.jsonFile !== undefined;
+  if (hasSingle === hasBatch) throw new Error("Provide single SEO fields or jsonFile for a batch, but not both.");
+  if (hasBatch) return batchUpdateResourceSeo(client, input.resource, input.jsonFile as string);
+  if (input.id === undefined) throw new Error("Single SEO update requires id.");
+  return updateSingleResourceSeo(client, input.resource, {
+    id: input.id,
+    title: input.title,
+    description: input.description,
+    focusKeyword: input.focusKeyword
+  });
 }

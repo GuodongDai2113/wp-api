@@ -68,7 +68,9 @@ async function formatToolResult(
 /** 为存储引用或交付失败保留有界定位信息，不从输入回显凭据或业务正文。 */
 function summarizeDelivery(toolName: WpApiToolName, value: unknown, requestedId?: number): Record<string, unknown> {
   const data = typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
-  if (["wp_resource_create", "wp_resource_update", "wp_resource_delete"].includes(toolName)) {
+  const isResourceBatch = ["wp_resource_create", "wp_resource_update", "wp_resource_delete"].includes(toolName)
+    && Array.isArray(data.items) && typeof data.total === "number";
+  if (["wp_resource_create", "wp_resource_update", "wp_resource_delete"].includes(toolName) && !isResourceBatch) {
     return { ...mutationReceipt(toolName.replace(/^wp_(resource|product)_/, "") as "create" | "update" | "delete", data, requestedId) };
   }
   const summary: Record<string, unknown> = {};
@@ -93,12 +95,16 @@ function summarizeDelivery(toolName: WpApiToolName, value: unknown, requestedId?
 
 /** 批量部分失败和未知回执继续使用 MCP isError，不将业务错误包装为普通成功。 */
 function hasExecutionError(toolName: WpApiToolName, value: unknown, requestedId?: number): boolean {
-  if (["wp_resource_create", "wp_resource_update", "wp_resource_delete"].includes(toolName)) {
-    return mutationReceipt(toolName.replace(/^wp_(resource|product)_/, "") as "create" | "update" | "delete", value, requestedId).execution === "unknown";
-  }
   if (typeof value !== "object" || value === null) return false;
   const data = value as Record<string, unknown>;
-  return ["wp_resource_batch_create", "wp_resource_batch_update", "wp_seo_batch_update"].includes(toolName)
+  const isResourceMutation = ["wp_resource_create", "wp_resource_update", "wp_resource_delete"].includes(toolName);
+  if (isResourceMutation && Array.isArray(data.items) && typeof data.total === "number") {
+    return ["failed", "unknown", "notExecuted"].some((key) => typeof data[key] === "number" && (data[key] as number) > 0);
+  }
+  if (isResourceMutation) {
+    return mutationReceipt(toolName.replace(/^wp_(resource|product)_/, "") as "create" | "update" | "delete", value, requestedId).execution === "unknown";
+  }
+  return ["wp_seo_update", "wp_menu_create", "wp_menu_update", "wp_menu_delete"].includes(toolName) && Array.isArray(data.items)
     && ["failed", "unknown", "notExecuted"].some((key) => typeof data[key] === "number" && (data[key] as number) > 0);
 }
 

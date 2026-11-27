@@ -61,7 +61,7 @@ wp-api-config
 
 - Client：读取已保存的连接信息，不返回凭据。
 - 结构查询：查看本地使用说明及站点实时 REST schema。
-- 资源：管理文章、页面、Jelly Catalog 商品及其分类，支持 CSV 批处理。
+- 资源：管理文章、页面、Jelly Catalog 商品及其分类，使用统一 JSON 对象数组完成批量导入、导出和更新。
 - 菜单：管理经典导航菜单、菜单项及主题位置。
 - SEO 与链接：管理 Rank Math REST meta 和正文链接。
 - 媒体：上传、压缩、查询和更新附件，并管理 Jelly Editor 媒体分类。
@@ -79,7 +79,7 @@ wp-api-config
 | `WP_API_DB_CONFIG` | MySQL 配置文件路径；默认使用项目根目录的 `db.json` |
 | `WP_API_CONFIG_DIR` | 兼容旧版文件存储的凭据目录；设置后不会使用 MySQL |
 | `WP_API_ALLOWED_LOCAL_ROOTS` | 允许读写的本地根目录；Windows 使用分号分隔 |
-| `WP_API_TOOL_GROUPS` | 按需启用工具组：`resources,menus,seo,links,media,elementor,packages,inquiry` |
+| `WP_API_TOOL_GROUPS` | 按需启用工具组：`resources,menus,seo,media,elementor,packages,inquiry`；SEO 正文链接工具归入 `seo` |
 | `WP_API_OUTPUT_MODE` | 工具输出模式 |
 | `WP_API_METADATA_TTL_MS` | 公共 REST 元数据缓存时间 |
 | `WP_API_RESULT_DIR` | 大结果文件目录 |

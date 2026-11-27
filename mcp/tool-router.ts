@@ -6,15 +6,17 @@ import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path
 import { createPackageArchive } from "../wordpress/packages/archive.js";
 import { WordPressClient } from "../wordpress/client.js";
 import {
-  getStoredClient,
-  listStoredClients,
+  queryStoredClients,
   resolveWordPressClient,
+  type StoredClientQueryInput,
   type WordPressConnectionContext,
   type WordPressConnectionInput
 } from "./client-registry.js";
 import {
-  manageLink,
-  type LinkInput
+  queryLinks,
+  replaceLinks,
+  type LinkQueryInput,
+  type LinkReplaceInput
 } from "./tools/link.js";
 import {
   uploadMedia, updateMediaAlt, listMedia, getMedia, updateMedia, deleteMedia,
@@ -26,31 +28,19 @@ import {
   type MediaGetInput, type MediaUpdateInput, type MediaDeleteInput
 } from "./tools/media.js";
 import {
-  batchCreateResources,
-  batchUpdateResources,
-  countResource,
-  createResource,
-  deleteResource,
-  getResource,
-  listResource,
-  updateResource,
-  type ResourceBatchCreateInput,
-  type ResourceBatchUpdateInput,
-  type ResourceCountInput,
-  type ResourceCreateInput,
-  type ResourceDeleteInput,
-  type ResourceGetInput,
-  type ResourceListInput,
-  type ResourceUpdateInput
+  createResources,
+  deleteResources,
+  queryResource,
+  updateResources,
+  type ResourceCreateToolInput,
+  type ResourceDeleteToolInput,
+  type ResourceQueryToolInput,
+  type ResourceUpdateToolInput
 } from "./tools/resources.js";
 import {
-  batchUpdateResourceSeo,
-  getResourceSeo,
-  listResourceSeo,
+  queryResourceSeo,
   updateResourceSeo,
-  type ResourceSeoBatchUpdateInput,
-  type ResourceSeoGetInput,
-  type ResourceSeoListInput,
+  type ResourceSeoQueryInput,
   type ResourceSeoUpdateInput
 } from "./tools/seo.js";
 import {
@@ -71,12 +61,9 @@ import {
 } from "./tools/packages.js";
 import {
   getInquiry,
-  getInquirySettings,
   listInquiries,
-  updateInquirySettings,
   type InquiryGetInput,
-  type InquiryListInput,
-  type InquirySettingsUpdateInput
+  type InquiryListInput
 } from "./tools/inquiry.js";
 import {
   getApiRoute,
@@ -85,52 +72,34 @@ import {
 } from "./tools/api-route.js";
 import { getWpStructure, type StructureGetInput } from "./tools/structures.js";
 import {
-  createMenu,
-  createMenuItem,
-  deleteMenu,
-  deleteMenuItem,
-  getMenu,
-  listMenus,
-  updateMenu,
-  updateMenuItem,
-  type MenuCreateInput,
-  type MenuDeleteInput,
-  type MenuGetInput,
-  type MenuItemCreateInput,
-  type MenuItemDeleteInput,
-  type MenuItemUpdateInput,
-  type MenuListInput,
-  type MenuUpdateInput
+  createMenus,
+  deleteMenus,
+  queryMenus,
+  updateMenus,
+  type MenuCreateToolInput,
+  type MenuDeleteToolInput,
+  type MenuQueryInput,
+  type MenuUpdateToolInput
 } from "./tools/menus.js";
 
 /** wp-api MCP 服务支持的全部工具名称。 */
 export const WP_API_TOOL_NAMES = [
   "wp_result_read",
-  "wp_client_list",
-  "wp_client_get",
+  "wp_client_query",
   "wp_structure_get",
   "wp_api_route",
-  "wp_resource_count",
-  "wp_resource_list",
-  "wp_resource_get",
+  "wp_resource_query",
   "wp_resource_create",
-  "wp_resource_batch_create",
   "wp_resource_update",
-  "wp_resource_batch_update",
   "wp_resource_delete",
-  "wp_menu_list",
-  "wp_menu_get",
+  "wp_menu_query",
   "wp_menu_create",
   "wp_menu_update",
   "wp_menu_delete",
-  "wp_menu_item_create",
-  "wp_menu_item_update",
-  "wp_menu_item_delete",
-  "wp_seo_get",
+  "wp_seo_query",
   "wp_seo_update",
-  "wp_seo_list",
-  "wp_seo_batch_update",
-  "wp_link",
+  "wp_seo_link_query",
+  "wp_seo_link_replace",
   "wp_media_upload",
   "wp_media_batch_import",
   "wp_media_category_list",
@@ -155,8 +124,6 @@ export const WP_API_TOOL_NAMES = [
   "wp_package_deactivate",
   "wp_package_pack_theme",
   "wp_package_pack_plugin",
-  "wp_inquiry_settings_get",
-  "wp_inquiry_settings_update",
   "wp_inquiry_list",
   "wp_inquiry_get"
 ] as const;
@@ -369,12 +336,10 @@ async function validateToolLocalPaths(
   context: WpApiToolContext
 ): Promise<WpApiToolInput> {
   const validatedInput = { ...input };
-  const pathFields: Array<"contentFile" | "metaFile" | "filePath" | "file" | "dataFile" | "operationsFile" | "csvFile"> = [];
+  const pathFields: Array<"contentFile" | "metaFile" | "filePath" | "file" | "dataFile" | "operationsFile" | "jsonFile"> = [];
 
-  if (toolName === "wp_resource_create" || toolName === "wp_resource_update") {
-    if (typeof input.data !== "object" || input.data === null || Array.isArray(input.data)) {
-      return validatedInput;
-    }
+  if ((toolName === "wp_resource_create" || toolName === "wp_resource_update")
+    && typeof input.data === "object" && input.data !== null && !Array.isArray(input.data)) {
     const resourceData = { ...input.data as Record<string, unknown> };
     const allowedRoots = await resolveAllowedLocalRoots(context);
     for (const pathField of ["contentFile", "metaFile"] as const) {
@@ -385,6 +350,8 @@ async function validateToolLocalPaths(
     }
     validatedInput.data = resourceData;
     return validatedInput;
+  } else if (["wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_update", "wp_menu_create", "wp_menu_update", "wp_menu_delete"].includes(toolName) && input.jsonFile !== undefined) {
+    pathFields.push("jsonFile");
   } else if (toolName === "wp_media_batch_import") {
     const batch = input as unknown as MediaBatchImportInput;
     validateMediaBatchImport(batch);
@@ -409,10 +376,6 @@ async function validateToolLocalPaths(
     if (toolName === "wp_elementor_edit" && input.operationsFile !== undefined) {
       pathFields.push("operationsFile");
     }
-  } else if (toolName === "wp_seo_batch_update" && input.csvFile !== undefined) {
-    pathFields.push("csvFile");
-  } else if ((toolName === "wp_resource_batch_create" || toolName === "wp_resource_batch_update") && input.csvFile !== undefined) {
-    pathFields.push("csvFile");
   }
 
   if (pathFields.length > 0) {
@@ -434,7 +397,9 @@ async function validateToolLocalPaths(
     validatedInput.folderPath = validatedFolder.realPath;
     validatedInput.outputPath = validatedOutput.realPath;
   } else if (
-    (toolName === "wp_seo_list" || toolName === "wp_resource_list" || toolName === "wp_elementor_pull")
+    ((toolName === "wp_seo_query" && input.operation === "list")
+      || (toolName === "wp_resource_query" && input.operation === "list")
+      || toolName === "wp_elementor_pull")
     && input.outputFile !== undefined
   ) {
     const allowedRoots = await resolveAllowedLocalRoots(context);
@@ -479,48 +444,30 @@ async function executeRemoteTool(
   }
 
   switch (toolName) {
-    case "wp_resource_count":
-      return countResource(client, input as unknown as ResourceCountInput);
-    case "wp_resource_list":
-      return listResource(client, input as unknown as ResourceListInput);
-    case "wp_resource_get":
-      return getResource(client, input as unknown as ResourceGetInput);
+    case "wp_resource_query":
+      return queryResource(client, input as unknown as ResourceQueryToolInput);
     case "wp_resource_create":
-      return createResource(client, input as unknown as ResourceCreateInput);
-    case "wp_resource_batch_create":
-      return batchCreateResources(client, input as unknown as ResourceBatchCreateInput);
+      return createResources(client, input as unknown as ResourceCreateToolInput);
     case "wp_resource_update":
-      return updateResource(client, input as unknown as ResourceUpdateInput);
-    case "wp_resource_batch_update":
-      return batchUpdateResources(client, input as unknown as ResourceBatchUpdateInput);
+      return updateResources(client, input as unknown as ResourceUpdateToolInput);
     case "wp_resource_delete":
-      return deleteResource(client, input as unknown as ResourceDeleteInput);
-    case "wp_menu_list":
-      return listMenus(client, input as unknown as MenuListInput);
-    case "wp_menu_get":
-      return getMenu(client, input as unknown as MenuGetInput);
+      return deleteResources(client, input as unknown as ResourceDeleteToolInput);
+    case "wp_menu_query":
+      return queryMenus(client, input as unknown as MenuQueryInput);
     case "wp_menu_create":
-      return createMenu(client, input as unknown as MenuCreateInput);
+      return createMenus(client, input as unknown as MenuCreateToolInput);
     case "wp_menu_update":
-      return updateMenu(client, input as unknown as MenuUpdateInput);
+      return updateMenus(client, input as unknown as MenuUpdateToolInput);
     case "wp_menu_delete":
-      return deleteMenu(client, input as unknown as MenuDeleteInput);
-    case "wp_menu_item_create":
-      return createMenuItem(client, input as unknown as MenuItemCreateInput);
-    case "wp_menu_item_update":
-      return updateMenuItem(client, input as unknown as MenuItemUpdateInput);
-    case "wp_menu_item_delete":
-      return deleteMenuItem(client, input as unknown as MenuItemDeleteInput);
-    case "wp_seo_get":
-      return getResourceSeo(client, input as unknown as ResourceSeoGetInput);
+      return deleteMenus(client, input as unknown as MenuDeleteToolInput);
+    case "wp_seo_query":
+      return queryResourceSeo(client, input as unknown as ResourceSeoQueryInput);
     case "wp_seo_update":
       return updateResourceSeo(client, input as unknown as ResourceSeoUpdateInput);
-    case "wp_seo_list":
-      return listResourceSeo(client, input as unknown as ResourceSeoListInput);
-    case "wp_seo_batch_update":
-      return batchUpdateResourceSeo(client, input as unknown as ResourceSeoBatchUpdateInput);
-    case "wp_link":
-      return manageLink(client, input as unknown as LinkInput);
+    case "wp_seo_link_query":
+      return queryLinks(client, input as unknown as LinkQueryInput);
+    case "wp_seo_link_replace":
+      return replaceLinks(client, input as unknown as LinkReplaceInput);
     case "wp_media_upload":
       return uploadMedia(client, input as unknown as MediaUploadInput);
     case "wp_media_batch_import":
@@ -557,10 +504,6 @@ async function executeRemoteTool(
       return activatePackage(client, input as unknown as PackageStatusMutationInput);
     case "wp_package_deactivate":
       return deactivatePackage(client, input as unknown as PackageStatusMutationInput);
-    case "wp_inquiry_settings_get":
-      return getInquirySettings(client);
-    case "wp_inquiry_settings_update":
-      return updateInquirySettings(client, input as unknown as InquirySettingsUpdateInput);
     case "wp_inquiry_list":
       return listInquiries(client, input as unknown as InquiryListInput);
     case "wp_inquiry_get":
@@ -582,12 +525,10 @@ export async function executeWpApiTool(
 
   const validatedInput = await validateToolLocalPaths(toolName, input, context);
   switch (toolName) {
-    case "wp_client_list":
-      return listStoredClients(context);
+    case "wp_client_query":
+      return queryStoredClients(validatedInput as unknown as StoredClientQueryInput, context);
     case "wp_result_read":
       return getResultStore(context).read(validatedInput as unknown as ResultReadInput);
-    case "wp_client_get":
-      return getStoredClient(readRequiredString(validatedInput, "name"), context);
     case "wp_structure_get":
       return getWpStructure(validatedInput as StructureGetInput);
     case "wp_api_route": {

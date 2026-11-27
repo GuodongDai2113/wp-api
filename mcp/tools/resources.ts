@@ -1,15 +1,15 @@
-import {
-  encodeCsvField,
-  forEachDynamicPage,
-  parseCsvRows,
-  readBoundedCsvFile,
-  writeCsvFileAtomically
-} from "../../shared/files/csv.js";
+import { forEachDynamicPage } from "../../shared/pagination.js";
 import { compactObject } from "../../shared/objects.js";
 import { mutationReceipt, wantsFullResult, type MutationReceipt } from "../shared/mutation-receipt.js";
 import { resolveContentInput } from "../../wordpress/content/input.js";
 import { convertHtmlToGutenberg } from "../../wordpress/content/gutenberg.js";
-import { readBoundedJsonFile } from "../../shared/files/json.js";
+import {
+  isJsonObject,
+  readJsonObjectArrayFile,
+  readJsonObjectFile,
+  writeJsonFileAtomically,
+  type JsonObject
+} from "../../shared/files/json.js";
 import {
   getResourceTargetConfig,
   type PostResourceTarget,
@@ -28,35 +28,8 @@ import {
 } from "../shared/wordpress.js";
 import { assertPerPage, assertPositiveId, assertUniquePositiveIds } from "../shared/validation.js";
 
-/** Post 类型资源 CSV 固定列名。 */
-export const POST_RESOURCE_CSV_HEADERS = [
-  "id",
-  "title",
-  "slug",
-  "status",
-  "excerpt",
-  "content",
-  "gutenberg",
-  "featuredMedia",
-  "categories",
-  "meta"
-] as const;
-
-/** Taxonomy 类型资源 CSV 固定列名。 */
-export const TAXONOMY_RESOURCE_CSV_HEADERS = [
-  "id",
-  "name",
-  "slug",
-  "description",
-  "parent",
-  "meta"
-] as const;
-
-/** 资源 CSV 中表示显式清空字符串的保留值。 */
-const EMPTY_STRING_MARKER = "__EMPTY__";
-
-/** 单个资源 CSV 导入文件允许占用的最大字节数。 */
-const MAX_RESOURCE_CSV_BYTES = 25 * 1024 * 1024;
+/** 单个资源批量 JSON 文件允许占用的最大字节数。 */
+const MAX_RESOURCE_BATCH_JSON_BYTES = 25 * 1024 * 1024;
 
 /** 单次发送到 WordPress batch/v1 的 JSON 请求体最大字节数。 */
 export const MAX_RESOURCE_BATCH_REQUEST_BYTES = MAX_WORDPRESS_BATCH_REQUEST_BYTES;
@@ -120,7 +93,7 @@ export interface ResourceListInput extends ResourceQueryInput {
   page?: number;
   /** 当前内联结果每页条目数。 */
   perPage?: number;
-  /** 可选全量 CSV 输出路径。 */
+  /** 可选全量 JSON 对象数组输出路径，可直接用于批量更新或创建。 */
   outputFile?: string;
   /** 仅导出全部匹配记录，省略列表预览请求；必须同时提供 outputFile。 */
   exportOnly?: boolean;
@@ -135,6 +108,16 @@ export interface ResourceGetInput {
   /** 要读取的正安全整数资源 ID。 */
   id: number;
   /** 读取上下文；edit 请求编辑权限并返回可编辑的原始内容，默认保持 WordPress view 行为。 */
+  context?: "view" | "edit";
+}
+
+/** 统一资源查询工具输入；operation 决定执行计数、列表或单条读取。 */
+export interface ResourceQueryToolInput extends ResourceListInput {
+  /** 查询操作：count 仅返回数量，list 返回分页列表，get 按 ID 返回单条资源。 */
+  operation: "count" | "list" | "get";
+  /** get 操作必填的资源 ID。 */
+  id?: number;
+  /** get 操作使用的读取上下文。 */
   context?: "view" | "edit";
 }
 
@@ -230,23 +213,45 @@ export interface ResourceBatchUpdateItem<TData extends ResourceBatchBodyInput = 
   data: TData;
 }
 
-/** 从资源 CSV 解析出的中性行，不预设用于创建还是更新。 */
-interface ParsedResourceCsvRow<TData extends ResourceBatchBodyInput = ResourceBatchBodyInput> {
-  /** CSV 中的可选资源 ID，由调用方决定作为来源关联还是更新目标。 */
-  id?: number;
-  /** 当前 CSV 行解析得到的资源字段。 */
-  data: TData;
+/** 批量创建工具输入；jsonFile 根节点必须是创建对象数组。 */
+export type ResourceBatchCreateInput =
+  | { target: PostResourceTarget; jsonFile: string }
+  | { target: TaxonomyResourceTarget; jsonFile: string };
+
+/** 批量更新工具输入；jsonFile 根节点必须是更新对象数组。 */
+export type ResourceBatchUpdateInput =
+  | { target: PostResourceTarget; jsonFile: string }
+  | { target: TaxonomyResourceTarget; jsonFile: string };
+
+/** 批量删除 JSON 文件中的单个对象。 */
+export interface ResourceBatchDeleteItem {
+  /** 要删除的资源 ID。 */
+  id: number;
 }
 
-/** 批量创建工具输入。 */
-export type ResourceBatchCreateInput =
-  | { target: PostResourceTarget; items?: ResourceBatchCreateItem<PostResourceBatchBodyInput>[]; csvFile?: string }
-  | { target: TaxonomyResourceTarget; items?: ResourceBatchCreateItem<TaxonomyResourceBatchBodyInput>[]; csvFile?: string };
+/** 统一资源创建工具输入；data 表示单条创建，jsonFile 表示批量创建。 */
+export type ResourceCreateToolInput = ResourceWriteOutputInput & (
+  | ResourceCreateInput
+  | ResourceBatchCreateInput
+);
 
-/** 批量更新工具输入。 */
-export type ResourceBatchUpdateInput =
-  | { target: PostResourceTarget; items?: ResourceBatchUpdateItem<PostResourceBatchBodyInput>[]; csvFile?: string }
-  | { target: TaxonomyResourceTarget; items?: ResourceBatchUpdateItem<TaxonomyResourceBatchBodyInput>[]; csvFile?: string };
+/** 统一资源更新工具输入；id 与 data 表示单条更新，jsonFile 表示批量更新。 */
+export type ResourceUpdateToolInput = ResourceWriteOutputInput & (
+  | ResourceUpdateInput
+  | ResourceBatchUpdateInput
+);
+
+/** 统一资源删除工具输入；id 表示单条删除，jsonFile 表示批量删除。 */
+export interface ResourceDeleteToolInput extends ResourceWriteOutputInput {
+  /** 要删除的判别资源目标。 */
+  target: ResourceTarget;
+  /** 单条删除使用的资源 ID；与 jsonFile 互斥。 */
+  id?: number;
+  /** 批量删除对象数组 JSON 文件；与 id 互斥。 */
+  jsonFile?: string;
+  /** 是否永久删除；taxonomy 资源必须显式设为 true。 */
+  force?: boolean;
+}
 
 /** 资源计数工具返回结构。 */
 export interface ResourceCountResult {
@@ -260,14 +265,18 @@ export interface ResourceCountResult {
   perPage: number;
 }
 
-/** 资源 CSV 导出结果。 */
+/** 资源 JSON 对象数组导出结果。 */
 export interface ResourceExportResult {
-  /** CSV 文件绝对路径。 */
+  /** JSON 文件绝对路径。 */
   file_path: string;
   /** 实际导出的数据行数。 */
   rows: number;
   /** 实际成功读取并写入的分页数。 */
   totalPages: number;
+  /** JSON 文件的 UTF-8 字节数。 */
+  bytes: number;
+  /** JSON 文件内容的 SHA-256。 */
+  sha256: string;
 }
 
 /** 仅导出模式的返回结构；省略未查询的 items 和 pagination，不用空集合伪装预览。 */
@@ -284,7 +293,7 @@ export interface ResourceListResult {
   items: WordPressResourceEntity[];
   /** WordPress 分页信息。 */
   pagination: Pagination;
-  /** 提供 outputFile 时生成的全量 CSV 信息。 */
+  /** 提供 outputFile 时生成的全量 JSON 信息。 */
   export?: ResourceExportResult;
 }
 
@@ -305,6 +314,12 @@ interface PreparedBatchCreateEntry extends PreparedBatchEntry {
 /** 已准备好的批量更新条目。 */
 interface PreparedBatchUpdateEntry extends PreparedBatchEntry {
   /** 要更新的 WordPress 资源 ID。 */
+  id: number;
+}
+
+/** 已准备好的批量删除条目。 */
+interface PreparedBatchDeleteEntry extends PreparedBatchEntry {
+  /** 要删除的 WordPress 资源 ID。 */
   id: number;
 }
 
@@ -363,7 +378,7 @@ function assertTaxonomyIds(ids: number[] | undefined, label: string): void {
 
 /** 判断未知值是否为普通 JSON 对象。 */
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return isJsonObject(value);
 }
 
 /** Handler 内部用于统一读取两类可选字段的宽松资源数据。 */
@@ -383,11 +398,7 @@ async function resolveResourceMeta(input: AnyResourceBodyInput): Promise<Record<
   if (input.metaFile === undefined) {
     return undefined;
   }
-  const parsed = await readBoundedJsonFile(input.metaFile, { label: "Meta file" });
-  if (!isRecord(parsed)) {
-    throw new Error("Meta file must contain a JSON object.");
-  }
-  return parsed;
+  return readJsonObjectFile(input.metaFile, { label: "Meta file" });
 }
 
 /** 返回输入中所有显式提供的字段名称。 */
@@ -468,162 +479,62 @@ function extractEditableText(value: unknown): string | undefined {
   return typeof value.rendered === "string" ? value.rendered : undefined;
 }
 
-/** 编码可选字符串；空字符串使用显式清空标记。 */
-function encodeOptionalString(value: unknown): string {
-  return typeof value === "string" ? (value === "" ? EMPTY_STRING_MARKER : value) : "";
+/** 把 WordPress 实体转换为可直接批量更新、也可作为创建来源的统一 JSON 对象。 */
+function createResourceTransferItem(entity: WordPressResourceEntity, target: ResourceTarget): ResourceBatchUpdateItem {
+  assertPositiveId(entity.id, "Exported resource id");
+  const data = target.type === "post"
+    ? compactObject({
+      title: extractEditableText(entity.title),
+      slug: typeof entity.slug === "string" ? entity.slug : undefined,
+      status: typeof entity.status === "string" ? entity.status : undefined,
+      excerpt: extractEditableText(entity.excerpt),
+      content: extractEditableText(entity.content),
+      featuredMedia: typeof entity.featured_media === "number" ? entity.featured_media : undefined,
+      categories: target.resource === "products"
+        ? (Array.isArray(entity.product_cat) ? entity.product_cat : undefined)
+        : (Array.isArray(entity.categories) ? entity.categories : undefined),
+      meta: isRecord(entity.meta) ? entity.meta : undefined
+    })
+    : compactObject({
+      name: typeof entity.name === "string" ? entity.name : undefined,
+      slug: typeof entity.slug === "string" ? entity.slug : undefined,
+      description: typeof entity.description === "string" ? entity.description : undefined,
+      parent: typeof entity.parent === "number" ? entity.parent : undefined,
+      meta: isRecord(entity.meta) ? entity.meta : undefined
+    });
+  return { id: entity.id, data: data as ResourceBatchBodyInput };
 }
 
-/** 将 Post 资源实体编码为可直接回导的一行 CSV。 */
-function encodePostResourceCsvRow(entity: WordPressResourceEntity, target: PostResourceTarget): string {
-  const values: Array<string | number> = [
-    typeof entity.id === "number" ? entity.id : "",
-    encodeOptionalString(extractEditableText(entity.title)),
-    encodeOptionalString(entity.slug),
-    encodeOptionalString(entity.status),
-    encodeOptionalString(extractEditableText(entity.excerpt)),
-    encodeOptionalString(extractEditableText(entity.content)),
-    "",
-    typeof entity.featured_media === "number" ? entity.featured_media : "",
-    Array.isArray(target.resource === "products" ? entity.product_cat : entity.categories)
-      ? JSON.stringify(target.resource === "products" ? entity.product_cat : entity.categories)
-      : "",
-    isRecord(entity.meta) ? JSON.stringify(entity.meta) : ""
-  ];
-  return values.map(encodeCsvField).join(",");
-}
-
-/** 将 taxonomy 资源实体编码为可直接回导的一行 CSV。 */
-function encodeTaxonomyResourceCsvRow(entity: WordPressResourceEntity): string {
-  return [
-    typeof entity.id === "number" ? entity.id : "",
-    encodeOptionalString(entity.name),
-    encodeOptionalString(entity.slug),
-    encodeOptionalString(entity.description),
-    typeof entity.parent === "number" ? entity.parent : "",
-    isRecord(entity.meta) ? JSON.stringify(entity.meta) : ""
-  ].map(encodeCsvField).join(",");
-}
-
-/** 将 CSV 字符串单元格转换为可选写入值。 */
-function parseStringCell(value: string): string | undefined {
-  if (value === "") return undefined;
-  return value === EMPTY_STRING_MARKER ? "" : value;
-}
-
-/** 解析 CSV 中的可选非负整数。 */
-function parseNonNegativeIntegerCell(value: string, rowNumber: number, field: string): number | undefined {
-  if (value === "") return undefined;
-  if (!/^\d+$/.test(value)) throw new Error(`Resource CSV row ${rowNumber} contains an invalid ${field}.`);
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed)) throw new Error(`Resource CSV row ${rowNumber} contains an invalid ${field}.`);
-  return parsed;
-}
-
-/** 解析 CSV 中的可选布尔值。 */
-function parseBooleanCell(value: string, rowNumber: number): boolean | undefined {
-  if (value === "") return undefined;
-  if (value === "true") return true;
-  if (value === "false") return false;
-  throw new Error(`Resource CSV row ${rowNumber} gutenberg must be true or false.`);
-}
-
-/** 解析 CSV 中的可选 JSON 字段，并校验期望形状。 */
-function parseJsonCell(value: string, rowNumber: number, field: string): unknown {
-  if (value === "") return undefined;
-  try {
-    return JSON.parse(value);
-  } catch {
-    throw new Error(`Resource CSV row ${rowNumber} ${field} must contain valid JSON.`);
-  }
-}
-
-/** 将一行 Post CSV 转换为不绑定创建或更新语义的资源字段。 */
-function parsePostResourceCsvRow(row: string[], rowNumber: number): ParsedResourceCsvRow<PostResourceBatchBodyInput> {
-  if (row.length !== POST_RESOURCE_CSV_HEADERS.length) {
-    throw new Error(`Post resource CSV row ${rowNumber} must contain exactly ${POST_RESOURCE_CSV_HEADERS.length} columns.`);
-  }
-  const categories = parseJsonCell(row[8], rowNumber, "categories");
-  const meta = parseJsonCell(row[9], rowNumber, "meta");
-  if (categories !== undefined && !Array.isArray(categories)) throw new Error(`Resource CSV row ${rowNumber} categories must be a JSON array.`);
-  if (meta !== undefined && !isRecord(meta)) throw new Error(`Resource CSV row ${rowNumber} meta must be a JSON object.`);
-  return {
-    id: parseNonNegativeIntegerCell(row[0], rowNumber, "id"),
-    data: compactObject({
-      title: parseStringCell(row[1]),
-      slug: parseStringCell(row[2]),
-      status: parseStringCell(row[3]),
-      excerpt: parseStringCell(row[4]),
-      content: parseStringCell(row[5]),
-      gutenberg: parseBooleanCell(row[6], rowNumber),
-      featuredMedia: parseNonNegativeIntegerCell(row[7], rowNumber, "featuredMedia"),
-      categories: categories as number[] | undefined,
-      meta: meta as Record<string, unknown> | undefined
-    }) as PostResourceBatchBodyInput
-  };
-}
-
-/** 将一行 taxonomy CSV 转换为不绑定创建或更新语义的资源字段。 */
-function parseTaxonomyResourceCsvRow(row: string[], rowNumber: number): ParsedResourceCsvRow<TaxonomyResourceBatchBodyInput> {
-  if (row.length !== TAXONOMY_RESOURCE_CSV_HEADERS.length) {
-    throw new Error(`Taxonomy resource CSV row ${rowNumber} must contain exactly ${TAXONOMY_RESOURCE_CSV_HEADERS.length} columns.`);
-  }
-  const meta = parseJsonCell(row[5], rowNumber, "meta");
-  if (meta !== undefined && !isRecord(meta)) throw new Error(`Resource CSV row ${rowNumber} meta must be a JSON object.`);
-  return {
-    id: parseNonNegativeIntegerCell(row[0], rowNumber, "id"),
-    data: compactObject({
-      name: parseStringCell(row[1]),
-      slug: parseStringCell(row[2]),
-      description: parseStringCell(row[3]),
-      parent: parseNonNegativeIntegerCell(row[4], rowNumber, "parent"),
-      meta: meta as Record<string, unknown> | undefined
-    }) as TaxonomyResourceBatchBodyInput
-  };
-}
-
-/** 从有界 CSV 文件解析与目标 type 匹配的中性资源行。 */
-async function parseCsvResourceRows(filePath: string, target: ResourceTarget): Promise<ParsedResourceCsvRow[]> {
-  const csvText = await readBoundedCsvFile(filePath, { label: "Resource CSV", maxBytes: MAX_RESOURCE_CSV_BYTES });
-  const rows = parseCsvRows(csvText, "Resource CSV");
-  const headers = target.type === "post" ? POST_RESOURCE_CSV_HEADERS : TAXONOMY_RESOURCE_CSV_HEADERS;
-  if (rows.length === 0 || rows[0].join("\u0000") !== headers.join("\u0000")) {
-    throw new Error(`${target.type === "post" ? "Post" : "Taxonomy"} resource CSV header must be exactly: ${headers.join(",")}.`);
-  }
-  const dataRows = rows.slice(1).filter((row) => !(row.length === 1 && row[0] === ""));
-  if (dataRows.length === 0) throw new Error("Resource CSV must contain at least one data row.");
-  return target.type === "post"
-    ? dataRows.map((row, index) => parsePostResourceCsvRow(row, index + 2))
-    : dataRows.map((row, index) => parseTaxonomyResourceCsvRow(row, index + 2));
-}
-
-/** 将全部匹配资源逐页追加到临时 CSV，并在成功后替换为最终文件。 */
-async function exportResourceCsv(client: WordPressClient, input: ResourceListInput): Promise<ResourceExportResult> {
-  const headers = input.target.type === "post" ? POST_RESOURCE_CSV_HEADERS : TAXONOMY_RESOURCE_CSV_HEADERS;
-  const exported = await writeCsvFileAtomically({
-    outputFile: input.outputFile as string,
-    label: "Resource CSV",
-    headers,
-    overwrite: input.overwrite,
-    writeRows: async (file) => {
-      let rows = 0;
-      const config = getResourceTargetConfig(input.target);
-      const firstPage = await client.list<WordPressResourceEntity>(config.route, buildResourceQuery(input, { page: 1, perPage: 100 }, true));
-      const totalPages = await forEachDynamicPage({
-        firstPage,
-        loadPage: (page) => client.list<WordPressResourceEntity>(config.route, buildResourceQuery(input, { page, perPage: 100 }, true)),
-        consumePage: async (items) => {
-          const encodedRows = input.target.type === "post"
-            ? items.map((entity) => encodePostResourceCsvRow(entity, input.target as PostResourceTarget))
-            : items.map(encodeTaxonomyResourceCsvRow);
-          await file.write(`${encodedRows.join("\r\n")}\r\n`, undefined, "utf8");
-          rows += items.length;
-        },
-        isTerminalPageError: isInvalidWordPressPageNumberError
-      });
-      return { rows, totalPages };
-    }
+/** 将全部匹配资源导出为与批量更新输入一致的 JSON 对象数组。 */
+async function exportResourceJson(client: WordPressClient, input: ResourceListInput): Promise<ResourceExportResult> {
+  const config = getResourceTargetConfig(input.target);
+  const transferItems: ResourceBatchUpdateItem[] = [];
+  const firstPage = await client.list<WordPressResourceEntity>(config.route, buildResourceQuery(input, { page: 1, perPage: 100 }, true));
+  const totalPages = await forEachDynamicPage({
+    firstPage,
+    loadPage: (page) => client.list<WordPressResourceEntity>(config.route, buildResourceQuery(input, { page, perPage: 100 }, true)),
+    consumePage: async (items) => {
+      transferItems.push(...items.map((entity) => createResourceTransferItem(entity, input.target)));
+    },
+    isTerminalPageError: isInvalidWordPressPageNumberError
   });
-  return { file_path: exported.filePath, ...exported.result };
+  const serializedBytes = Buffer.byteLength(`${JSON.stringify(transferItems, null, 2)}\n`, "utf8");
+  if (serializedBytes > MAX_RESOURCE_BATCH_JSON_BYTES) {
+    throw new Error(`Resource JSON export exceeds the reusable batch file limit of ${MAX_RESOURCE_BATCH_JSON_BYTES} bytes; narrow the query before exporting.`);
+  }
+  const exported = await writeJsonFileAtomically({
+    outputFile: input.outputFile as string,
+    value: transferItems,
+    overwrite: input.overwrite,
+    label: "Resource JSON"
+  });
+  return {
+    file_path: exported.filePath,
+    rows: transferItems.length,
+    totalPages,
+    bytes: exported.bytes,
+    sha256: exported.sha256
+  };
 }
 
 /** 在运行时拒绝批量条目携带未经过逐项路径边界校验的本地文件字段。 */
@@ -632,6 +543,90 @@ function assertBatchItemHasNoLocalFiles(item: ResourceBatchBodyInput, index: num
   if (runtimeItem.contentFile !== undefined || runtimeItem.metaFile !== undefined) {
     throw new Error(`Resource batch item ${index + 1} does not support contentFile or metaFile.`);
   }
+}
+
+/** 批量 JSON 对象允许出现的全部资源数据字段。 */
+const RESOURCE_BATCH_DATA_FIELDS = new Set([
+  "title", "slug", "status", "excerpt", "content", "gutenberg", "featuredMedia", "categories", "meta",
+  "name", "description", "parent"
+]);
+
+/** 拒绝 JSON 对象中当前结构未声明的字段。 */
+function assertExactJsonObjectFields(value: JsonObject, allowedFields: ReadonlySet<string>, label: string): void {
+  const unknownFields = Object.keys(value).filter((field) => !allowedFields.has(field));
+  if (unknownFields.length > 0) {
+    throw new Error(`${label} contains unsupported fields: ${unknownFields.join(", ")}.`);
+  }
+}
+
+/** 校验从批量 JSON 文件读取的资源 data 对象基础类型。 */
+function parseResourceBatchBody(value: unknown, index: number): ResourceBatchBodyInput {
+  const label = `Resource batch item ${index + 1} data`;
+  if (!isJsonObject(value)) throw new Error(`${label} must be a JSON object.`);
+  assertExactJsonObjectFields(value, RESOURCE_BATCH_DATA_FIELDS, label);
+  for (const field of ["title", "slug", "status", "excerpt", "content", "name", "description"] as const) {
+    if (value[field] !== undefined && typeof value[field] !== "string") {
+      throw new Error(`${label}.${field} must be a string.`);
+    }
+  }
+  if (value.gutenberg !== undefined && typeof value.gutenberg !== "boolean") {
+    throw new Error(`${label}.gutenberg must be a boolean.`);
+  }
+  for (const field of ["featuredMedia", "parent"] as const) {
+    if (value[field] !== undefined && (typeof value[field] !== "number" || !Number.isSafeInteger(value[field]) || value[field] < 0)) {
+      throw new Error(`${label}.${field} must be a non-negative integer.`);
+    }
+  }
+  assertTaxonomyIds(value.categories as number[] | undefined, `${label}.categories`);
+  if (value.meta !== undefined && !isJsonObject(value.meta)) {
+    throw new Error(`${label}.meta must be a JSON object.`);
+  }
+  return value as ResourceBatchBodyInput;
+}
+
+/** 从对象数组 JSON 文件读取并校验批量创建条目。 */
+async function readBatchCreateItems(input: ResourceBatchCreateInput): Promise<ResourceBatchCreateItem[]> {
+  const values = await readJsonObjectArrayFile(input.jsonFile, {
+    label: "Resource batch create JSON file",
+    maxBytes: MAX_RESOURCE_BATCH_JSON_BYTES,
+    minItems: 1
+  });
+  return values.map((value, index) => {
+    const label = `Resource batch create item ${index + 1}`;
+    assertExactJsonObjectFields(value, new Set(["id", "data"]), label);
+    if (value.id !== undefined) assertPositiveId(value.id, `${label} source id`);
+    return { id: value.id as number | undefined, data: parseResourceBatchBody(value.data, index) };
+  });
+}
+
+/** 从对象数组 JSON 文件读取并校验批量更新条目。 */
+async function readBatchUpdateItems(input: ResourceBatchUpdateInput): Promise<ResourceBatchUpdateItem[]> {
+  const values = await readJsonObjectArrayFile(input.jsonFile, {
+    label: "Resource batch update JSON file",
+    maxBytes: MAX_RESOURCE_BATCH_JSON_BYTES,
+    minItems: 1
+  });
+  return values.map((value, index) => {
+    const label = `Resource batch update item ${index + 1}`;
+    assertExactJsonObjectFields(value, new Set(["id", "data"]), label);
+    assertPositiveId(value.id, `${label} id`);
+    return { id: value.id, data: parseResourceBatchBody(value.data, index) };
+  });
+}
+
+/** 从对象数组 JSON 文件读取并校验批量删除条目。 */
+async function readBatchDeleteItems(jsonFile: string): Promise<ResourceBatchDeleteItem[]> {
+  const values = await readJsonObjectArrayFile(jsonFile, {
+    label: "Resource batch delete JSON file",
+    maxBytes: MAX_RESOURCE_BATCH_JSON_BYTES,
+    minItems: 1
+  });
+  return values.map((value, index) => {
+    const label = `Resource batch delete item ${index + 1}`;
+    assertExactJsonObjectFields(value, new Set(["id"]), label);
+    assertPositiveId(value.id, `${label} id`);
+    return { id: value.id };
+  });
 }
 
 /** 仅请求一个资源 ID 获取总数，再按调用方指定的分页大小计算总页数。 */
@@ -659,18 +654,18 @@ export async function listResource(client: WordPressClient, input: ResourceListI
   if (input.page !== undefined) assertPositiveId(input.page, "Page");
   assertPerPage(input.perPage);
   assertUniquePositiveIds(input.include, "Include");
-  if (input.outputFile !== undefined && input.outputFile.trim().length === 0) throw new Error("Resource CSV outputFile must not be blank.");
-  if (input.overwrite !== undefined && input.outputFile === undefined) throw new Error("Resource CSV overwrite requires outputFile.");
+  if (input.outputFile !== undefined && input.outputFile.trim().length === 0) throw new Error("Resource JSON outputFile must not be blank.");
+  if (input.overwrite !== undefined && input.outputFile === undefined) throw new Error("Resource JSON overwrite requires outputFile.");
   if (input.exportOnly !== undefined && typeof input.exportOnly !== "boolean") throw new Error("exportOnly must be a boolean.");
-  if (input.exportOnly && input.outputFile === undefined) throw new Error("Resource CSV exportOnly requires outputFile.");
-  if (input.exportOnly) return { exportOnly: true, export: await exportResourceCsv(client, input) };
+  if (input.exportOnly && input.outputFile === undefined) throw new Error("Resource JSON exportOnly requires outputFile.");
+  if (input.exportOnly) return { exportOnly: true, export: await exportResourceJson(client, input) };
   const result = await client.list<WordPressResourceEntity>(config.route, {
     ...buildResourceQuery(input),
     page: input.page,
     per_page: input.perPage
   });
   const response: ResourceListResult = { items: result.items, pagination: result.pagination };
-  if (input.outputFile !== undefined) response.export = await exportResourceCsv(client, input);
+  if (input.outputFile !== undefined) response.export = await exportResourceJson(client, input);
   return response;
 }
 
@@ -717,11 +712,7 @@ export async function deleteResource(client: WordPressClient, input: ResourceDel
 
 /** 解析并预校验全部批量创建输入及 WordPress 请求体。 */
 async function prepareBatchCreateItems(input: ResourceBatchCreateInput): Promise<PreparedBatchCreateEntry[]> {
-  if ((input.items === undefined) === (input.csvFile === undefined)) throw new Error("Provide exactly one of items or csvFile for wp_resource_batch_create.");
-  const items: readonly ParsedResourceCsvRow[] = input.csvFile === undefined
-    ? input.items ?? []
-    : await parseCsvResourceRows(input.csvFile, input.target);
-  if (!Array.isArray(items) || items.length === 0) throw new Error("wp_resource_batch_create requires at least one item.");
+  const items = await readBatchCreateItems(input);
   const route = getResourceTargetConfig(input.target).route;
   const prepared: PreparedBatchCreateEntry[] = [];
   for (const [index, item] of items.entries()) {
@@ -737,11 +728,7 @@ async function prepareBatchCreateItems(input: ResourceBatchCreateInput): Promise
 
 /** 解析并预校验全部批量更新输入及 WordPress 请求体。 */
 async function prepareBatchUpdateItems(input: ResourceBatchUpdateInput): Promise<PreparedBatchUpdateEntry[]> {
-  if ((input.items === undefined) === (input.csvFile === undefined)) throw new Error("Provide exactly one of items or csvFile for wp_resource_batch_update.");
-  const rawItems: readonly ParsedResourceCsvRow[] = input.csvFile === undefined
-    ? input.items ?? []
-    : await parseCsvResourceRows(input.csvFile, input.target);
-  if (!Array.isArray(rawItems) || rawItems.length === 0) throw new Error("wp_resource_batch_update requires at least one item.");
+  const rawItems = await readBatchUpdateItems(input);
   const route = getResourceTargetConfig(input.target).route;
   const seenIds = new Set<number>();
   const prepared: PreparedBatchUpdateEntry[] = [];
@@ -785,6 +772,122 @@ export async function batchUpdateResources(client: WordPressClient, input: Resou
     return { ...base, success: null, state };
   });
   return summarizeResourceBatch(input.target, items);
+}
+
+/** 通过 operation 将统一查询工具分派到计数、列表或单条读取。 */
+export async function queryResource(
+  client: WordPressClient,
+  input: ResourceQueryToolInput
+): Promise<ResourceCountResult | ResourceListResult | ResourceExportOnlyResult | WordPressResourceEntity> {
+  if (input.operation === "count") {
+    if (input.id !== undefined || input.context !== undefined || input.page !== undefined || input.outputFile !== undefined
+      || input.exportOnly !== undefined || input.overwrite !== undefined) {
+      throw new Error("Resource count accepts only target, search, status, include, and perPage query fields.");
+    }
+    return countResource(client, input);
+  }
+  if (input.operation === "list") {
+    if (input.id !== undefined || input.context !== undefined) {
+      throw new Error("Resource list does not accept id or context; use operation=get for a single resource.");
+    }
+    return listResource(client, input);
+  }
+  if (input.operation === "get") {
+    if (input.id === undefined) throw new Error("Resource get requires id.");
+    if (input.search !== undefined || input.status !== undefined || input.include !== undefined || input.page !== undefined
+      || input.perPage !== undefined || input.outputFile !== undefined || input.exportOnly !== undefined || input.overwrite !== undefined) {
+      throw new Error("Resource get accepts only target, id, and context query fields.");
+    }
+    return getResource(client, { target: input.target, id: input.id, context: input.context });
+  }
+  throw new TypeError("operation must be count, list, or get.");
+}
+
+/** 根据 data 或批量来源将统一创建工具分派到单条或批量实现。 */
+export async function createResources(
+  client: WordPressClient,
+  input: ResourceCreateToolInput
+): Promise<WordPressResourceEntity | MutationReceipt | ResourceBatchResult> {
+  const runtimeInput = input as ResourceCreateToolInput & { data?: ResourceBodyInput; jsonFile?: string };
+  const hasData = runtimeInput.data !== undefined;
+  const hasBatch = runtimeInput.jsonFile !== undefined;
+  if (hasData === hasBatch) throw new Error("Provide data for one resource or jsonFile for a batch, but not both.");
+  if (hasData) return createResource(client, runtimeInput as ResourceCreateInput);
+  if (runtimeInput.detail !== undefined) throw new Error("detail is supported only for single resource creation.");
+  return batchCreateResources(client, runtimeInput as ResourceBatchCreateInput);
+}
+
+/** 根据 id/data 或批量来源将统一更新工具分派到单条或批量实现。 */
+export async function updateResources(
+  client: WordPressClient,
+  input: ResourceUpdateToolInput
+): Promise<WordPressResourceEntity | MutationReceipt | ResourceBatchResult> {
+  const runtimeInput = input as ResourceUpdateToolInput & { id?: number; data?: ResourceBodyInput; jsonFile?: string };
+  const hasSingleField = runtimeInput.id !== undefined || runtimeInput.data !== undefined;
+  const hasCompleteSingle = runtimeInput.id !== undefined && runtimeInput.data !== undefined;
+  const hasBatch = runtimeInput.jsonFile !== undefined;
+  if (hasBatch ? hasSingleField : !hasCompleteSingle) {
+    throw new Error("Provide id and data for one resource or jsonFile for a batch, but not both.");
+  }
+  if (hasCompleteSingle) return updateResource(client, runtimeInput as ResourceUpdateInput);
+  if (runtimeInput.detail !== undefined) throw new Error("detail is supported only for single resource updates.");
+  return batchUpdateResources(client, runtimeInput as ResourceBatchUpdateInput);
+}
+
+/** 批量删除资源，并保留每个 ID 的确认、失败或未知执行状态。 */
+async function batchDeleteResources(
+  client: WordPressClient,
+  input: ResourceDeleteToolInput & { jsonFile: string }
+): Promise<ResourceBatchResult> {
+  const inputItems = await readBatchDeleteItems(input.jsonFile);
+  const ids = inputItems.map((item) => item.id);
+  assertUniquePositiveIds(ids, "Resource batch delete ids");
+  const config = getResourceTargetConfig(input.target);
+  if (config.deleteMode === "force" && input.force !== true) {
+    throw new Error("Taxonomy terms do not support trash; set force to true to confirm permanent deletion.");
+  }
+  const force = config.deleteMode === "force" || input.force === true;
+  const entries: PreparedBatchDeleteEntry[] = ids.map((id, index) => ({
+    index,
+    id,
+    request: {
+      method: "DELETE",
+      path: `/wp/v2/${config.route}/${id}?force=${force ? "true" : "false"}&_fields=id,status,deleted,previous.id`,
+      body: {}
+    }
+  }));
+  const outcomes = await executeWordPressBatch(client, entries, "Resource batch delete", (body, entry) => {
+    const previous = isRecord(body.previous) ? body.previous : {};
+    const returnedId = body.id ?? previous.id;
+    return returnedId === entry.id && body.deleted !== false;
+  });
+  const items: ResourceBatchItemResult[] = outcomes.map(({ entry, state, response }) => {
+    const base = { index: entry.index, id: entry.id };
+    if (state === "succeeded") return { ...base, success: true };
+    if (state === "failed") return { ...base, success: false, error: normalizeWordPressBatchError(response!, "WordPress batch resource delete failed.") };
+    return { ...base, success: null, state };
+  });
+  return summarizeResourceBatch(input.target, items);
+}
+
+/** 根据 id 或 jsonFile 将统一删除工具分派到单条或批量实现。 */
+export async function deleteResources(
+  client: WordPressClient,
+  input: ResourceDeleteToolInput
+): Promise<WordPressResourceEntity | MutationReceipt | ResourceBatchResult> {
+  const hasSingle = input.id !== undefined;
+  const hasBatch = input.jsonFile !== undefined;
+  if (hasSingle === hasBatch) throw new Error("Provide exactly one of id or jsonFile for resource deletion.");
+  if (hasSingle) {
+    return deleteResource(client, {
+      target: input.target,
+      id: input.id as number,
+      force: input.force,
+      detail: input.detail
+    });
+  }
+  if (input.detail !== undefined) throw new Error("detail is supported only for single resource deletion.");
+  return batchDeleteResources(client, input as ResourceDeleteToolInput & { jsonFile: string });
 }
 
 /** 按互斥执行状态计数，未知或未执行条目不混入失败数。 */
