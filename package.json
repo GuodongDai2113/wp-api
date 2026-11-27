@@ -41,6 +41,7 @@
     "build": "npm run clean && npm run build:server && npm run build:app",
     "build:server": "tsc -p tsconfig.json",
     "build:app": "npm run typecheck:app && vite build --config app/vite.config.ts",
+    "typecheck:src": "tsc -p tsconfig.src.json",
     "typecheck:app": "tsc -p app/tsconfig.json",
     "dev:app": "vite --config app/vite.config.ts",
     "start": "node build/bin/wp-api-mcp.js",
