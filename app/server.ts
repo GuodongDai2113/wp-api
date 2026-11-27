@@ -5,8 +5,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ConfigStore } from "../shared/store.js";
-import { WordPressApiError, WordPressClient, normalizeWordPressBaseUrl } from "../wordpress/client.js";
+import { ConfigStore } from "../src/features/connections/store.js";
+import { WordPressApiError, WordPressClient, normalizeWordPressBaseUrl } from "../src/core/wordpress/client.js";
 
 /** 配置请求体允许占用的最大字节数。 */
 const MAX_REQUEST_BYTES = 64 * 1024;

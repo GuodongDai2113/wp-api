@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizeRequest } from "../../wordpress/rest/request-builder.js";
+import { normalizeRequest } from "../../core/wordpress/rest/request-builder.js";
 import { createRequestBuilderOptions } from "./helpers.js";
 
 /** 验证 GET 请求会组合 URL、查询参数、认证头和默认重试配置。 */

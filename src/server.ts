@@ -1,6 +1,6 @@
 /**
  * MCP 服务装配入口。
  *
- * 具体工具注册将在业务功能迁移完成后由 `mcp/` 模块集中提供，
- * 此文件只负责组合配置、WordPress 适配层与业务功能。
+ * 具体工具注册由 `mcp/` 模块集中提供，此文件只公开稳定的服务装配入口。
  */
+export { createWpApiMcpServer, startStdioServer } from "./mcp/server.js";

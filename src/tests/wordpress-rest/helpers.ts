@@ -1,5 +1,5 @@
 import type { EnvironmentConfig } from "../../config/environment.js";
-import type { RequestBuilderOptions } from "../../wordpress/rest/request-builder.js";
+import type { RequestBuilderOptions } from "../../core/wordpress/rest/request-builder.js";
 
 /** 测试使用的固定运行时配置，避免依赖本机环境变量。 */
 export const TEST_ENVIRONMENT: EnvironmentConfig = Object.freeze({

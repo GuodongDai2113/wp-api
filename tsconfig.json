@@ -10,6 +10,6 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["bin/**/*.ts", "app/server.ts", "mcp/**/*.ts", "shared/**/*.ts", "wordpress/**/*.ts"],
+  "include": ["bin/**/*.ts", "app/server.ts", "src/**/*.ts"],
   "exclude": ["node_modules", "build"]
 }

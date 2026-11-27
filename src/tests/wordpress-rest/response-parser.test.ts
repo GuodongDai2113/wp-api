@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseResponse } from "../../wordpress/rest/response-parser.js";
+import { parseResponse } from "../../core/wordpress/rest/response-parser.js";
 import { HttpError } from "../../core/errors/http-error.js";
-import { WordPressError } from "../../wordpress/rest/wordpress-error.js";
+import { WordPressError } from "../../core/wordpress/rest/wordpress-error.js";
 
 /** 列表响应测试使用的最小资源结构。 */
 interface ListItem {

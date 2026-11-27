@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createBatchRequest, parseBatchResponse } from "../../wordpress/rest/batch.js";
+import { createBatchRequest, parseBatchResponse } from "../../core/wordpress/rest/batch.js";
 import { CoreError } from "../../core/errors/base-error.js";
-import { WordPressError } from "../../wordpress/rest/wordpress-error.js";
+import { WordPressError } from "../../core/wordpress/rest/wordpress-error.js";
 import type {
   BatchRequestItem,
   WordPressBatchResponseBody
-} from "../../wordpress/rest/contracts/batch.js";
-import type { RestResponse } from "../../wordpress/rest/contracts/response.js";
+} from "../../core/wordpress/rest/contracts/batch.js";
+import type { RestResponse } from "../../core/wordpress/rest/contracts/response.js";
 
 /** 批量成功子响应使用的最小资源结构。 */
 interface BatchResourceData {

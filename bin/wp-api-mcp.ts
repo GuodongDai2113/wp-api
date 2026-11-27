@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { delimiter } from "node:path";
-import { startStdioServer } from "../mcp/server.js";
+import { startStdioServer } from "../src/mcp/server.js";
 
 /** 从平台路径分隔符格式的环境变量中读取额外允许访问的 MCP 本地根目录。 */
 function readAllowedLocalRootsFromEnvironment(): string[] | undefined {

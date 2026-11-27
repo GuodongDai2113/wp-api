@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defineEndpoint, resolveEndpoint } from "../../wordpress/rest/endpoint.js";
+import { defineEndpoint, resolveEndpoint } from "../../core/wordpress/rest/endpoint.js";
 
 /** 验证端点定义会移除命名空间和路径两侧的斜杠。 */
 test("defineEndpoint 规范化命名空间和资源路径", () => {

@@ -3,7 +3,7 @@ import test from "node:test";
 import { NetworkError } from "../../core/errors/network-error.js";
 import { TimeoutError } from "../../core/errors/timeout-error.js";
 import { HttpTransport, type FetchImplementation } from "../../core/transport/http.js";
-import type { NormalizedRequest } from "../../wordpress/rest/contracts/request.js";
+import type { NormalizedRequest } from "../../core/wordpress/rest/contracts/request.js";
 
 /** 创建 HTTP 传输测试使用的规范化 GET 请求。 */
 function createRequest(overrides: Partial<NormalizedRequest> = {}): NormalizedRequest {

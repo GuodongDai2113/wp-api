@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { serializeRequestBody } from "../../wordpress/rest/body-serializer.js";
+import { serializeRequestBody } from "../../core/wordpress/rest/body-serializer.js";
 
 /** 验证 JSON 数据会补充内容类型且保留已有请求头。 */
 test("serializeRequestBody 序列化 JSON 数据", () => {

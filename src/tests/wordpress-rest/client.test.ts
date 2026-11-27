@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { WordPressRestClient } from "../../wordpress/rest/client.js";
+import { WordPressRestClient } from "../../core/wordpress/rest/client.js";
 import type { FetchImplementation } from "../../core/transport/http.js";
 
 /** 测试中记录的单次 Fetch 调用。 */
