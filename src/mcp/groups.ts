@@ -1,4 +1,4 @@
-/** 可选领域工具组；基础连接、结构、路由和结果读取工具始终保留。 */
+/** 可选领域工具组；基础连接、模式查询、路由和结果读取工具始终保留。 */
 export const TOOL_GROUPS = ["resources", "menus", "seo", "media", "elementor", "packages", "inquiry"] as const;
 
 /** 启动时校验工具组，空数组表示仅基础工具，不存在的组立即报错。 */

@@ -1,4 +1,4 @@
-import { recordDiagnostic } from "../../mcp/diagnostics.js";
+import { recordDiagnostic } from "../mcp/diagnostics.js";
 
 /** 包装业务 Fetch 以记录请求、解压后字节和完整读取耗时，诊断不得改变通信结果。 */
 export function createDiagnosticFetch(implementation: typeof fetch = fetch, logger?: Pick<Console, "error">): typeof fetch {

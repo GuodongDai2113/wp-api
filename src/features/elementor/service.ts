@@ -1,4 +1,4 @@
-import { normalizeConnectionSiteUrl } from "../connections/registry.js";
+import { normalizeConnectionSiteUrl } from "../../connections/registry.js";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 

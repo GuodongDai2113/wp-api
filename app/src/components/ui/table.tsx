@@ -1,5 +1,5 @@
 import { forwardRef, type ComponentProps } from "react";
-import { cn } from "../../lib/utils";
+import { cn } from "../../lib/utils.js";
 
 /** 渲染带横向滚动容器的 shadcn/ui 表格。 */
 export const Table = forwardRef<HTMLTableElement, ComponentProps<"table">>(function Table({ className, ...props }, ref) {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { WordPressClient, TimeoutError, NetworkError } from "../../core/index.js";
-import { createDiagnosticFetch } from "../../features/support/diagnostic-fetch.js";
+import { createDiagnosticFetch } from "../../connections/diagnostic-fetch.js";
 import { measureToolCall, type ToolDiagnostic } from "../../mcp/diagnostics.js";
 import { jsonResponse } from "./helpers.js";
 

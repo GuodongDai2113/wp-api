@@ -402,6 +402,29 @@ async function resolveResourceMeta(input: AnyResourceBodyInput): Promise<Record<
   return readJsonObjectFile(input.metaFile, { label: "Meta file" });
 }
 
+/** 返回当前 Catalog 资源不再支持的旧字段；其他资源的同名自定义字段不受影响。 */
+function retiredCatalogMetaKeys(target: ResourceTarget): readonly string[] {
+  if (target.resource === "products") return ["product_sku"];
+  if (target.resource === "product-categories") return ["category_cta_button_text", "category_inherit_parent_content"];
+  return [];
+}
+
+/** 拒绝旧 Catalog 字段，要求调用方显式选择当前字段，不进行旧值转换或回退。 */
+function assertCurrentCatalogMeta(target: ResourceTarget, meta: Record<string, unknown> | undefined): void {
+  if (!meta) return;
+  const retired = retiredCatalogMetaKeys(target).filter((key) => Object.hasOwn(meta, key));
+  if (retired.length > 0) {
+    throw new Error(`Unsupported Jelly Catalog meta: ${retired.join(", ")}. Use _product_sku for products and category_cta_title for category CTA; parent content inheritance is no longer supported.`);
+  }
+}
+
+/** 导出当前可写的元数据，排除上游仍暴露的旧字段，保持规范字段原值并支持重新导入。 */
+function exportResourceMeta(target: ResourceTarget, meta: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(meta)) return undefined;
+  const retired = retiredCatalogMetaKeys(target);
+  return Object.fromEntries(Object.entries(meta).filter(([key]) => !retired.includes(key)));
+}
+
 /** 返回输入中所有显式提供的字段名称。 */
 function findProvidedFields(input: AnyResourceBodyInput, fields: readonly (keyof AnyResourceBodyInput)[]): string[] {
   return fields.filter((field) => input[field] !== undefined);
@@ -430,6 +453,7 @@ async function buildResourceBody(target: ResourceTarget, input: ResourceBodyInpu
   assertResourceBodyFields(target, bodyInput);
   const config = getResourceTargetConfig(target);
   const meta = await resolveResourceMeta(bodyInput);
+  assertCurrentCatalogMeta(target, meta);
   if (config.type === "taxonomy") {
     assertOptionalNonNegativeId(bodyInput.parent, "Parent");
     return compactObject({ name: bodyInput.name, slug: bodyInput.slug, description: bodyInput.description, parent: bodyInput.parent, meta });
@@ -494,14 +518,14 @@ function createResourceTransferItem(entity: WordPressResourceEntity, target: Res
       categories: target.resource === "products"
         ? (Array.isArray(entity.product_cat) ? entity.product_cat : undefined)
         : (Array.isArray(entity.categories) ? entity.categories : undefined),
-      meta: isRecord(entity.meta) ? entity.meta : undefined
+      meta: exportResourceMeta(target, entity.meta)
     })
     : compactObject({
       name: typeof entity.name === "string" ? entity.name : undefined,
       slug: typeof entity.slug === "string" ? entity.slug : undefined,
       description: typeof entity.description === "string" ? entity.description : undefined,
       parent: typeof entity.parent === "number" ? entity.parent : undefined,
-      meta: isRecord(entity.meta) ? entity.meta : undefined
+      meta: exportResourceMeta(target, entity.meta)
     });
   return { id: entity.id, data: data as ResourceBatchBodyInput };
 }

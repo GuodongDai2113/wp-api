@@ -35,7 +35,7 @@ export async function listInquiries(
   const fields = resolveProjection({ detail: input.detail }, ["id", "is_read", "tags", "country", "page_title", "page_url", "created_at"], "full");
   const result = await client.request<unknown>({
     method: "GET",
-    path: "jelly-form/v1/inquiries",
+    path: "jelly-inquiry/v1/inquiries",
     query: {
       search: input.search,
       page: input.page,
@@ -59,7 +59,7 @@ export async function getInquiry(
 ): Promise<unknown> {
   const result = await client.request<unknown>({
     method: "GET",
-    path: `jelly-form/v1/inquiries/${input.id}`
+    path: `jelly-inquiry/v1/inquiries/${input.id}`
   });
   return result.data;
 }

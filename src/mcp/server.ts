@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { executeWpApiTool, type WpApiToolContext, type WpApiToolInput, type WpApiToolName } from "./router.js";
 import { normalizeRestApiDomain } from "../features/rest-api/service.js";
-import { WP_STRUCTURE_NAMES, WP_STRUCTURE_SECTIONS } from "../features/structure-catalog/service.js";
+import { WP_SCHEMA_NAMES, WP_SCHEMA_SECTIONS } from "../features/schema-catalog/service.js";
 import { WP_API_SERVER_INSTRUCTIONS } from "./instructions.js";
 import { isToolEnabled, validateToolGroups } from "./groups.js";
 import { toolError } from "./support/tool-error.js";
@@ -83,7 +83,7 @@ export const WP_API_TOOL_ANNOTATIONS = {
   /** 只读本会话签发的本地结果，不访问 WordPress。 */
   wp_result_read: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   wp_client_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  wp_structure_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  wp_schema_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   wp_api_route: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_resource_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_resource_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
@@ -245,7 +245,7 @@ const elementorEditOperationSchema = z.discriminatedUnion("op", [
 
 /** 创建绑定具体工具名和上下文的 MCP 回调，并为紧凑查询启用单份结构化输出。 */
 function createToolCallback(toolName: WpApiToolName, context: WpApiToolContext) {
-  const structuredOnly = toolName === "wp_structure_get"
+  const structuredOnly = toolName === "wp_schema_query"
     || toolName === "wp_api_route";
   return async (input: WpApiToolInput) => measureToolCall(toolName, async () => {
     try { return await toToolResult(
@@ -342,18 +342,18 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
   );
 
   server.registerTool(
-    "wp_structure_get",
+    "wp_schema_query",
     {
-      title: "Get WordPress data structure",
-      description: "Read a small local usage guide for posts, pages, Jelly Catalog resources, media, SEO, and Elementor. Query the needed structure and section directly; use full only for compatibility or exhaustive inspection.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_structure_get,
+      title: "Query WordPress data schema",
+      description: "Read a small local usage guide for posts, pages, Jelly Catalog resources, media, SEO, and Elementor. Query the needed schema and section directly; use full only for exhaustive inspection.",
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_schema_query,
       inputSchema: {
-        structure: z.enum(WP_STRUCTURE_NAMES).optional().describe("Structure to inspect. Omit only when the available names are unknown."),
-        section: z.enum(WP_STRUCTURE_SECTIONS).optional().describe("Smallest section needed: overview (default), write, response, example, or full.")
+        schema: z.enum(WP_SCHEMA_NAMES).optional().describe("Schema to inspect. Omit only when the available names are unknown."),
+        section: z.enum(WP_SCHEMA_SECTIONS).optional().describe("Smallest section needed: overview (default), write, response, example, or full.")
       },
       outputSchema
     },
-    createToolCallback("wp_structure_get", context)
+    createToolCallback("wp_schema_query", context)
   );
 
   server.registerTool(
@@ -364,7 +364,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       annotations: WP_API_TOOL_ANNOTATIONS.wp_api_route,
       inputSchema: {
         domain: restApiDomainSchema.describe("Required bare domain only, for example example.com. The tool always requests https://{domain}/... and never uses saved WordPress credentials."),
-        apiPath: nonBlankStringSchema.optional().describe("REST path beginning with wp-json, for example wp-json, wp-json/wp/v2/posts, or wp-json/jelly-form/v1/settings. Defaults to wp-json. The shorter wp/v2/posts form is also accepted."),
+        apiPath: nonBlankStringSchema.optional().describe("REST path beginning with wp-json, for example wp-json, wp-json/wp/v2/posts, or wp-json/jelly-inquiry/v1/settings. Defaults to wp-json. The shorter wp/v2/posts form is also accepted."),
         search: nonBlankStringSchema.optional().describe("Case-insensitive route/namespace or selected argument/field name filter."),
         offset: z.number().int().nonnegative().optional().describe("Directory offset; default 0."),
         limit: z.number().int().min(1).max(100).optional().describe("Directory page size; default 20 (legacy root summary: 50)."),

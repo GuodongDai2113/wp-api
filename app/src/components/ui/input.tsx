@@ -1,5 +1,5 @@
 import { forwardRef, type ComponentProps } from "react";
-import { cn } from "../../lib/utils";
+import { cn } from "../../lib/utils.js";
 
 /** shadcn/ui 输入框组件的属性。 */
 export interface InputProps extends ComponentProps<"input"> {

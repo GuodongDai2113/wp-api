@@ -1,5 +1,5 @@
-/** 可通过本地结构目录查询的 WordPress、Jelly 插件与 Elementor 结构名称。 */
-export const WP_STRUCTURE_NAMES = [
+/** 可通过本地模式目录查询的 WordPress、Jelly 插件与 Elementor 模式名称。 */
+export const WP_SCHEMA_NAMES = [
   "post",
   "page",
   "product",
@@ -13,70 +13,70 @@ export const WP_STRUCTURE_NAMES = [
   "elementor-page"
 ] as const;
 
-/** 可通过本地结构目录查询的结构名称联合类型。 */
-export type WpStructureName = typeof WP_STRUCTURE_NAMES[number];
+/** 可通过本地模式目录查询的模式名称联合类型。 */
+export type WpSchemaName = typeof WP_SCHEMA_NAMES[number];
 
-/** 本地结构定义可按需返回的片段名称。 */
-export const WP_STRUCTURE_SECTIONS = ["overview", "write", "response", "example", "full"] as const;
+/** 本地模式定义可按需返回的片段名称。 */
+export const WP_SCHEMA_SECTIONS = ["overview", "write", "response", "example", "full"] as const;
 
-/** 本地结构定义片段名称联合类型。 */
-export type WpStructureSection = typeof WP_STRUCTURE_SECTIONS[number];
+/** 本地模式定义片段名称联合类型。 */
+export type WpSchemaSection = typeof WP_SCHEMA_SECTIONS[number];
 
-/** 本地结构目录工具接收的输入。 */
-export interface StructureGetInput {
-  /** 要查询的结构名称；省略时返回全部可用结构摘要。 */
-  structure?: string;
-  /** 要返回的最小结构片段；默认只返回概览。 */
+/** 本地模式目录工具接收的输入。 */
+export interface SchemaQueryInput {
+  /** 要查询的模式名称；省略时返回全部可用模式摘要。 */
+  schema?: string;
+  /** 要返回的最小模式片段；默认只返回概览。 */
   section?: string;
 }
 
-/** 单个结构的稳定说明。 */
-export interface StructureDefinition {
-  /** 结构目录中的唯一名称。 */
-  name: WpStructureName;
-  /** 面向 Agent 展示的结构标题。 */
+/** 单个模式的稳定说明。 */
+export interface SchemaDefinition {
+  /** 模式目录中的唯一名称。 */
+  name: WpSchemaName;
+  /** 面向 Agent 展示的模式标题。 */
   title: string;
-  /** 结构用途和适用边界。 */
+  /** 模式用途和适用边界。 */
   description: string;
-  /** 可传给 `wp_api_route` 的实时 REST 路径；纯本地结构可以为空。 */
+  /** 可传给 `wp_api_route` 的实时 REST 路径；纯本地模式可以为空。 */
   remoteSchemaPath: string | null;
-  /** 可操作该结构的 MCP 工具名称。 */
+  /** 可操作该模式的 MCP 工具名称。 */
   mcpTools: string[];
-  /** MCP 写入输入或结构本体的 JSON 风格字段定义。 */
+  /** MCP 写入输入或模式本体的 JSON 风格字段定义。 */
   writeShape: Record<string, unknown>;
   /** 常见远程响应字段或工具返回字段定义。 */
   responseShape: Record<string, unknown>;
   /** 可直接参考并按实际 ID 和内容修改的调用示例。 */
   example: Record<string, unknown>;
-  /** 使用该结构时必须注意的约束和补充说明。 */
+  /** 使用该模式时必须注意的约束和补充说明。 */
   notes: string[];
 }
 
-/** 结构目录列表中的轻量摘要。 */
-export interface StructureSummary {
-  /** 结构目录中的唯一名称。 */
-  name: WpStructureName;
-  /** 面向 Agent 展示的结构标题。 */
+/** 模式目录列表中的轻量摘要。 */
+export interface SchemaSummary {
+  /** 模式目录中的唯一名称。 */
+  name: WpSchemaName;
+  /** 面向 Agent 展示的模式标题。 */
   title: string;
   /** 可用于查询目标站点实时定义的 REST 路径。 */
   remoteSchemaPath: string | null;
 }
 
-/** 单个结构默认返回的轻量概览。 */
-export interface StructureOverview extends StructureSummary {
-  /** 结构用途和适用边界。 */
+/** 单个模式默认返回的轻量概览。 */
+export interface SchemaOverview extends SchemaSummary {
+  /** 模式用途和适用边界。 */
   description: string;
-  /** 使用该结构时必须注意的少量关键约束。 */
+  /** 使用该模式时必须注意的少量关键约束。 */
   notes: string[];
 }
 
-/** 单个按需结构片段的稳定包装。 */
-export interface StructureSectionResult {
-  /** 结构目录中的唯一名称。 */
-  name: WpStructureName;
-  /** 当前返回的结构片段名称。 */
-  section: Exclude<WpStructureSection, "overview" | "full">;
-  /** 片段对应的字段结构或调用示例。 */
+/** 单个按需模式片段的稳定包装。 */
+export interface SchemaSectionResult {
+  /** 模式目录中的唯一名称。 */
+  name: WpSchemaName;
+  /** 当前返回的模式片段名称。 */
+  section: Exclude<WpSchemaSection, "overview" | "full">;
+  /** 片段对应的字段模式或调用示例。 */
   value: Record<string, unknown>;
 }
 
@@ -129,7 +129,7 @@ function createTaxonomyResponseShape(): Record<string, unknown> {
   };
 }
 
-/** 构造标准层级 taxonomy 的 MCP 写入结构定义。 */
+/** 构造标准层级 taxonomy 的 MCP 写入模式定义。 */
 function createTaxonomyWriteShape(resource: "categories" | "product-categories"): Record<string, unknown> {
   return {
     target: `{type:"taxonomy",resource:"${resource}"}`,
@@ -147,8 +147,8 @@ function createTaxonomyWriteShape(resource: "categories" | "product-categories")
   };
 }
 
-/** 返回完整的本地结构定义表。 */
-function createStructureCatalog(): Record<WpStructureName, StructureDefinition> {
+/** 返回完整的本地模式定义表。 */
+function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
   const contentResponse = createContentResponseShape();
   const contentData = createContentDataShape();
   const taxonomyResponse = createTaxonomyResponseShape();
@@ -231,7 +231,7 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
         }
       },
       notes: [
-        "Use the Elementor-specific structures before writing _elementor_data.",
+        "Use the Elementor-specific schemas before writing _elementor_data.",
         "Jelly Editor registers custom_layout_enabled, custom_layout_html, and custom_layout_css as REST-visible page meta with edit_post authorization; send them under data.meta.",
         "The current resource tool intentionally exposes a safe common subset; query the live route for parent, template, menu_order, author, and plugin fields."
       ]
@@ -254,7 +254,6 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
             custom_layout_html: "string; custom layout HTML sanitized with WordPress safe post HTML rules; empty string clears it",
             custom_layout_css: "string; multiline custom layout CSS with HTML tags removed; empty string clears it",
             _product_sku: "string; canonical product model/SKU",
-            product_sku: "string; legacy import field; prefer _product_sku",
             _product_videourl: "string; absolute video URL",
             product_file: "non-negative integer; download attachment ID; 0 clears it",
             _product_image_gallery: "comma-separated positive attachment IDs; empty string clears it",
@@ -329,7 +328,6 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
             category_applications_title: "string",
             category_applications: "{title:string,description:string,image_id:integer,link_url:string}[]",
             category_cta_title: "string",
-            category_cta_button_text: "string; legacy CTA title fallback; prefer category_cta_title for new writes",
             category_buying_guide_title: "string",
             category_buying_guide: "string; safe HTML",
             category_faq_title: "string",
@@ -356,7 +354,7 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
         }
       },
       notes: ["Jelly Catalog dynamic fields for product categories are registered as native REST term meta with keys prefixed _jc_dynamic_; their schemas vary per site, so query the live product_cat OPTIONS schema before writing.",
-        "category_inherit_parent_content is stored in term meta for template fallback but is not registered with show_in_rest; set it in the WordPress admin rather than through this REST meta.",
+        "Category content is read from the current category only; parent content inheritance is not supported.",
         "Deletion requires force=true.",
         "Use empty strings, empty arrays, 0, or string 0 according to each field's declared clearing value."
       ]
@@ -493,9 +491,9 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
     },
     inquiry: {
       name: "inquiry",
-      title: "Jelly Form inquiry submission",
-      description: "Read-only Jelly Form inquiry records stored in the jelly_form_submission table and exposed through jelly-form/v1. The REST controller and MCP tools hide submissions marked as spam.",
-      remoteSchemaPath: "wp-json/jelly-form/v1/inquiries",
+      title: "Jelly Inquiry submission",
+      description: "Read-only Jelly Inquiry records stored in the jelly_form_submission table and exposed through jelly-inquiry/v1. The REST controller and MCP tools hide submissions marked as spam.",
+      remoteSchemaPath: "wp-json/jelly-inquiry/v1/inquiries",
       mcpTools: ["wp_inquiry_list", "wp_inquiry_get"],
       writeShape: {
         list: {
@@ -529,7 +527,7 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
         get: { id: 9 }
       },
       notes: [
-        "Requires Jelly Form to be active and the Application Password user to have manage_options.",
+        "Requires Jelly Inquiry to be active and the Application Password user to have manage_options.",
         "Returned records are filtered to is_spam=0; spam and confirmed-spam submissions require the WordPress admin screens.",
         "The built-in form submits name, email, company, phone, message, trigger_heading, and trigger_button; additional sanitized form_fields keys are preserved in content.",
         "The REST response does not expose user_ip, user_agent, origin, spam_score, spam_status, spam_details, or manual spam review fields.",
@@ -588,43 +586,43 @@ function createStructureCatalog(): Record<WpStructureName, StructureDefinition> 
   };
 }
 
-/** 缓存不会随运行时状态变化的本地结构目录。 */
-const STRUCTURE_CATALOG = createStructureCatalog();
+/** 缓存不会随运行时状态变化的本地模式目录。 */
+const SCHEMA_CATALOG = createSchemaCatalog();
 
-/** 判断字符串是否是受支持的本地结构名称。 */
-function isWpStructureName(value: string): value is WpStructureName {
-  return (WP_STRUCTURE_NAMES as readonly string[]).includes(value);
+/** 判断字符串是否是受支持的本地模式名称。 */
+function isWpSchemaName(value: string): value is WpSchemaName {
+  return (WP_SCHEMA_NAMES as readonly string[]).includes(value);
 }
 
-/** 判断字符串是否是受支持的结构片段名称。 */
-function isWpStructureSection(value: string): value is WpStructureSection {
-  return (WP_STRUCTURE_SECTIONS as readonly string[]).includes(value);
+/** 判断字符串是否是受支持的模式片段名称。 */
+function isWpSchemaSection(value: string): value is WpSchemaSection {
+  return (WP_SCHEMA_SECTIONS as readonly string[]).includes(value);
 }
 
-/** 查询本地结构目录；默认只返回概览，并允许按需获取写入、响应、示例或完整定义。 */
-export function getWpStructure(
-  input: StructureGetInput = {}
-): StructureDefinition | StructureOverview | StructureSectionResult | { structures: StructureSummary[] } {
-  if (input.structure === undefined) {
+/** 查询本地模式目录；默认只返回概览，并允许按需获取写入、响应、示例或完整定义。 */
+export function queryWpSchema(
+  input: SchemaQueryInput = {}
+): SchemaDefinition | SchemaOverview | SchemaSectionResult | { schemas: SchemaSummary[] } {
+  if (input.schema === undefined) {
     if (input.section !== undefined) {
-      throw new TypeError("section requires a structure name.");
+      throw new TypeError("section requires a schema name.");
     }
     return {
-      structures: WP_STRUCTURE_NAMES.map((name) => ({
+      schemas: WP_SCHEMA_NAMES.map((name) => ({
         name,
-        title: STRUCTURE_CATALOG[name].title,
-        remoteSchemaPath: STRUCTURE_CATALOG[name].remoteSchemaPath
+        title: SCHEMA_CATALOG[name].title,
+        remoteSchemaPath: SCHEMA_CATALOG[name].remoteSchemaPath
       }))
     };
   }
-  if (typeof input.structure !== "string" || !isWpStructureName(input.structure)) {
-    throw new Error(`Unknown structure: ${String(input.structure)}. Supported structures: ${WP_STRUCTURE_NAMES.join(", ")}.`);
+  if (typeof input.schema !== "string" || !isWpSchemaName(input.schema)) {
+    throw new Error(`Unknown schema: ${String(input.schema)}. Supported schemas: ${WP_SCHEMA_NAMES.join(", ")}.`);
   }
-  if (input.section !== undefined && (typeof input.section !== "string" || !isWpStructureSection(input.section))) {
-    throw new TypeError(`Unknown structure section: ${String(input.section)}. Supported sections: ${WP_STRUCTURE_SECTIONS.join(", ")}.`);
+  if (input.section !== undefined && (typeof input.section !== "string" || !isWpSchemaSection(input.section))) {
+    throw new TypeError(`Unknown schema section: ${String(input.section)}. Supported sections: ${WP_SCHEMA_SECTIONS.join(", ")}.`);
   }
 
-  const definition = STRUCTURE_CATALOG[input.structure];
+  const definition = SCHEMA_CATALOG[input.schema];
   const section = input.section ?? "overview";
   if (section === "full") {
     return definition;
@@ -643,11 +641,11 @@ export function getWpStructure(
     write: definition.writeShape,
     response: definition.responseShape,
     example: definition.example
-  } satisfies Record<Exclude<WpStructureSection, "overview" | "full">, Record<string, unknown>>;
+  } satisfies Record<Exclude<WpSchemaSection, "overview" | "full">, Record<string, unknown>>;
   return {
     name: definition.name,
     section,
     value: values[section]
   };
 }
-/** 提供本地维护的 WordPress 与 Jelly 业务结构目录。 */
+/** 提供本地维护的 WordPress 与 Jelly 业务模式目录。 */

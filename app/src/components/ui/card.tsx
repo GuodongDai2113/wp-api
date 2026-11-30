@@ -1,5 +1,5 @@
 import { forwardRef, type ComponentProps } from "react";
-import { cn } from "../../lib/utils";
+import { cn } from "../../lib/utils.js";
 
 /** 卡片根节点的属性。 */
 export interface CardProps extends ComponentProps<"section"> {

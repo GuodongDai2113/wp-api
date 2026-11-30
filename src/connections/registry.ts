@@ -1,12 +1,13 @@
-import { loadEnvironmentConfig } from "../../config/environment.js";
-import { createDiagnosticFetch } from "../support/diagnostic-fetch.js";
+import type { EnvironmentSource } from "../config/environment.js";
+import { loadEnvironmentConfig } from "../config/environment.js";
+import { createDiagnosticFetch } from "./diagnostic-fetch.js";
 import { ConfigStore, type StoredClient, type PublicClient } from "./store.js";
-import { WordPressClient, normalizeBaseUrl } from "../../core/index.js";
+import { WordPressClient, normalizeBaseUrl } from "../core/index.js";
 
 /** MCP client 工具和远端连接解析共用的运行上下文。 */
 export interface WordPressConnectionContext {
-  /** 覆盖默认配置目录，便于隔离不同 MCP 服务实例或测试。 */
-  configDir?: string;
+  /** 覆盖项目环境配置，主要用于受控部署和测试。 */
+  environment?: EnvironmentSource;
   /** 覆盖网络请求实现，主要用于测试或受控运行环境。 */
   fetchImpl?: typeof fetch;
   /** 接收网络诊断信息的日志对象。 */
@@ -41,7 +42,7 @@ function requireNonEmptyString(value: unknown, fieldName: string): string {
 export async function listStoredClients(
   context: WordPressConnectionContext = {}
 ): Promise<PublicClient[]> {
-  const store = new ConfigStore({ configDir: context.configDir });
+  const store = new ConfigStore({ environment: context.environment });
   try {
     return await store.listClients();
   } finally {
@@ -54,7 +55,7 @@ export async function getStoredClient(
   name: string,
   context: WordPressConnectionContext = {}
 ): Promise<PublicClient> {
-  const store = new ConfigStore({ configDir: context.configDir });
+  const store = new ConfigStore({ environment: context.environment });
   const requestedName = requireNonEmptyString(name, "Client name");
   const client = await store.getClient(requestedName).finally(() => store.close());
   if (!client) {
@@ -89,7 +90,7 @@ export async function resolveWordPressConnection(
   context: WordPressConnectionContext = {}
 ): Promise<ResolvedWordPressConnection> {
   const requestedClient = requireNonEmptyString(input.client, "Client");
-  const store = new ConfigStore({ configDir: context.configDir });
+  const store = new ConfigStore({ environment: context.environment });
   const storedClient = await store.getClient(requestedClient).finally(() => store.close());
   if (!storedClient) {
     throw new Error(`Client "${requestedClient}" not found.`);
@@ -112,7 +113,7 @@ export function createWordPressConnection(storedClient: StoredClient, siteUrl?: 
     baseUrl = overrideSiteUrl;
   }
 
-  const { debug, ...communication } = loadEnvironmentConfig();
+  const { debug, ...communication } = loadEnvironmentConfig(context.environment);
   return {
     siteUrl: baseUrl,
     chufanPassword: storedClient.chufanPassword,

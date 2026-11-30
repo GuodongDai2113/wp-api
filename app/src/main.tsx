@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
+import { App } from "./App.js";
 import "./styles.css";
 
 /** 启动 React 配置页面并启用严格模式检查。 */

@@ -1,5 +1,5 @@
 import { loadEnvironmentConfig } from "../config/environment.js";
-import { createDiagnosticFetch } from "../features/support/diagnostic-fetch.js";
+import { createDiagnosticFetch } from "../connections/diagnostic-fetch.js";
 import { getResultStore, type ResultReadInput } from "../features/results/storage/store.js";
 import { getMetadataCache } from "../features/rest-api/cache/metadata-cache.js";
 import { mkdir, realpath, stat } from "node:fs/promises";
@@ -14,7 +14,7 @@ import {
   type StoredClientQueryInput,
   type WordPressConnectionContext,
   type WordPressConnectionInput
-} from "../features/connections/registry.js";
+} from "../connections/registry.js";
 import {
   queryLinks,
   replaceLinks,
@@ -73,7 +73,7 @@ import {
   normalizeRestApiDomain,
   type ApiRouteInput
 } from "../features/rest-api/service.js";
-import { getWpStructure, type StructureGetInput } from "../features/structure-catalog/service.js";
+import { queryWpSchema, type SchemaQueryInput } from "../features/schema-catalog/service.js";
 import {
   createMenus,
   deleteMenus,
@@ -89,7 +89,7 @@ import {
 export const WP_API_TOOL_NAMES = [
   "wp_result_read",
   "wp_client_query",
-  "wp_structure_get",
+  "wp_schema_query",
   "wp_api_route",
   "wp_resource_query",
   "wp_resource_create",
@@ -534,14 +534,14 @@ export async function executeWpApiTool(
       return queryStoredClients(validatedInput as unknown as StoredClientQueryInput, context);
     case "wp_result_read":
       return getResultStore(context).read(validatedInput as unknown as ResultReadInput);
-    case "wp_structure_get":
-      return getWpStructure(validatedInput as StructureGetInput);
+    case "wp_schema_query":
+      return queryWpSchema(validatedInput as SchemaQueryInput);
     case "wp_api_route": {
       if (validatedInput.client !== undefined || validatedInput.siteUrl !== undefined) {
         throw new Error("wp_api_route does not accept client or siteUrl. Provide domain only.");
       }
       const domain = normalizeRestApiDomain(validatedInput.domain);
-      const { debug, ...communication } = loadEnvironmentConfig();
+      const { debug, ...communication } = loadEnvironmentConfig(context.environment);
       const publicClient = new WordPressClient({
         baseUrl: `https://${domain}`,
         communication,

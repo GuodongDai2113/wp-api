@@ -1,6 +1,6 @@
 {
   "name": "wp-api",
-  "version": "2.3.0",
+  "version": "3.0.0",
   "author": "JellyDai",
   "license": "MIT",
   "description": "MCP server for managing WordPress through native, Chufan, Jelly Core, Jelly Catalog, and Inquiry REST APIs",
@@ -32,24 +32,22 @@
   },
   "files": [
     "build",
-    "db.example.json",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    ".env.example"
   ],
   "scripts": {
     "clean": "node -e \"fs.rmSync('build',{recursive:true,force:true})\"",
     "build": "npm run clean && npm run build:server && npm run build:app",
     "build:server": "tsc -p tsconfig.json",
-    "build:app": "npm run typecheck:app && vite build --config app/vite.config.ts",
-    "typecheck:src": "tsc -p tsconfig.src.json",
-    "typecheck:app": "tsc -p app/tsconfig.json",
+    "build:app": "npm run typecheck && vite build --config app/vite.config.ts",
     "dev:app": "vite --config app/vite.config.ts",
     "start": "node build/bin/wp-api-mcp.js",
     "start:app": "node build/bin/wp-api-config.js",
     "prepack": "npm run build",
-    "typecheck:core": "tsc -p tsconfig.core.json",
-    "test:core": "tsc -p tsconfig.core-tests.json && node scripts/run-core-tests.mjs",
-    "test:features": "tsc -p tsconfig.feature-tests.json && node scripts/run-feature-tests.mjs"
+    "test:core": "npm run build:server && node scripts/run-core-tests.mjs",
+    "test:features": "npm run build:server && node scripts/run-feature-tests.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",

@@ -1,3 +1,4 @@
+import type { EnvironmentSource } from "../src/config/environment.js";
 import { timingSafeEqual, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -5,9 +6,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ConfigStore } from "../src/features/connections/store.js";
+import { ConfigStore } from "../src/connections/store.js";
 import { HttpError } from "../src/core/index.js";
-import { createWordPressConnection, normalizeConnectionSiteUrl } from "../src/features/connections/registry.js";
+import { createWordPressConnection, normalizeConnectionSiteUrl } from "../src/connections/registry.js";
 
 /** 配置请求体允许占用的最大字节数。 */
 const MAX_REQUEST_BYTES = 64 * 1024;
@@ -28,8 +29,8 @@ const STATIC_CONTENT_TYPES: Readonly<Record<string, string>> = Object.freeze({
 
 /** 启动本地配置服务时可覆盖的运行参数。 */
 export interface ConfigServerOptions {
-  /** 覆盖旧版加密凭据库目录。 */
-  configDir?: string;
+  /** 覆盖项目环境配置，主要用于受控部署和测试。 */
+  environment?: EnvironmentSource;
   /** 覆盖空闲自动退出时间，便于受控运行环境调整生命周期。 */
   idleTimeoutMs?: number;
   /** 覆盖连接测试使用的 fetch 实现。 */
@@ -208,7 +209,7 @@ function launchBrowser(url: string): void {
 
 /** 启动只监听 IPv4 回环地址的一次性凭据配置服务。 */
 export async function startConfigServer(options: ConfigServerOptions = {}): Promise<ConfigServerHandle> {
-  const store = new ConfigStore({ configDir: options.configDir });
+  const store = new ConfigStore({ environment: options.environment });
   const token = randomBytes(32).toString("base64url");
   let origin = "";
   let idleTimer: NodeJS.Timeout;
@@ -280,7 +281,7 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
         const client = await store.getClient(decodeURIComponent(clientRoute[1]));
         if (!client) throw new Error("Client not found.");
         try {
-          await createWordPressConnection(client, undefined, { fetchImpl: options.fetchImpl }).client.request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
+          await createWordPressConnection(client, undefined, { fetchImpl: options.fetchImpl, environment: options.environment }).client.request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
         } catch (error) {
           sendJson(response, 400, { error: safeErrorMessage(error, true) });
           return;
@@ -305,7 +306,7 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
         if (!appPassword) throw new Error("Application Password must be provided for a connection test.");
         if (!chufanPassword) throw new Error("Chufan Password must be provided for a connection test.");
         try {
-          await createWordPressConnection({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword, chufanPassword }, undefined, { fetchImpl: options.fetchImpl }).client.request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
+          await createWordPressConnection({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword, chufanPassword }, undefined, { fetchImpl: options.fetchImpl, environment: options.environment }).client.request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
         } catch (error) {
           sendJson(response, 400, { error: safeErrorMessage(error, true) });
           return;

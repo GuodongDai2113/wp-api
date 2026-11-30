@@ -4,8 +4,8 @@ export const WP_API_SERVER_INSTRUCTIONS = `wp-api manages WordPress through nati
 Connection and discovery:
 - Remote tools require an explicit saved client name as defined by their input schema. Reuse a known client; call wp_client_query with operation=list when the client is unknown, or operation=get when its connection details are needed. Credentials are managed separately with wp-api-config; never request or expose passwords in tool arguments.
 - siteUrl is an optional same-origin override, not a way to switch to another site. Local tools do not need a WordPress connection. wp_api_route uses a bare domain over HTTPS without saved credentials.
-- Use the task-specific tool directly when the client, target, and fields are known. Do not routinely chain client_list, structure, count, list, and get. Use returned totals instead of a separate count when available.
-- For unfamiliar data shapes, request only the needed structure and section from wp_structure_get. For live REST metadata, query a known apiPath directly or search routes with wp_api_route; select the required arguments or fields and use names with detail=full for exact definitions. Do not assume every site has all Jelly endpoints enabled.
+- Use the task-specific tool directly when the client, target, and fields are known. Do not routinely chain client_list, schema query, count, list, and get. Use returned totals instead of a separate count when available.
+- For unfamiliar data shapes, request only the needed schema and section from wp_schema_query. For live REST metadata, query a known apiPath directly or search routes with wp_api_route; select the required arguments or fields and use names with detail=full for exact definitions. Do not assume every site has all Jelly endpoints enabled.
 
 Reading results:
 - Read structuredContent.result when present; text may only point to the structured result. Request only the fields and pages needed for the task, and follow returned pagination and completeness indicators.

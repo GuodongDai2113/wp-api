@@ -1,3 +1,4 @@
+import { loadProjectEnvironment } from "../config/project.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 /** 收集并输出 MCP 工具调用诊断信息。 */
 import { writeSync } from "node:fs";
@@ -52,7 +53,7 @@ function writeDiagnostic(record: ToolDiagnostic): void {
 export async function measureToolCall<T>(
   tool: string,
   callback: () => Promise<T>,
-  sink: ((record: ToolDiagnostic) => void) | undefined = process.env.WP_API_DIAGNOSTICS === "1" ? writeDiagnostic : undefined
+  sink: ((record: ToolDiagnostic) => void) | undefined = loadProjectEnvironment().WP_API_DIAGNOSTICS === "1" ? writeDiagnostic : undefined
 ): Promise<T> {
   if (!sink || activeDiagnostic.getStore()) return callback();
   const record: ToolDiagnostic = {

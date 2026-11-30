@@ -131,8 +131,6 @@ export interface ChufanThemeInstallResult {
 interface ChufanPluginCandidate {
   /** WordPress 插件主文件标识。 */
   plugin?: string;
-  /** 某些兼容接口返回的插件目录 slug。 */
-  slug?: string;
   /** 插件当前激活状态。 */
   status?: string;
 }
@@ -186,7 +184,7 @@ function packageRoute(packageType: WordPressPackageType): "plugins" | "themes" {
   return packageType === "plugin" ? "plugins" : "themes";
 }
 
-/** 判断插件列表是否包含处于激活状态的 Chufan。 */
+/** 按 WordPress 原生 REST 插件标识判断 Chufan 是否激活，不接受目录别名或 PHP 文件路径。 */
 export function hasActiveChufan(items: readonly unknown[]): boolean {
   return items.some((item) => {
     if (typeof item !== "object" || item === null) {
@@ -194,13 +192,8 @@ export function hasActiveChufan(items: readonly unknown[]): boolean {
     }
 
     const plugin = item as ChufanPluginCandidate;
-    const identifier = plugin.plugin ?? plugin.slug ?? "";
     return plugin.status === "active"
-      && (
-        identifier === "chufan"
-        || identifier === "chufan/chufan"
-        || identifier === "chufan/chufan.php"
-      );
+      && plugin.plugin === "chufan/chufan";
   });
 }
 
@@ -218,7 +211,7 @@ export async function assertChufanIsActive(client: WordPressClient): Promise<voi
         status: "active",
         page,
         per_page: 100,
-        _fields: "plugin,slug,status"
+        _fields: "plugin,status"
       }
     }).then(toPackageListResult);
     if (hasActiveChufan(result.items)) {

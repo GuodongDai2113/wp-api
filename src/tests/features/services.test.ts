@@ -8,7 +8,7 @@ import { listPackages, activatePackage } from "../../features/packages/service.j
 import { updateMediaAlt, listMediaCategories } from "../../features/media/service.js";
 import { getApiRoute } from "../../features/rest-api/service.js";
 import { MetadataCache } from "../../features/rest-api/cache/metadata-cache.js";
-import { createWordPressConnection, normalizeConnectionSiteUrl } from "../../features/connections/registry.js";
+import { createWordPressConnection, normalizeConnectionSiteUrl } from "../../connections/registry.js";
 import { WordPressError } from "../../core/index.js";
 import { toolError } from "../../mcp/support/tool-error.js";
 import { executeWpApiTool } from "../../mcp/router.js";
@@ -71,9 +71,9 @@ test("询价保留插件 namespace 与响应包装", async () => {
   const payload = { data: [{ id: 1, country: "CN", content: "正文" }], total: 1 };
   const { client, requests } = mockClient(() => jsonResponse(payload));
   assert.deepEqual(await listInquiries(client, { page: 2, search: "test" }), payload);
-  assert.equal(requests[0].url.pathname, "/site/wp-json/jelly-form/v1/inquiries");
+  assert.equal(requests[0].url.pathname, "/site/wp-json/jelly-inquiry/v1/inquiries");
   await getInquiry(client, { id: 1 });
-  assert.equal(requests[1].url.pathname, "/site/wp-json/jelly-form/v1/inquiries/1");
+  assert.equal(requests[1].url.pathname, "/site/wp-json/jelly-inquiry/v1/inquiries/1");
 });
 
 test("附件替代文本允许清空，媒体分类分页保持稳定", async () => {

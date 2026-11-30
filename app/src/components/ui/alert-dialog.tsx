@@ -1,7 +1,7 @@
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
 import type { ComponentProps } from "react";
-import { cn } from "../../lib/utils";
-import { buttonVariants } from "./button";
+import { cn } from "../../lib/utils.js";
+import { buttonVariants } from "./button.js";
 
 /** 渲染删除确认对话框的状态根节点。 */
 export function AlertDialog(props: ComponentProps<typeof AlertDialogPrimitive.Root>) {

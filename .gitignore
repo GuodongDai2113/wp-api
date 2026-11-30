@@ -10,3 +10,8 @@ docs/
 # 旧版本地明文 WordPress 凭据，禁止提交版本库。
 config/config.json
 *.plaintext-backup
+
+# 项目本地环境配置包含数据库凭据。
+.env
+.env.*
+!.env.example

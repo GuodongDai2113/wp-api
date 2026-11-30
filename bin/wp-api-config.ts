@@ -1,9 +1,10 @@
 #!/usr/bin/env node
+import { loadProjectEnvironment } from "../src/config/project.js";
 import { startConfigServer } from "../app/server.js";
 
 try {
   const service = await startConfigServer({
-    configDir: process.env.WP_API_CONFIG_DIR?.trim() || undefined,
+    environment: loadProjectEnvironment(),
     openBrowser: true
   });
   process.stdout.write(`wp-api configuration UI: ${service.url}\n`);
