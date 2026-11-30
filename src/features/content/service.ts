@@ -14,9 +14,9 @@ import type { WordPressResourceEntity } from "../resources/service.js";
 
 /** 链接工具接收的 MCP 风格输入。 */
 export interface LinkInput {
-  /** 列表动作的零基偏移；仅显式分页时截取，默认保留全量兼容行为。 */
+  /** 列表动作的零基偏移，默认 0。 */
   offset?: number;
-  /** 列表动作最多返回的条数，1～100；指定 offset 时默认 20。 */
+  /** 列表动作最多返回的条数，1～100，默认 20。 */
   limit?: number;
   /** 要操作的文章、页面或产品资源。 */
   resource: PostResourceName;
@@ -89,8 +89,7 @@ export async function manageLink(
 ): Promise<LinkPayload> {
   assertPositiveId(input.id, "Resource id");
   const route = getPostResourceRoute(input.resource);
-  const paged = input.offset !== undefined || input.limit !== undefined;
-  if (paged && input.action !== "list") throw new TypeError("offset/limit are only supported for link list.");
+  if ((input.offset !== undefined || input.limit !== undefined) && input.action !== "list") throw new TypeError("offset/limit are only supported for link list.");
   const offset = input.offset ?? 0;
   const limit = input.limit ?? 20;
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new TypeError("Invalid link offset/limit.");
@@ -126,8 +125,9 @@ export async function manageLink(
       updated: false,
       status: "listed",
       replacements: 0,
-      links: paged ? links.slice(offset, offset + limit) : links,
-      ...(paged ? { total: links.length, nextOffset: offset + limit < links.length ? offset + limit : null } : {})
+      links: links.slice(offset, offset + limit),
+      total: links.length,
+      nextOffset: offset + limit < links.length ? offset + limit : null
     };
   }
 

@@ -107,7 +107,7 @@ test("动态分页支持集合缩减、空页和 WordPress 页码越界", async 
   assert.deepEqual(compactObject({ a: false, b: 0, c: "", d: undefined }), { a: false, b: 0, c: "" });
 });
 
-test("文件迁移保留有界读取、排他发布及摘要并发保护", async (t) => {
+test("文件工作流保留有界读取、排他发布及摘要并发保护", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "wp-api-files-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, "data.json");

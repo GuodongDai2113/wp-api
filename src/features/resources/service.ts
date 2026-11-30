@@ -178,7 +178,7 @@ export type ResourceCreateInput = ResourceWriteOutputInput & (
 
 /** 单条写入的输出选择，不影响提交的数据和校验。 */
 export interface ResourceWriteOutputInput {
-  /** 默认摘要回执，full 返回旧版完整实体。 */
+  /** 默认返回摘要回执；full 返回完整实体。 */
   detail?: "summary" | "full";
 }
 

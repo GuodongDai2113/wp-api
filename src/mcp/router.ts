@@ -126,8 +126,6 @@ export interface WpApiToolContext extends WordPressConnectionContext {
   metadataTtlMs?: number;
   /** 启动时启用的领域组；省略保留全部，空数组仅保留基础工具。 */
   toolGroups?: string[];
-  /** 结果输出方式，默认兼容现状；structured 需先验证宿主可见性，text 使用单份紧凑文本。 */
-  outputMode?: "legacy" | "structured" | "text";
   /** 通用结果有效期毫秒数，默认一小时，惰性清理。 */
   resultTtlMs?: number;
   /** 专用目录内版本化托管结果的总容量字节数，默认 128 MiB，跨会话共享。 */

@@ -105,6 +105,12 @@ test("Elementor 拉取、完整推送、缓存清理与站点核验使用显式�
   await pullElementorPage(mock.client, { postId: 6, outputFile: file }, options);
   const envelope = JSON.parse(await readFile(file, "utf8"));
   assert.equal(envelope.source.site_url, "https://example.test/site");
+  assert.equal(envelope.source.post_type, "page");
+  const incompleteFile = join(directory, "incomplete-page.json");
+  const incompleteEnvelope = structuredClone(envelope);
+  delete incompleteEnvelope.source.post_type;
+  await writeFile(incompleteFile, JSON.stringify(incompleteEnvelope));
+  await assert.rejects(pushElementorPage(mock.client, { dataFile: incompleteFile }, options), /source\.post_type/);
   envelope.data[0].settings.title = "更新";
   await writeFile(file, JSON.stringify(envelope));
   await assert.rejects(pushElementorPage(mock.client, { dataFile: file }, { siteUrl: "https://other.test" }), /belongs to/);
@@ -122,7 +128,10 @@ test("Elementor 拉取、完整推送、缓存清理与站点核验使用显式�
 test("链接查询和替换始终读取原始正文并通过新请求保存", async () => {
   const mock = mockClient((request) => request.init.method === "GET"
     ? jsonResponse({ id: 1, content: { raw: '<p><a href="https://old.test">链接</a></p>' } }) : jsonResponse({ id: 1 }));
-  assert.equal((await queryLinks(mock.client, { resource: "posts", id: 1 })).links?.length, 1);
+  const links = await queryLinks(mock.client, { resource: "posts", id: 1 });
+  assert.equal(links.links?.length, 1);
+  assert.equal(links.total, 1);
+  assert.equal(links.nextOffset, null);
   await replaceLinks(mock.client, { resource: "posts", id: 1, operation: "update", href: "https://old.test", newHref: "https://new.test" });
   assert.equal(mock.requests[1].url.searchParams.get("context"), "edit");
   assert.match(String(requestBody(mock.requests[2]).content), /https:\/\/new.test/);

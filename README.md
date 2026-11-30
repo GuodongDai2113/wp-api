@@ -74,6 +74,8 @@ wp-api-config
 
 `wp_schema_query` 查询本地业务模式目录：省略 `schema` 返回 `{ schemas: [...] }`；指定 `schema`（如 `product`）及 `section`（`overview`、`write`、`response`、`example`、`full`）获取所需片段，默认 `overview`。例如：`{ "schema": "product", "section": "write" }`。`src/features` 导出入口为 `schemaCatalog.queryWpSchema`，输入类型为 `SchemaQueryInput`。
 
+MCP 工具统一通过 `structuredContent.result` 返回结构化结果，不再提供旧输出模式。菜单项、媒体上传和询盘列表默认返回有界摘要；需要完整实体或询盘正文时显式指定 `detail: "full"`。菜单位置与全部菜单项只在显式请求时读取，正文链接查询固定返回最多 20 条及 `nextOffset`。Elementor 工作文件必须包含 `source.post_type`。
+
 ## 常用环境变量
 
 | 变量 | 用途 |
@@ -85,7 +87,6 @@ wp-api-config
 | `WP_API_DB_PASSWORD` | 数据库密码，必须配置，可显式留空 |
 | `WP_API_ALLOWED_LOCAL_ROOTS` | 允许读写的本地根目录；Windows 使用分号分隔 |
 | `WP_API_TOOL_GROUPS` | 按需启用工具组：`resources,menus,seo,media,elementor,packages,inquiry`；SEO 正文链接工具归入 `seo` |
-| `WP_API_OUTPUT_MODE` | 工具输出模式 |
 | `WP_API_METADATA_TTL_MS` | 公共 REST 元数据缓存时间 |
 | `WP_API_RESULT_DIR` | 大结果文件目录 |
 | `WP_API_RESULT_TTL_MS` | 大结果有效期 |
@@ -153,7 +154,7 @@ npm run start:app
 - `src/core`：通用 WordPress 通信、认证、响应解析和错误
 - `src/features`：资源、菜单、SEO、媒体、插件及 Elementor 等业务能力
 - `src/features/support`：共享文件、分页、响应映射支持
-- `src/tests`：core 与业务迁移回归测试
+- `src/tests`：core 与业务回归测试
 
 ## License
 

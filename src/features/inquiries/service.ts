@@ -3,7 +3,7 @@ import { projectResource, resolveProjection } from "../../mcp/support/projection
 
 /** Inquiry 询价列表工具的输入参数。 */
 export interface InquiryListInput {
-  /** 默认 full 保持兼容；summary 省略提交正文，批量分析正文时使用 full。 */
+  /** 列表详情级别，默认 summary；批量分析正文时显式使用 full。 */
   detail?: "summary" | "full";
   /** 模糊搜索提交内容、页面标题或国家。 */
   search?: string;
@@ -40,7 +40,7 @@ export async function listInquiries(
   client: WordPressClient,
   input: InquiryListInput
 ): Promise<unknown> {
-  const fields = resolveProjection({ detail: input.detail }, ["id", "is_read", "tags", "country", "page_title", "page_url", "created_at"], "full");
+  const fields = resolveProjection({ detail: input.detail }, ["id", "is_read", "tags", "country", "page_title", "page_url", "created_at"], "summary");
   const result = await client.request<unknown>({
     method: "GET",
     path: "jelly-inquiry/v1/inquiries",

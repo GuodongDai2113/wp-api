@@ -21,7 +21,7 @@ export interface StoredResult {
   stored: true;
   /** 本会话生成的不可推测结果 ID，不接受文件路径。 */
   resultId: string;
-  /** 供宿主兼容读取使用的绝对文件路径。 */
+  /** 供用户定位托管结果的绝对文件路径。 */
   file_path: string;
   /** UTF-8 文件大小。 */
   bytes: number;
@@ -47,7 +47,7 @@ export interface ResultReadInput {
   limit?: number;
 }
 
-/** 单次读取返回体的紧凑 JSON 预算，为双份兼容输出及信封留足空间。 */
+/** 单次读取返回体的紧凑 JSON 预算，为结构化信封留足空间。 */
 const READ_BUDGET = 1800;
 
 /** 校验配置与输入使用的正安全整数。 */

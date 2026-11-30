@@ -231,16 +231,13 @@ const elementorEditOperationSchema = z.discriminatedUnion("op", [
   elementorMoveElementOperationSchema
 ]);
 
-/** 创建绑定具体工具名和上下文的 MCP 回调，并为紧凑查询启用单份结构化输出。 */
+/** 创建绑定具体工具名和上下文的 MCP 回调，并统一返回单份结构化结果。 */
 function createToolCallback(toolName: WpApiToolName, context: WpApiToolContext) {
-  const structuredOnly = toolName === "wp_schema_query"
-    || toolName === "wp_api_route";
   return async (input: WpApiToolInput) => measureToolCall(toolName, async () => {
     try { return await toToolResult(
     toolName,
     await executeWpApiTool(toolName, input, context),
     context,
-    structuredOnly,
     typeof input.id === "number" ? input.id : undefined
     ); } catch (error) {
       const failure = toolError(error);
@@ -277,19 +274,18 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
   context = { ...context };
   validateToolGroups(context.toolGroups);
   getMetadataCache(context);
-  if (context.outputMode !== undefined && !["legacy", "structured", "text"].includes(context.outputMode)) throw new TypeError("Invalid outputMode.");
   const originalServer = server;
   /** 本项目注册入口使用 Zod 字段映射，保留 SDK 回调及配置的静态类型。 */
   const registerTool = originalServer.registerTool<z.ZodRawShape, z.ZodRawShape>;
   // 只拦截注册入口，不改变原服务器方法绑定或已创建的协议实例。
   server = new Proxy(server, {
-    /** 跳过未启用的领域注册；基础工具始终存在，完整配置完全兼容。 */
+    /** 跳过未启用的领域注册；基础工具始终存在。 */
     get(target, property, receiver) {
       if (property !== "registerTool") return Reflect.get(target, property, receiver);
-      /** 只过滤工具名称并调整文本模式输出契约，不改变回调输入或绑定。 */
+      /** 只过滤工具名称，不改变回调输入或绑定。 */
       return (...[name, definition, callback]: Parameters<typeof registerTool>) => {
         if (isToolEnabled(name, context.toolGroups)) {
-          return registerTool.call(originalServer, name, { ...definition, ...(context.outputMode === "text" ? { outputSchema: undefined } : {}) }, callback);
+          return registerTool.call(originalServer, name, definition, callback);
         }
         return undefined;
       };
@@ -355,8 +351,8 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         apiPath: nonBlankStringSchema.optional().describe("REST path beginning with wp-json, for example wp-json, wp-json/wp/v2/posts, or wp-json/jelly-inquiry/v1/settings. Defaults to wp-json. The shorter wp/v2/posts form is also accepted."),
         search: nonBlankStringSchema.optional().describe("Case-insensitive route/namespace or selected argument/field name filter."),
         offset: z.number().int().nonnegative().optional().describe("Directory offset; default 0."),
-        limit: z.number().int().min(1).max(100).optional().describe("Directory page size; default 20 (legacy root summary: 50)."),
-        detail: z.enum(["overview", "summary", "full"]).optional().describe("Default overview: no definitions. Summary: legacy compact constraints. Full: exact selected definitions, or raw response without section."),
+        limit: z.number().int().min(1).max(100).optional().describe("Directory page size; default 20."),
+        detail: z.enum(["overview", "full"]).optional().describe("Default overview: no definitions. Full: exact selected definitions, or raw response without section."),
         /** 显式选择需要披露的目录，省略时只返回当前层级概览。 */
         section: z.enum(["routes", "arguments", "fields"]).optional().describe("routes: root directory; arguments/fields: specific apiPath directory. Omit for overview."),
         /** 按业务 HTTP 方法筛选参数，不改变读取元数据使用的 OPTIONS 方法。 */
@@ -476,11 +472,11 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         operation: z.enum(["list", "get"]).describe("Query operation."),
         id: z.number().int().positive().optional().describe("Get-only menu term ID."),
         search: z.string().optional().describe("List-only menu-name search."),
-        includeLocations: z.boolean().optional().describe("List-only. Default true."),
+        includeLocations: z.boolean().optional().describe("List-only. Default false."),
         includeItems: z.boolean().optional().describe("Get-only. False returns only the menu."),
         itemId: z.number().int().positive().optional().describe("Get-only menu item ID; membership is verified."),
-        detail: z.enum(["summary", "full"]).optional().describe("Get-only item detail; default full."),
-        allItems: z.boolean().optional().describe("Get-only. Aggregate all items when true."),
+        detail: z.enum(["summary", "full"]).optional().describe("Get-only item detail; default summary."),
+        allItems: z.boolean().optional().describe("Get-only. Aggregate all items when true; default false."),
         page: z.number().int().positive().optional().describe("List page or get item page."),
         perPage: z.number().int().min(1).max(100).optional().describe("List menu count or get item count per page.")
       },
@@ -759,7 +755,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         /** 单文件上传时使用的本地位图路径。 */
         filePath: z.string().min(1).optional().describe("Single local bitmap path; mutually exclusive with items."),
         /** 上传完成后按实际返回值裁剪回执，不改变上传及失败清理。 */
-        detail: z.enum(["summary", "full"]).optional().describe("Default full; summary returns actual attachment identity, URL, alt and classification fields."),
+        detail: z.enum(["summary", "full"]).optional().describe("Default summary returns attachment identity, URL, alt and classification fields; full returns the complete entity."),
         /** 创建附件时关联的文章 ID，0 表示不关联。 */
         post: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional().describe("Parent post ID set in the initial upload; 0 leaves it unattached."),
         /** 上传后立即随元数据设置的媒体分类 ID。 */
@@ -855,7 +851,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         /** 列表搜索文本。 */
         search: z.string().optional().describe("Search submission content, page title, or country."),
         /** 摘要保留原有分页和定位字段，全文模式适合批量正文分析。 */
-        detail: z.enum(["summary", "full"]).optional().describe("Default full for compatibility. Summary omits submission content; full reads content in the same page without per-item calls. is_read does not mean processed."),
+        detail: z.enum(["summary", "full"]).optional().describe("Default summary omits submission content; full reads content in the same page without per-item calls. is_read does not mean processed."),
         /** 列表页码，从 1 开始。 */
         page: z.number().int().positive().optional().describe("Page number."),
         /** 每页询价数量，范围 1 至 100。 */

@@ -50,8 +50,8 @@ export interface ElementorWorkflowOptions {
 export interface ElementorFileSource {
   /** 规范化后的 WordPress 站点根地址。 */
   site_url: string;
-  /** WordPress 内容类型；旧版文件省略时按 page 处理。 */
-  post_type?: ElementorPostType;
+  /** WordPress 内容类型。 */
+  post_type: ElementorPostType;
   /** WordPress 内容 ID。 */
   post_id: number;
   /** 拉取或最近一次成功同步时的远端 data revision。 */
@@ -574,7 +574,7 @@ function validateElementorDataFile(value: unknown, maxDataBytes: number): Elemen
   if (typeof postId !== "number" || !Number.isInteger(postId) || postId <= 0) {
     throw new Error("Elementor data file source.post_id must be a positive integer.");
   }
-  if (postType !== undefined && postType !== "page" && postType !== "elementor_library") {
+  if (postType !== "page" && postType !== "elementor_library") {
     throw new Error("Elementor data file source.post_type must be page or elementor_library.");
   }
   if (typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision)) {
@@ -586,7 +586,7 @@ function validateElementorDataFile(value: unknown, maxDataBytes: number): Elemen
     version: ELEMENTOR_FILE_VERSION,
     source: {
       site_url: normalizeConnectionSiteUrl(siteUrl),
-      ...(postType !== undefined ? { post_type: postType } : {}),
+      post_type: postType,
       post_id: postId,
       revision
     },
@@ -1025,7 +1025,7 @@ export async function inspectElementorPage(
     file_bytes: loaded.file.bytes,
     file_sha256: loaded.file.sha256,
     site_url: loaded.envelope.source.site_url,
-    post_type: loaded.envelope.source.post_type ?? "page",
+    post_type: loaded.envelope.source.post_type,
     post_id: loaded.envelope.source.post_id,
     baseline_revision: loaded.envelope.source.revision,
     data_revision: createElementorRevision(loaded.envelope.data),
@@ -1141,7 +1141,7 @@ export async function pushElementorPage(
   const maxDataBytes = normalizeMaxDataBytes(options.maxDataBytes);
   const loaded = await loadElementorDataFile(dataFile, maxDataBytes);
   const envelope = loaded.envelope;
-  const postType = envelope.source.post_type ?? "page";
+  const postType = envelope.source.post_type;
   if (envelope.source.site_url !== siteUrl) {
     throw new Error(
       `Elementor data file belongs to ${envelope.source.site_url}, not the selected site ${siteUrl}.`

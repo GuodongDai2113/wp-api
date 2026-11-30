@@ -13,7 +13,6 @@ async function formatToolResult(
   toolName: WpApiToolName,
   data: unknown,
   context: WpApiToolContext,
-  structuredOnly = false,
   requestedId?: number
 ) {
   const serializedJson = JSON.stringify(data);
@@ -37,21 +36,6 @@ async function formatToolResult(
     };
   }
 
-  if (context.outputMode === "text") return { content: [{ type: "text" as const, text: serializedJson }] };
-  if (context.outputMode === "structured" || (context.outputMode !== "legacy" && structuredOnly)) {
-    return {
-      structuredContent: {
-        result: data
-      },
-      content: [
-        {
-          type: "text" as const,
-          text: "Compact result is available in structuredContent.result.\n"
-        }
-      ]
-    };
-  }
-  const formattedJson = `${serializedJson}\n`;
   return {
     structuredContent: {
       result: data
@@ -59,7 +43,7 @@ async function formatToolResult(
     content: [
       {
         type: "text" as const,
-        text: formattedJson
+        text: "Result is available in structuredContent.result.\n"
       }
     ]
   };
@@ -111,17 +95,14 @@ function hasExecutionError(toolName: WpApiToolName, value: unknown, requestedId?
  * 领域操作完成后独立交付结果。序列化或落盘失败不抹掉已知回执，也不把失败误报为远端未执行。
  * isError 表示需要处理交付问题；明确要求先核查远端，禁止盲目重跑写入。
  */
-export async function toToolResult(toolName: WpApiToolName, data: unknown, context: WpApiToolContext, structuredOnly = false, requestedId?: number) {
+export async function toToolResult(toolName: WpApiToolName, data: unknown, context: WpApiToolContext, requestedId?: number) {
   try {
-    const result = await formatToolResult(toolName, data, context, structuredOnly, requestedId);
-    if (context.outputMode === "text" && "structuredContent" in result && result.structuredContent) {
-      return { ...(hasExecutionError(toolName, data, requestedId) ? { isError: true } : {}), content: [{ type: "text" as const, text: JSON.stringify(result.structuredContent.result) }] };
-    }
+    const result = await formatToolResult(toolName, data, context, requestedId);
     return hasExecutionError(toolName, data, requestedId) ? { ...result, isError: true } : result;
   } catch {
     const receipt = { domainCompleted: true, deliveryError: { code: "result_delivery_failed",
       message: "Operation returned, but result delivery failed. Do not repeat writes; inspect the receipt and verify remote state first." },
       summary: summarizeDelivery(toolName, data, requestedId) };
-    return { isError: true, ...(context.outputMode === "text" ? {} : { structuredContent: { result: receipt } }), content: [{ type: "text" as const, text: JSON.stringify(receipt) }] };
+    return { isError: true, structuredContent: { result: receipt }, content: [{ type: "text" as const, text: JSON.stringify(receipt) }] };
   }
 }

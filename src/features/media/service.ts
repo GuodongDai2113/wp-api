@@ -357,7 +357,7 @@ export async function deleteMediaItems(client: WordPressClient, input: MediaDele
 
 /** 媒体上传工具接收的 MCP 风格输入。 */
 export interface MediaUploadInput {
-  /** 默认 full 保留兼容实体；summary 仅返回上游实际提供的附件回执字段。 */
+  /** 上传回执详情级别，默认 summary；full 返回完整附件实体。 */
   detail?: "summary" | "full";
   /** 创建附件时关联的文章 ID；0 表示不关联，省略保持默认行为。 */
   post?: number;
@@ -392,54 +392,16 @@ export interface MediaUploadPayload {
   [key: string]: unknown;
 }
 
-/** 媒体替代文本更新工具接收的 MCP 风格输入。 */
-export interface MediaAltUpdateInput {
-  /** 默认 full 保持兼容；summary 返回附件 ID、URL、alt 及分类等必要字段。 */
-  detail?: "summary" | "full";
-  /** 要更新的正安全整数媒体附件 ID。 */
-  mediaId: number;
-  /** 要写入的媒体替代文本，允许空字符串用于清除现有内容。 */
-  altText: string;
-}
-
-/** 媒体替代文本更新后返回的 WordPress 附件实体。 */
-export interface MediaAltUpdatePayload extends MediaUploadPayload {
-  /** 已更新的 WordPress 媒体附件 ID。 */
-  id: number;
-  /** WordPress 返回的最新媒体替代文本。 */
-  alt_text?: string;
-}
-
 /** 从本地文件上传媒体，并把 MCP camelCase 元数据映射为 WordPress client 选项。 */
 export async function uploadMedia(
   client: WordPressClient,
   input: MediaUploadInput
 ): Promise<MediaUploadPayload> {
-  const fields = resolveProjection({ detail: input.detail }, ["id", "source_url", "alt_text", "media_type", "mime_type", "media_category", "post"], "full");
+  const fields = resolveProjection({ detail: input.detail }, ["id", "source_url", "alt_text", "media_type", "mime_type", "media_category", "post"], "summary");
   if (!input.filePath) {
     throw new Error("Media filePath is required.");
   }
   assertUniquePositiveIds(input.categories, "Media categories");
   if (input.post !== undefined) assertMediaParent(input.post);
   return projectResource(await uploadMediaFile(client, input), fields);
-}
-
-/** 按附件 ID 更新 WordPress 媒体替代文本，空字符串会清除现有内容。 */
-export async function updateMediaAlt(
-  client: WordPressClient,
-  input: MediaAltUpdateInput
-): Promise<MediaAltUpdatePayload> {
-  const fields = resolveProjection({ detail: input.detail }, ["id", "source_url", "alt_text"], "full");
-  assertPositiveId(input.mediaId, "Media id");
-  if (typeof input.altText !== "string") {
-    throw new Error("Media altText must be a string.");
-  }
-  return projectResource<MediaAltUpdatePayload>(await client.request<MediaAltUpdatePayload>({
-    method: "POST",
-    path: `wp/v2/media/${input.mediaId}`,
-    body: {
-      alt_text: input.altText
-    },
-    query: fields ? { _fields: fields.join(",") } : undefined
-  }).then((response) => response.data), fields);
 }

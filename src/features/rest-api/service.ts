@@ -15,10 +15,10 @@ export interface ApiRouteInput {
   search?: string;
   /** 路由、参数或字段目录中跳过的匹配条目数量。 */
   offset?: number;
-  /** 目录最多返回的条目数量；概览默认 20，兼容摘要默认 50。 */
+  /** 目录最多返回的条目数量，默认 20。 */
   limit?: number;
-  /** 默认概览不展开定义；summary 保留旧版约束摘要，full 返回完整定义。 */
-  detail?: "overview" | "summary" | "full";
+  /** 默认概览不展开定义；full 返回完整定义。 */
+  detail?: "overview" | "full";
   /** 按需展开根路由目录、请求参数或响应字段；不指定时仅返回当前层级。 */
   section?: "routes" | "arguments" | "fields";
   /** 参数目录的 HTTP 方法筛选，例如 POST；仅用于 arguments。 */
@@ -63,56 +63,12 @@ export interface ApiRouteResult {
   url: string;
   /** 为获取接口定义而使用的 HTTP 方法。 */
   method: "GET" | "OPTIONS";
-  /** 当前响应采用概览、兼容摘要还是完整模式。 */
-  detail: "overview" | "summary" | "full";
+  /** 当前响应采用概览还是完整模式。 */
+  detail: "overview" | "full";
   /** WordPress 站点实时返回的路由索引或 OPTIONS schema。 */
   schema: unknown;
-  /** 当前层级的按需读取提示；兼容摘要和原始完整响应不附加提示。 */
+  /** 当前层级的按需读取提示；原始完整响应不附加提示。 */
   next?: string;
-}
-
-/** 单个 REST 参数或响应字段的紧凑约束说明。 */
-export interface ApiValueSummary {
-  /** WordPress 声明的 JSON 类型。 */
-  type?: unknown;
-  /** 参数是否为必填项。 */
-  required?: boolean;
-  /** 字段是否只读。 */
-  readonly?: boolean;
-  /** 字符串或数值使用的格式。 */
-  format?: string;
-  /** 允许使用的枚举值。 */
-  enum?: unknown[];
-  /** 简单标量默认值。 */
-  default?: string | number | boolean | null;
-  /** 数值允许的最小值。 */
-  minimum?: number;
-  /** 数值允许的最大值。 */
-  maximum?: number;
-  /** 数组元素的紧凑约束。 */
-  items?: ApiValueSummary;
-  /** 对象直接子字段的紧凑约束。 */
-  properties?: Record<string, ApiValueSummary>;
-}
-
-/** 单个 REST endpoint 的紧凑方法与参数说明。 */
-export interface ApiEndpointSummary {
-  /** 该 endpoint 支持的 HTTP 方法。 */
-  methods: string[];
-  /** 参数名称及必要约束；省略冗长描述文本。 */
-  arguments: Record<string, ApiValueSummary>;
-}
-
-/** 指定 REST 路径的轻量 OPTIONS 摘要。 */
-export interface ApiPathSummary {
-  /** 路径所属 namespace；无法读取时为 null。 */
-  namespace: string | null;
-  /** 路径支持的全部去重 HTTP 方法。 */
-  methods: string[];
-  /** 各 endpoint 的方法和参数摘要。 */
-  endpoints: ApiEndpointSummary[];
-  /** 响应 schema 字段及其必要约束。 */
-  fields: Record<string, ApiValueSummary>;
 }
 
 /** 判断未知值是否为可安全读取属性的普通对象。 */
@@ -147,89 +103,6 @@ function readStringArray(value: unknown): string[] {
   return [...new Set(value.filter((item): item is string => typeof item === "string"))].sort();
 }
 
-/** 判断未知值是否是适合保留在摘要中的简单标量。 */
-function isScalar(value: unknown): value is string | number | boolean | null {
-  return value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean";
-}
-
-/** 提取 Agent 做参数选择所需的约束，并限制递归深度以控制输出体积。 */
-function summarizeApiValue(value: unknown, depth = 0): ApiValueSummary {
-  if (!isRecord(value)) {
-    return {};
-  }
-
-  const summary: ApiValueSummary = {};
-  if (typeof value.type === "string" || Array.isArray(value.type)) {
-    summary.type = value.type;
-  }
-  if (typeof value.required === "boolean") {
-    summary.required = value.required;
-  }
-  if (typeof value.readonly === "boolean") {
-    summary.readonly = value.readonly;
-  }
-  if (typeof value.format === "string") {
-    summary.format = value.format;
-  }
-  if (Array.isArray(value.enum)) {
-    summary.enum = value.enum;
-  }
-  if (isScalar(value.default)) {
-    summary.default = value.default;
-  }
-  if (typeof value.minimum === "number") {
-    summary.minimum = value.minimum;
-  }
-  if (typeof value.maximum === "number") {
-    summary.maximum = value.maximum;
-  }
-
-  if (depth < 2 && isRecord(value.items)) {
-    summary.items = summarizeApiValue(value.items, depth + 1);
-  }
-  if (depth < 2 && isRecord(value.properties)) {
-    summary.properties = Object.fromEntries(
-      Object.entries(value.properties).map(([name, definition]) => [name, summarizeApiValue(definition, depth + 1)])
-    );
-  }
-  return summary;
-}
-
-/** 将参数或字段定义表压缩为不含描述文本和链接信息的必要约束。 */
-function summarizeApiValueMap(value: unknown): Record<string, ApiValueSummary> {
-  if (!isRecord(value)) {
-    return {};
-  }
-  return Object.fromEntries(
-    Object.entries(value).map(([name, definition]) => [name, summarizeApiValue(definition)])
-  );
-}
-
-/** 将指定 REST 路径的 OPTIONS 响应压缩为方法、参数和字段摘要。 */
-export function summarizeApiPathSchema(data: unknown): ApiPathSummary {
-  const root = isRecord(data) ? data : {};
-  const endpoints = Array.isArray(root.endpoints)
-    ? root.endpoints.filter(isRecord).map((endpoint): ApiEndpointSummary => ({
-      methods: readStringArray(endpoint.methods),
-      arguments: summarizeApiValueMap(endpoint.args)
-    }))
-    : [];
-  const methods = new Set(readStringArray(root.methods));
-  for (const endpoint of endpoints) {
-    for (const method of endpoint.methods) {
-      methods.add(method);
-    }
-  }
-  const responseSchema = isRecord(root.schema) ? root.schema : {};
-
-  return {
-    namespace: typeof root.namespace === "string" ? root.namespace : null,
-    methods: [...methods].sort(),
-    endpoints,
-    fields: summarizeApiValueMap(responseSchema.properties)
-  };
-}
-
 /** 将 WordPress REST 根索引压缩为可筛选、可分页的轻量路由目录。 */
 export function summarizeApiRouteIndex(
   data: unknown,
@@ -251,7 +124,7 @@ export function summarizeApiRouteIndex(
   }
   const search = input.search?.trim().toLowerCase() ?? "";
   const offset = input.offset ?? 0;
-  const limit = input.limit ?? 50;
+  const limit = input.limit ?? 20;
   const matchingRoutes = Object.entries(routes)
     .map(([path, definition]): ApiRouteSummary => ({
       path,
@@ -328,8 +201,8 @@ export function normalizeApiRoutePath(apiPath: unknown): string {
 
 /** 在发起请求前检查披露层级与筛选组合，避免无效输入触发下载或静默忽略筛选。 */
 function validateDisclosureInput(input: ApiRouteInput, requestPath: string): void {
-  if (input.detail !== undefined && !["overview", "summary", "full"].includes(input.detail)) {
-    throw new TypeError("detail must be overview, summary or full when provided.");
+  if (input.detail !== undefined && !["overview", "full"].includes(input.detail)) {
+    throw new TypeError("detail must be overview or full when provided.");
   }
   if (input.section !== undefined && !["routes", "arguments", "fields"].includes(input.section)) {
     throw new TypeError("section must be routes, arguments or fields.");
@@ -394,8 +267,7 @@ function selectApiDefinitions(data: unknown, input: ApiRouteInput): unknown {
     items: matching.slice(offset, offset + limit).map((entry) => ({
       name: entry.name,
       ...(input.section === "arguments" ? { methods: entry.methods } : {}),
-      ...(input.detail === "full" ? { definition: entry.definition }
-        : input.detail === "summary" ? { definition: summarizeApiValue(entry.definition) } : {})
+      ...(input.detail === "full" ? { definition: entry.definition } : {})
     })),
     total: matching.length,
     offset,
@@ -468,11 +340,7 @@ export async function getApiRoute(
     schema: selected ? selectNestedDefinitions(selectApiDefinitions(response.data, input), input.propertyPath)
       : input.section === "routes" ? describeApiOverview(response.data, input, requestPath)
       : detail === "overview" ? describeApiOverview(response.data, input, requestPath)
-      : detail === "full"
-      ? response.data
-      : requestPath === ""
-        ? summarizeApiRouteIndex(response.data, input)
-        : summarizeApiPathSchema(response.data),
+      : response.data,
     ...(detail === "overview" || selected ? {
       next: selected
         ? "Use names + detail=full for exact definitions (including nested constraints); use offset/limit for more entries."

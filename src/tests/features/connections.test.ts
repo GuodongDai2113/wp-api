@@ -73,10 +73,10 @@ test("项目 .env 支持注释、带井号密码与进程覆盖，统一提供�
   assert.deepEqual(loadProjectEnvironment(join(directory, "missing.env"), { WP_API_DB_HOST: "env-only.test" }), { WP_API_DB_HOST: "env-only.test" });
 });
 
-test("数据库是唯一存储，旧文件选项不会改变并发初始化与安全摘要", async (t) => {
+test("数据库存储只初始化一次并返回不含密码的配置摘要", async (t) => {
   const fixture = databaseFixture();
   const factory = t.mock.method(mysql, "createPool", () => fixture.pool);
-  const store = new ConfigStore({ environment: { ...environment, WP_API_CONFIG_DIR: "obsolete", WP_API_DB_CONFIG: "obsolete.json" } });
+  const store = new ConfigStore({ environment });
   t.after(() => store.close());
   const [list, detail] = await Promise.all([store.listClients(), store.getClient("demo")]);
   assert.deepEqual(list, [{ name: "demo", siteUrl: "https://example.test/site" }]);

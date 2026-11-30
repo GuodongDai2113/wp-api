@@ -56,7 +56,7 @@ test("MCP 注册与调用仅使用新工具和 schema 参数，保留基础工�
   const result = await client.callTool({ name: "wp_schema_query", arguments: { schema: "inquiry", section: "overview" } });
   assert.equal(result.isError, undefined);
   assert.deepEqual(result.structuredContent, { result: queryWpSchema({ schema: "inquiry" }) });
-  assert.deepEqual(result.content, [{ type: "text", text: "Compact result is available in structuredContent.result.\n" }]);
+  assert.deepEqual(result.content, [{ type: "text", text: "Result is available in structuredContent.result.\n" }]);
   const directory = await client.callTool({ name: "wp_schema_query", arguments: {} });
   assert.deepEqual(directory.structuredContent, { result: queryWpSchema() });
   const invalid = await client.callTool({ name: "wp_schema_query", arguments: { schema: "missing" } });
@@ -83,4 +83,6 @@ test("媒体、软件包和询价仅注册收敛后的工具接口", async (t) =
   ]) assert.equal(names.includes(name), false, `legacy tool remains registered: ${name}`);
   const resourceQuery = (await client.listTools()).tools.find(({ name }) => name === "wp_resource_query");
   assert.match(JSON.stringify(resourceQuery?.inputSchema.properties?.target), /media-categories/);
+  const apiRoute = (await client.listTools()).tools.find(({ name }) => name === "wp_api_route");
+  assert.match(JSON.stringify(apiRoute?.inputSchema.properties?.detail), /"enum":\["overview","full"\]/);
 });

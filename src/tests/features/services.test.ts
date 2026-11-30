@@ -61,7 +61,7 @@ test("SEO 使用 meta 字段并解包实体", async () => {
 test("菜单列表和位置分别解包，菜单项删除保留 force=false", async () => {
   const { client, requests } = mockClient(({ url }) => url.pathname.endsWith("menu-locations")
     ? jsonResponse({ primary: { name: "主菜单" } }) : jsonResponse([{ id: 1 }], 200, [1, 1]));
-  const result = await listMenus(client, {});
+  const result = await listMenus(client, { includeLocations: true });
   assert.deepEqual(result.locations, { primary: { name: "主菜单" } });
   await deleteMenuItem(client, { id: 2, force: false });
   assert.equal(requests[2].url.searchParams.get("force"), "false");
@@ -70,10 +70,11 @@ test("菜单列表和位置分别解包，菜单项删除保留 force=false", as
 test("询价保留插件 namespace 与响应包装", async () => {
   const payload = { data: [{ id: 1, country: "CN", content: "正文" }], total: 1 };
   const { client, requests } = mockClient(() => jsonResponse(payload));
-  assert.deepEqual(await listInquiries(client, { page: 2, search: "test" }), payload);
+  assert.deepEqual(await listInquiries(client, { page: 2, search: "test" }), { data: [{ id: 1, country: "CN" }], total: 1 });
   assert.equal(requests[0].url.pathname, "/site/wp-json/jelly-inquiry/v1/inquiries");
+  assert.deepEqual(await listInquiries(client, { page: 2, search: "test", detail: "full" }), payload);
   await getInquiry(client, { id: 1 });
-  assert.equal(requests[1].url.pathname, "/site/wp-json/jelly-inquiry/v1/inquiries/1");
+  assert.equal(requests[2].url.pathname, "/site/wp-json/jelly-inquiry/v1/inquiries/1");
 });
 
 test("附件替代文本允许清空，媒体分类通过通用资源分页", async () => {

@@ -20,7 +20,7 @@ export interface MenuListInput {
   page?: number;
   /** 每页菜单数量。 */
   perPage?: number;
-  /** 是否查询主题位置，默认 true 保持既有返回；false 时省略 locations。 */
+  /** 是否查询主题位置，默认 false。 */
   includeLocations?: boolean;
 }
 
@@ -28,13 +28,13 @@ export interface MenuListInput {
 export interface MenuGetInput {
   /** 指定菜单项 ID 时只读取该项并核验归属，不允许与分页或关闭项读取混用。 */
   itemId?: number;
-  /** 默认 full 保持兼容；summary 仅保留定位、来源、层级和状态字段。 */
+  /** 菜单项详情级别，默认 summary；full 返回完整实体。 */
   detail?: "summary" | "full";
   /** 菜单 term ID。 */
   id: number;
   /** 是否读取菜单项，默认 true；false 时仅返回菜单。 */
   includeItems?: boolean;
-  /** 是否聚合全部菜单项；无分页参数时默认 true，传分页参数时默认 false。 */
+  /** 是否聚合全部菜单项，默认 false。 */
   allItems?: boolean;
   /** 显式分页模式的页码，默认 1；不能与 allItems=true 同用。 */
   page?: number;
@@ -427,7 +427,7 @@ export async function listMenus(client: WordPressClient, input: MenuListInput): 
       path: "wp/v2/menus",
       query: compactObject({ search: input.search, page: input.page, per_page: input.perPage })
     }).then(toListResult),
-    input.includeLocations === false ? undefined : client.request<Record<string, unknown>>({
+    input.includeLocations !== true ? undefined : client.request<Record<string, unknown>>({
       method: "GET",
       path: "wp/v2/menu-locations"
     })
@@ -435,14 +435,14 @@ export async function listMenus(client: WordPressClient, input: MenuListInput): 
   return { menus: menus.items, pagination: menus.pagination, ...(locations === undefined ? {} : { locations: locations.data }) };
 }
 
-/** 读取菜单；默认聚合全部菜单项，显式分页只取一页，关闭菜单项时仅查询菜单。 */
+/** 读取菜单；默认只取一页菜单项，显式 allItems 才聚合全部，关闭菜单项时仅查询菜单。 */
 export async function getMenu(client: WordPressClient, input: MenuGetInput): Promise<MenuGetResult> {
   assertPositiveId(input.id, "Menu id");
   assertMenuPagination(input);
   assertOptionalBoolean(input.includeItems, "includeItems");
   assertOptionalBoolean(input.allItems, "allItems");
   const hasPagination = input.page !== undefined || input.perPage !== undefined;
-  const fields = resolveProjection({ detail: input.detail }, ["id", "parent", "menu_order", "title", "url", "type", "object", "object_id", "status"], "full");
+  const fields = resolveProjection({ detail: input.detail }, ["id", "parent", "menu_order", "title", "url", "type", "object", "object_id", "status"], "summary");
   if (input.itemId !== undefined) {
     assertPositiveId(input.itemId, "Menu item id");
     if (hasPagination || input.allItems !== undefined || input.includeItems === false) throw new TypeError("itemId cannot be combined with pagination, allItems or includeItems=false.");
@@ -451,7 +451,7 @@ export async function getMenu(client: WordPressClient, input: MenuGetInput): Pro
     throw new TypeError("includeItems=false cannot be combined with allItems, page or perPage.");
   }
   if (input.allItems === true && hasPagination) throw new TypeError("allItems=true cannot be combined with page or perPage.");
-  const allItems = input.allItems ?? !hasPagination;
+  const allItems = input.allItems ?? false;
   const menu = await client.request<unknown>({
     method: "GET",
     path: `wp/v2/menus/${input.id}`,
