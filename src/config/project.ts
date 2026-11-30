@@ -15,6 +15,27 @@ export function resolveProjectRoot(): string {
   return directory;
 }
 
+/** 从项目 package.json 读取并校验当前发布版本，供运行时组件统一报告版本号。 */
+export function readProjectPackageVersion(): string {
+  const packageFile = join(resolveProjectRoot(), "package.json");
+  let packageValue: unknown;
+  try {
+    packageValue = JSON.parse(readFileSync(packageFile, "utf8")) as unknown;
+  } catch (error) {
+    throw new Error("Project package.json could not be loaded.", { cause: error });
+  }
+  if (
+    typeof packageValue !== "object"
+    || packageValue === null
+    || !("version" in packageValue)
+    || typeof packageValue.version !== "string"
+    || packageValue.version.trim().length === 0
+  ) {
+    throw new Error("Project package.json must define a non-empty version.");
+  }
+  return packageValue.version.trim();
+}
+
 /** 读取项目 .env 并以进程环境覆盖同名值；不修改全局环境，不输出配置内容。 */
 export function loadProjectEnvironment(filePath = join(resolveProjectRoot(), ".env"), overrides: EnvironmentSource = process.env): EnvironmentSource {
   let values: Record<string, string | undefined> = {};

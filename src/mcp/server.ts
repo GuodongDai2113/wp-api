@@ -5,6 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { readProjectPackageVersion } from "../config/project.js";
 
 import { executeWpApiTool, type WpApiToolContext, type WpApiToolInput, type WpApiToolName } from "./router.js";
 import { normalizeRestApiDomain } from "../features/rest-api/service.js";
@@ -958,7 +959,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
 export function createWpApiMcpServer(context: WpApiToolContext = {}): McpServer {
   const server = new McpServer({
     name: "wp-api",
-    version: "2.3.0"
+    version: readProjectPackageVersion()
   }, {
     /** 向 MCP 客户端说明跨工具工作流、结果读取和写入恢复约定。 */
     instructions: WP_API_SERVER_INSTRUCTIONS

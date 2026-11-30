@@ -39,14 +39,15 @@
   "scripts": {
     "clean": "node -e \"fs.rmSync('build',{recursive:true,force:true})\"",
     "build": "npm run clean && npm run build:server && npm run build:app",
-    "build:server": "tsc -p tsconfig.json",
+    "build:server": "tsc -p tsconfig.build.json",
+    "build:tests": "tsc -p tsconfig.json",
     "build:app": "npm run typecheck && vite build --config app/vite.config.ts",
     "dev:app": "vite --config app/vite.config.ts",
     "start": "node build/bin/wp-api-mcp.js",
     "start:app": "node build/bin/wp-api-config.js",
     "prepack": "npm run build",
-    "test:core": "npm run build:server && node scripts/run-core-tests.mjs",
-    "test:features": "npm run build:server && node scripts/run-feature-tests.mjs",
+    "test:core": "npm run build:tests && node scripts/run-core-tests.mjs",
+    "test:features": "npm run build:tests && node scripts/run-feature-tests.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

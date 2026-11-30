@@ -6,7 +6,7 @@
 
 ## 环境要求
 
-- Node.js 20.9 或更高版本
+- Node.js 20.19 或更高版本
 - 已开启 REST API 的 WordPress 站点
 - WordPress 用户及其 Application Password
 - 与操作相匹配的 WordPress 权限

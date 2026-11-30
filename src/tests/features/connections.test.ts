@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import mysql, { type Pool } from "mysql2/promise";
 import { ConfigStore } from "../../connections/store.js";
-import { loadProjectEnvironment, resolveProjectRoot } from "../../config/project.js";
+import { loadProjectEnvironment, readProjectPackageVersion, resolveProjectRoot } from "../../config/project.js";
 import { loadEnvironmentConfig } from "../../config/environment.js";
 import { resolveWordPressConnection } from "../../connections/registry.js";
 
@@ -19,14 +19,18 @@ const environment = Object.freeze({
 function databaseFixture() {
   const calls: string[] = [];
   const row = { name: "demo", domain: "https://example.test/site", wp_user: "wp-user", app_password: "wp-secret", chufan_password: "sign-secret" };
-  const state = { conflict: false, failWrite: false, missing: false, failInitialize: false };
+  const state = { conflict: false, failWrite: false, missing: false, renameSourceMissing: false, failInitialize: false };
   const transaction = {
     /** 记录事务启动。 */
     async beginTransaction() { calls.push("begin"); },
     /** 返回受锁保护的重命名冲突查询。 */
     async query(sql: string) { calls.push(sql); return [state.conflict ? [{ name: "occupied" }] : [], []]; },
     /** 记录写入并按测试条件模拟 SQL 失败。 */
-    async execute(sql: string) { calls.push(sql); if (state.failWrite) throw new Error("write failed"); return [{ affectedRows: 1 }, []]; },
+    async execute(sql: string) {
+      calls.push(sql);
+      if (state.failWrite) throw new Error("write failed");
+      return [{ affectedRows: sql.startsWith("DELETE") && state.renameSourceMissing ? 0 : 1 }, []];
+    },
     /** 记录事务提交。 */
     async commit() { calls.push("commit"); },
     /** 记录事务回滚。 */
@@ -65,6 +69,7 @@ test("项目 .env 支持注释、带井号密码与进程覆盖，统一提供�
   assert.equal(loadEnvironmentConfig(loaded).debug, true);
   assert.ok(Object.isFrozen(loaded));
   assert.equal(resolveProjectRoot(), resolve("."));
+  assert.match(readProjectPackageVersion(), /^\d+\.\d+\.\d+(?:[-+].+)?$/);
   assert.deepEqual(loadProjectEnvironment(join(directory, "missing.env"), { WP_API_DB_HOST: "env-only.test" }), { WP_API_DB_HOST: "env-only.test" });
 });
 
@@ -96,6 +101,10 @@ test("数据库重命名提交、冲突回滚和删除未命中行为保持稳�
   await assert.rejects(store.saveClient(client, "demo"), /already exists/);
   assert.deepEqual(fixture.calls.slice(-2), ["rollback", "release"]);
   fixture.state.conflict = false;
+  fixture.state.renameSourceMissing = true;
+  await assert.rejects(store.saveClient(client, "missing"), /not found/);
+  assert.deepEqual(fixture.calls.slice(-2), ["rollback", "release"]);
+  fixture.state.renameSourceMissing = false;
   fixture.state.failWrite = true;
   await assert.rejects(store.saveClient(client), /write failed/);
   assert.deepEqual(fixture.calls.slice(-2), ["rollback", "release"]);

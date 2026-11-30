@@ -196,7 +196,13 @@ export class ConfigStore {
           [normalizedClient.name]
         );
         if (conflicts.length > 0) throw new Error(`Client "${normalizedClient.name}" already exists.`);
-        await connection.execute("DELETE FROM users WHERE name = ?", [originalName]);
+        const [deleteResult] = await connection.execute<ResultSetHeader>(
+          "DELETE FROM users WHERE name = ?",
+          [originalName]
+        );
+        if (deleteResult.affectedRows !== 1) {
+          throw new Error(`Client "${originalName}" not found.`);
+        }
       }
       await connection.execute(
         `INSERT INTO users (name, domain, wp_user, app_password, chufan_password)
