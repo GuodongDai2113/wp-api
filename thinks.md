@@ -53,3 +53,40 @@ wp_menu_update
 
 wp_menu_delete
 支持单条和批量删除。
+
+## Media
+
+wp_media_query
+查询资源，支持列表、单条查询，分页，筛选等。
+
+wp_media_upload
+支持单个或多个文件上传。
+
+wp_media_update
+支持更新单个或多个媒体信息alt、描述等。
+
+wp_media_delete
+单个删除、批量删除
+
+去掉分类的媒体分类部分的功能和设定。让wp_resource增加 media_category 的支持即可。
+
+
+## packages
+
+wp_packages_query
+插件/主题的查询，支持列表、单条查询，分页，筛选等。
+
+wp_packages_install
+支持 安装/更新 插件或主题。
+
+wp_packages_activate
+支持激活某个插件或主题
+
+wp_packages_deactivate
+支持禁用某个插件或主题
+
+
+## inquiry
+
+wp_inquiry_query
+支持列表、单条查询，分页，筛选等。

@@ -2,7 +2,7 @@
 export type PostResourceName = "posts" | "pages" | "products";
 
 /** WordPress taxonomy 类型资源名称。 */
-export type TaxonomyResourceName = "categories" | "product-categories";
+export type TaxonomyResourceName = "categories" | "product-categories" | "media-categories";
 
 /** 纯 MCP 资源工具支持的全部资源名称。 */
 export type ResourceName = PostResourceName | TaxonomyResourceName;
@@ -48,7 +48,8 @@ export const RESOURCE_DEFINITIONS = {
   pages: { type: "post", route: "pages", deleteMode: "trash" },
   products: { type: "post", route: "product", deleteMode: "trash" },
   categories: { type: "taxonomy", route: "categories", deleteMode: "force" },
-  "product-categories": { type: "taxonomy", route: "product_cat", deleteMode: "force" }
+  "product-categories": { type: "taxonomy", route: "product_cat", deleteMode: "force" },
+  "media-categories": { type: "taxonomy", route: "media_category", deleteMode: "force" }
 } as const satisfies Record<ResourceName, ResourceConfig>;
 
 /** 判断字符串是否为当前支持的资源名称。 */

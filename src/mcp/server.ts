@@ -59,7 +59,7 @@ const resourceSchema = z.enum(["posts", "pages", "products", "categories", "prod
 const postResourceSchema = z.enum(["posts", "pages", "products"]);
 
 /** WordPress taxonomy 类型资源名称 schema。 */
-const taxonomyResourceSchema = z.enum(["categories", "product-categories"]);
+const taxonomyResourceSchema = z.enum(["categories", "product-categories", "media-categories"]);
 
 /** 使用 type 判别 post 与 taxonomy 的资源目标 schema。 */
 const resourceTargetSchema = z.discriminatedUnion("type", [
@@ -97,32 +97,19 @@ export const WP_API_TOOL_ANNOTATIONS = {
   wp_seo_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   wp_seo_link_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_seo_link_replace: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  wp_media_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_media_upload: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  wp_media_batch_import: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  wp_media_category_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_media_category_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_media_category_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  wp_media_category_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-  wp_media_category_delete: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-  wp_media_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_media_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_media_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   wp_media_delete: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-  wp_media_alt_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   wp_elementor_pull: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   wp_elementor_inspect: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   wp_elementor_edit: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   wp_elementor_push: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-  wp_package_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_package_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_package_install: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  wp_package_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-  wp_package_activate: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-  wp_package_deactivate: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-  wp_package_pack_theme: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-  wp_package_pack_plugin: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-  wp_inquiry_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_inquiry_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  wp_packages_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  wp_packages_install: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  wp_packages_activate: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  wp_packages_deactivate: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  wp_inquiry_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
 } satisfies Record<WpApiToolName, ToolAnnotations>;
 
 /** 不执行 trim 转换、但拒绝空字符串和纯空白字符串的 MCP schema。 */
@@ -399,6 +386,10 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         search: z.string().optional().describe("Search text for count or list."),
         status: z.string().optional().describe("Resource status filter for count or list."),
         include: z.array(z.number().int().positive()).optional().describe("Optional resource ID whitelist for count or list."),
+        /** taxonomy 父级筛选，0 表示仅查询顶级术语。 */
+        parent: z.number().int().nonnegative().optional().describe("Taxonomy parent filter; 0 selects top-level terms."),
+        /** taxonomy 查询是否隐藏空术语。 */
+        hideEmpty: z.boolean().optional().describe("Taxonomy only. Hide terms with no assigned objects."),
         id: z.number().int().positive().optional().describe("Required only for operation=get."),
         context: z.enum(["view", "edit"]).optional().describe("Get context. Use edit before updating content or dynamic meta; requires object edit permission."),
         page: z.number().int().positive().optional().describe("List page number."),
@@ -637,98 +628,56 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     createToolCallback("wp_seo_link_replace", context)
   );
 
-  /** Jelly Editor 媒体分类可写字段，共享创建和更新的字段类型。 */
-  const mediaCategoryDataShape = {
-    /** 分类名称，不允许空白文本。 */
-    name: nonBlankStringSchema.optional(),
-    /** 分类别名。 */
-    slug: z.string().optional(),
-    /** 分类说明，空字符串清空。 */
+  /** 媒体更新允许提交的完整字段集合。 */
+  const mediaDataSchema = z.object({
+    /** 媒体标题，可显式清空。 */
+    title: z.string().optional(),
+    /** 媒体替代文本，可显式清空。 */
+    altText: z.string().optional(),
+    /** 媒体说明文字，可显式清空。 */
+    caption: z.string().optional(),
+    /** 媒体描述，可显式清空。 */
     description: z.string().optional(),
-    /** 父分类 ID，0 表示顶级。 */
-    parent: z.number().int().nonnegative().optional()
-  };
+    /** 媒体别名，由 WordPress 规范化。 */
+    slug: z.string().optional(),
+    /** 所属文章 ID，0 表示解除关联。 */
+    post: z.number().int().nonnegative().optional(),
+    /** 替换全部 media_category 关联，空数组表示清空。 */
+    categories: z.array(z.number().int().positive()).optional()
+  }).strict().refine((data) => Object.values(data).some((value) => value !== undefined), "At least one media field is required.");
 
-  server.registerTool("wp_media_category_list", {
-    title: "List media categories",
-    description: "List Jelly Editor media categories, including empty categories by default. Requires its media_category REST endpoint.",
-    annotations: WP_API_TOOL_ANNOTATIONS.wp_media_category_list,
-    inputSchema: {
-      ...globalInputShape,
-      /** 当前页码，默认 1。 */
-      page: z.number().int().positive().optional(),
-      /** 每页分类数量，默认 20。 */
-      perPage: z.number().int().min(1).max(100).optional(),
-      /** 分类名称搜索文本。 */
-      search: z.string().optional(),
-      /** 限定父分类，0 表示顶级。 */
-      parent: z.number().int().nonnegative().optional(),
-      /** 是否隐藏空分类，默认 false。 */
-      hideEmpty: z.boolean().optional()
-    },
-    outputSchema
-  }, createToolCallback("wp_media_category_list", context));
-
-  server.registerTool("wp_media_category_get", {
-    title: "Get media category",
-    description: "Read one Jelly Editor media category by ID.",
-    annotations: WP_API_TOOL_ANNOTATIONS.wp_media_category_get,
-    inputSchema: {
-      ...globalInputShape,
-      /** 需要读取的媒体分类 ID。 */
-      categoryId: z.number().int().positive()
-    },
-    outputSchema
-  }, createToolCallback("wp_media_category_get", context));
-
-  server.registerTool("wp_media_category_create", {
-    title: "Create media category",
-    description: "Create a Jelly Editor media category. Requires manage_categories permission. Use its returned ID in media upload categories.",
-    annotations: WP_API_TOOL_ANNOTATIONS.wp_media_category_create,
-    inputSchema: {
-      ...globalInputShape,
-      /** 创建字段，必须提供分类名称。 */
-      data: z.object({ ...mediaCategoryDataShape, name: nonBlankStringSchema }).strict()
-    },
-    outputSchema
-  }, createToolCallback("wp_media_category_create", context));
-
-  server.registerTool("wp_media_category_update", {
-    title: "Update media category",
-    description: "Update a Jelly Editor media category. Empty description clears it; parent=0 moves it to the root. Requires manage_categories.",
-    annotations: WP_API_TOOL_ANNOTATIONS.wp_media_category_update,
-    inputSchema: {
-      ...globalInputShape,
-      /** 需要更新的分类 ID。 */
-      categoryId: z.number().int().positive(),
-      /** 本次更新的非空分类字段集合。 */
-      data: z.object(mediaCategoryDataShape).strict().refine((data) => Object.values(data).some((value) => value !== undefined), "At least one category field is required.")
-    },
-    outputSchema
-  }, createToolCallback("wp_media_category_update", context));
-
-  server.registerTool("wp_media_category_delete", {
-    title: "Delete media category",
-    description: "Permanently delete a Jelly Editor media category and its assignments, not the media files. Requires force=true and manage_categories.",
-    annotations: WP_API_TOOL_ANNOTATIONS.wp_media_category_delete,
-    inputSchema: {
-      ...globalInputShape,
-      /** 需要永久删除的分类 ID。 */
-      categoryId: z.number().int().positive(),
-      /** 显式确认永久删除分类。 */
-      force: z.literal(true)
-    },
-    outputSchema
-  }, createToolCallback("wp_media_category_delete", context));
+  /** 单个媒体上传条目的字段结构。 */
+  const mediaUploadItemSchema = z.object({
+    /** 服务端允许目录内的本地位图路径。 */
+    filePath: nonBlankStringSchema,
+    /** 创建附件时关联的文章 ID，0 表示不关联。 */
+    post: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    /** 附件标题。 */
+    title: z.string().optional(),
+    /** 附件替代文本。 */
+    altText: z.string().optional(),
+    /** 附件说明文字。 */
+    caption: z.string().optional(),
+    /** 附件描述。 */
+    description: z.string().optional(),
+    /** 上传时分配的 media_category 分类 ID。 */
+    categories: z.array(z.number().int().positive()).optional()
+  }).strict();
 
   server.registerTool(
-    "wp_media_list",
+    "wp_media_query",
     {
-      title: "List WordPress media",
-      description: "Search the media library with pagination. Returns items and pagination totals; use wp_media_get for one attachment.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_media_list,
+      title: "Query WordPress media",
+      description: "List filtered media with pagination or get one attachment by ID.",
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_media_query,
       inputSchema: {
         ...globalInputShape,
+        /** 选择分页列表或按 ID 读取。 */
+        operation: z.enum(["list", "get"]),
+        /** get 操作必填的附件 ID。 */
+        mediaId: z.number().int().positive().optional(),
+        /** get 操作返回展示字段或可编辑原始字段。 */
+        context: z.enum(["view", "edit"]).optional(),
         /** 列表页码，从 1 开始。 */
         page: z.number().int().positive().optional(),
         /** 单页附件数量，默认 20。 */
@@ -750,54 +699,28 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       },
       outputSchema
     },
-    createToolCallback("wp_media_list", context)
-  );
-
-  server.registerTool(
-    "wp_media_get",
-    {
-      title: "Get WordPress media",
-      description: "Read an attachment by ID. Use context=edit for raw editable text; requires edit permission.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_media_get,
-      inputSchema: {
-        ...globalInputShape,
-        /** 要读取的附件 ID。 */
-        mediaId: z.number().int().positive(),
-        /** 返回展示内容或可编辑原始字段。 */
-        context: z.enum(["view", "edit"]).optional()
-      },
-      outputSchema
-    },
-    createToolCallback("wp_media_get", context)
+    createToolCallback("wp_media_query", context)
   );
 
   server.registerTool(
     "wp_media_update",
     {
       title: "Update WordPress media",
-      description: "Update attachment metadata without replacing its file. Omitted fields stay unchanged; empty strings clear text and post=0 detaches the parent post.",
+      description: "Update one attachment or up to 100 attachments. Provide mediaId with data for one item, or items for a batch.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_media_update,
       inputSchema: {
         ...globalInputShape,
         /** 要更新的附件 ID。 */
-        mediaId: z.number().int().positive(),
+        mediaId: z.number().int().positive().optional(),
         /** 本次要修改的非空元数据集合。 */
-        data: z.object({
-          /** 媒体标题，可显式清空。 */
-          title: z.string().optional(),
-          /** 媒体替代文本，可显式清空。 */
-          altText: z.string().optional(),
-          /** 媒体说明文字，可显式清空。 */
-          caption: z.string().optional(),
-          /** 媒体描述，可显式清空。 */
-          description: z.string().optional(),
-          /** 媒体别名，由 WordPress 规范化。 */
-          slug: z.string().optional(),
-          /** 所属文章 ID，0 解除关联。 */
-          post: z.number().int().nonnegative().optional(),
-          /** 替换全部媒体分类，空数组清空。 */
-          categories: z.array(z.number().int().positive()).optional().describe("Replace all Jelly Editor media category IDs; [] clears them.")
-        }).strict().refine((data) => Object.values(data).some((value) => value !== undefined), "At least one media field is required.")
+        data: mediaDataSchema.optional(),
+        /** 批量更新条目，和单条参数互斥。 */
+        items: z.array(z.object({
+          /** 要更新的附件 ID。 */
+          mediaId: z.number().int().positive(),
+          /** 当前附件要更新的字段。 */
+          data: mediaDataSchema
+        }).strict()).min(1).max(100).optional()
       },
       outputSchema
     },
@@ -808,12 +731,14 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     "wp_media_delete",
     {
       title: "Delete WordPress media permanently",
-      description: "Permanently delete an attachment and its files. Requires force=true. Existing content referencing its URL or ID may break.",
+      description: "Permanently delete one attachment or up to 100 attachments and their files. Provide mediaId or mediaIds and force=true.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_media_delete,
       inputSchema: {
         ...globalInputShape,
         /** 要永久删除的附件 ID。 */
-        mediaId: z.number().int().positive(),
+        mediaId: z.number().int().positive().optional(),
+        /** 批量永久删除的唯一附件 ID。 */
+        mediaIds: z.array(z.number().int().positive()).min(1).max(100).optional(),
         /** 显式确认永久删除附件及其文件。 */
         force: z.literal(true)
       },
@@ -822,74 +747,36 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     createToolCallback("wp_media_delete", context)
   );
 
-  server.registerTool("wp_media_batch_import", {
-    title: "Batch import WordPress media",
-    description: "Import 1–100 local bitmaps sequentially, with per-file metadata and Jelly Editor categories. Validates all paths before uploading. Continues after individual upload failures and returns per-item receipts. No automatic retries; failed requests may have created attachments, so check the library before retrying. Uses the same conversion and cleanup as wp_media_upload.",
-    annotations: WP_API_TOOL_ANNOTATIONS.wp_media_batch_import,
-    inputSchema: {
-      ...globalInputShape,
-      /** 按顺序上传的文件及其独立元数据，最多 100 个。 */
-      items: z.array(z.object({
-        /** 服务端允许目录内的本地位图路径。 */
-        filePath: nonBlankStringSchema,
-        /** 创建附件时关联的文章 ID，0 表示不关联。 */
-        post: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional().describe("Parent post ID set in the initial upload; 0 leaves it unattached."),
-        /** 附件标题。 */
-        title: z.string().optional(),
-        /** 附件替代文本。 */
-        altText: z.string().optional(),
-        /** 附件说明文字。 */
-        caption: z.string().optional(),
-        /** 附件描述。 */
-        description: z.string().optional(),
-        /** 上传时分配的 Jelly Editor 媒体分类 ID。 */
-        categories: z.array(z.number().int().positive()).optional()
-      }).strict()).min(1).max(100)
-    },
-    outputSchema
-  }, createToolCallback("wp_media_batch_import", context));
-
   server.registerTool(
     "wp_media_upload",
     {
       title: "Upload WordPress media",
-      description: "Upload a local bitmap readable by the MCP server process. JPEG and PNG inputs are compressed to WebP in memory before upload; GIF, AVIF, and existing WebP files remain unchanged.",
+      description: "Upload one local bitmap with filePath or 1–100 bitmaps with items. JPEG and PNG inputs are converted to WebP.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_media_upload,
       inputSchema: {
         ...globalInputShape,
-        filePath: z.string().min(1).describe("Local .avif, .gif, .jpeg, .jpg, .png, or .webp path readable by the MCP server process. JPEG and PNG are uploaded as WebP."),
+        /** 单文件上传时使用的本地位图路径。 */
+        filePath: z.string().min(1).optional().describe("Single local bitmap path; mutually exclusive with items."),
         /** 上传完成后按实际返回值裁剪回执，不改变上传及失败清理。 */
         detail: z.enum(["summary", "full"]).optional().describe("Default full; summary returns actual attachment identity, URL, alt and classification fields."),
         /** 创建附件时关联的文章 ID，0 表示不关联。 */
         post: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional().describe("Parent post ID set in the initial upload; 0 leaves it unattached."),
         /** 上传后立即随元数据设置的媒体分类 ID。 */
         categories: z.array(z.number().int().positive()).optional().describe("Jelly Editor media category IDs to assign during this upload operation; requires its REST-enabled taxonomy."),
+        /** 附件标题。 */
         title: z.string().optional().describe("Media title."),
+        /** 附件替代文本。 */
         altText: z.string().optional().describe("Media alt text."),
+        /** 附件说明文字。 */
         caption: z.string().optional().describe("Media caption."),
-        description: z.string().optional().describe("Media description.")
+        /** 附件描述。 */
+        description: z.string().optional().describe("Media description."),
+        /** 批量上传条目，和单文件字段互斥。 */
+        items: z.array(mediaUploadItemSchema).min(1).max(100).optional()
       },
       outputSchema
     },
     createToolCallback("wp_media_upload", context)
-  );
-
-  server.registerTool(
-    "wp_media_alt_update",
-    {
-      title: "Update WordPress media alt text",
-      description: "Update an existing WordPress media attachment's alt text by ID. Pass an empty altText string to clear it.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_media_alt_update,
-      inputSchema: {
-        ...globalInputShape,
-        mediaId: z.number().int().positive().describe("Media attachment ID."),
-        altText: z.string().describe("Replacement media alt text; use an empty string to clear it."),
-        /** 按实际响应生成摘要，不回显未核实的提交值。 */
-        detail: z.enum(["summary", "full"]).optional().describe("Default full; summary returns actual id, source_url and alt_text.")
-      },
-      outputSchema
-    },
-    createToolCallback("wp_media_alt_update", context)
   );
 
   registerElementorTool(
@@ -953,150 +840,118 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
   );
 
   server.registerTool(
-    "wp_inquiry_list",
+    "wp_inquiry_query",
     {
-      title: "List Inquiry inquiries",
-      description: "Read a filtered page of non-spam Inquiry inquiry submissions. This tool is read-only.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_inquiry_list,
+      title: "Query Inquiry inquiries",
+      description: "List filtered non-spam inquiry submissions with pagination or get one submission by ID.",
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_inquiry_query,
       inputSchema: {
         ...globalInputShape,
+        /** 选择分页列表或按 ID 读取。 */
+        operation: z.enum(["list", "get"]),
+        /** get 操作必填的询价 ID。 */
+        id: z.number().int().positive().optional(),
+        /** 列表搜索文本。 */
         search: z.string().optional().describe("Search submission content, page title, or country."),
         /** 摘要保留原有分页和定位字段，全文模式适合批量正文分析。 */
         detail: z.enum(["summary", "full"]).optional().describe("Default full for compatibility. Summary omits submission content; full reads content in the same page without per-item calls. is_read does not mean processed."),
+        /** 列表页码，从 1 开始。 */
         page: z.number().int().positive().optional().describe("Page number."),
+        /** 每页询价数量，范围 1 至 100。 */
         perPage: z.number().int().min(1).max(100).optional().describe("Items per page."),
+        /** 包含起始日期。 */
         startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Inclusive start date in YYYY-MM-DD format."),
+        /** 包含结束日期。 */
         endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Inclusive end date in YYYY-MM-DD format."),
+        /** 列表排序字段。 */
         orderBy: z.enum(["id", "created_at", "page_title", "country"]).optional().describe("Sort field."),
+        /** 列表排序方向。 */
         order: z.enum(["ASC", "DESC"]).optional().describe("Sort direction.")
       },
       outputSchema
     },
-    createToolCallback("wp_inquiry_list", context)
-  );
-
-  server.registerTool(
-    "wp_inquiry_get",
-    {
-      title: "Get Inquiry inquiry",
-      description: "Read one non-spam Inquiry inquiry submission by ID. This tool is read-only.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_inquiry_get,
-      inputSchema: {
-        ...globalInputShape,
-        id: z.number().int().positive().describe("Inquiry ID.")
-      },
-      outputSchema
-    },
-    createToolCallback("wp_inquiry_get", context)
+    createToolCallback("wp_inquiry_query", context)
   );
 
   const packageTypeSchema = z.enum(["plugin", "theme"]).describe("WordPress package type.");
 
   server.registerTool(
-    "wp_package_list",
+    "wp_packages_query",
     {
-      title: "List WordPress packages",
-      description: "List installed plugins or themes.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_package_list,
+      title: "Query WordPress packages",
+      description: "List installed plugins or themes, or get one package by identifier.",
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_packages_query,
       inputSchema: {
         ...globalInputShape,
+        /** 选择软件包列表或单条读取。 */
+        operation: z.enum(["list", "get"]),
+        /** 要查询的 WordPress 软件包类型。 */
         packageType: packageTypeSchema,
+        /** get 操作必填的插件文件标识或主题 stylesheet。 */
+        package: nonBlankStringSchema.optional(),
+        /** 可选的激活状态筛选。 */
         status: z.enum(["active", "inactive"]).optional().describe("Optional activation status filter."),
-        search: z.string().optional().describe("Optional plugin search text; ignored for themes.")
+        /** 插件搜索文本，主题查询会忽略。 */
+        search: z.string().optional().describe("Optional plugin search text; ignored for themes."),
+        /** 列表页码，从 1 开始。 */
+        page: z.number().int().positive().optional(),
+        /** 每页软件包数量，范围 1 至 100。 */
+        perPage: z.number().int().min(1).max(100).optional()
       },
       outputSchema
     },
-    createToolCallback("wp_package_list", context)
+    createToolCallback("wp_packages_query", context)
   );
 
-  server.registerTool(
-    "wp_package_get",
-    {
-      title: "Get WordPress package",
-      description: "Get an installed plugin or theme.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_package_get,
-      inputSchema: {
-        ...globalInputShape,
-        packageType: packageTypeSchema,
-        package: nonBlankStringSchema.describe("Plugin file slug or theme stylesheet slug.")
-      },
-      outputSchema
+  server.registerTool("wp_packages_install", {
+    title: "Install or update WordPress package",
+    description: "Install a new plugin or theme from a local zip file, or update it when already installed.",
+    annotations: WP_API_TOOL_ANNOTATIONS.wp_packages_install,
+    inputSchema: {
+      ...globalInputShape,
+      /** 要安装或更新的软件包类型。 */
+      packageType: packageTypeSchema,
+      /** MCP 服务可读取的本地 ZIP 文件。 */
+      file: nonBlankStringSchema.describe("Local .zip path readable by the MCP server process.")
     },
-    createToolCallback("wp_package_get", context)
-  );
-
-  for (const [toolName, title, description] of [
-    ["wp_package_install", "Install WordPress package", "Install a plugin or theme from a local zip file."],
-    ["wp_package_update", "Update WordPress package", "Update a plugin or theme from a local zip file."]
-  ] as const) {
-    server.registerTool(
-      toolName,
-      {
-        title,
-        description,
-        annotations: WP_API_TOOL_ANNOTATIONS[toolName],
-        inputSchema: {
-          ...globalInputShape,
-          packageType: packageTypeSchema,
-          file: nonBlankStringSchema.describe("Local .zip path readable by the MCP server process.")
-        },
-        outputSchema
-      },
-      createToolCallback(toolName, context)
-    );
-  }
+    outputSchema
+  }, createToolCallback("wp_packages_install", context));
 
   server.registerTool(
-    "wp_package_activate",
+    "wp_packages_activate",
     {
       title: "Activate WordPress package",
       description: "Activate an installed plugin or switch to an installed theme.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_package_activate,
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_packages_activate,
       inputSchema: {
         ...globalInputShape,
+        /** 要激活的软件包类型。 */
         packageType: packageTypeSchema,
+        /** 插件文件标识或主题 stylesheet。 */
         package: nonBlankStringSchema.describe("Plugin file slug or theme stylesheet slug.")
       },
       outputSchema
     },
-    createToolCallback("wp_package_activate", context)
+    createToolCallback("wp_packages_activate", context)
   );
 
   server.registerTool(
-    "wp_package_deactivate",
+    "wp_packages_deactivate",
     {
       title: "Deactivate WordPress plugin",
       description: "Deactivate an installed plugin. Themes are not supported by this operation.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_package_deactivate,
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_packages_deactivate,
       inputSchema: {
         ...globalInputShape,
+        /** 停用操作仅支持插件。 */
         packageType: z.literal("plugin").describe("Must be plugin; themes do not support deactivation."),
+        /** 要停用的插件文件标识。 */
         package: nonBlankStringSchema.describe("Plugin file slug.")
       },
       outputSchema
     },
-    createToolCallback("wp_package_deactivate", context)
+    createToolCallback("wp_packages_deactivate", context)
   );
-
-  for (const [toolName, title, description] of [
-    ["wp_package_pack_theme", "Package WordPress theme", "Package a local theme folder as a WordPress-installable zip file."],
-    ["wp_package_pack_plugin", "Package WordPress plugin", "Package a local plugin folder as a WordPress-installable zip file."]
-  ] as const) {
-    server.registerTool(
-      toolName,
-      {
-        title,
-        description,
-        annotations: WP_API_TOOL_ANNOTATIONS[toolName],
-        inputSchema: {
-          folderPath: z.string().min(1).describe("Local theme or plugin folder path readable by the MCP server process."),
-          outputPath: z.string().min(1).optional().describe("Optional output .zip path. Defaults to <folder-name>.zip beside the source folder.")
-        },
-        outputSchema
-      },
-      createToolCallback(toolName, context)
-    );
-  }
 }
 
 /** 创建已经注册 wp-api 工具的 MCP server 实例，并在初始化响应中提供服务级调用指引。 */

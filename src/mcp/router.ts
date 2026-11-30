@@ -5,7 +5,6 @@ import { getMetadataCache } from "../features/rest-api/cache/metadata-cache.js";
 import { mkdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
-import { createPackageArchive } from "../features/packages/archive.js";
 import { WordPressClient } from "../core/index.js";
 import {
   queryStoredClients,
@@ -22,13 +21,9 @@ import {
   type LinkReplaceInput
 } from "../features/content/service.js";
 import {
-  uploadMedia, updateMediaAlt, listMedia, getMedia, updateMedia, deleteMedia,
-  batchImportMedia, validateMediaBatchImport, type MediaBatchImportInput,
-  listMediaCategories, getMediaCategory, createMediaCategory, updateMediaCategory, deleteMediaCategory,
-  type MediaCategoryListInput, type MediaCategoryGetInput, type MediaCategoryCreateInput,
-  type MediaCategoryUpdateInput, type MediaCategoryDeleteInput,
-  type MediaUploadInput, type MediaAltUpdateInput, type MediaListInput,
-  type MediaGetInput, type MediaUpdateInput, type MediaDeleteInput
+  uploadMedia, batchImportMedia, validateMediaBatchImport, queryMedia, updateMediaItems, deleteMediaItems,
+  type MediaBatchImportInput, type MediaUploadInput, type MediaQueryInput,
+  type MediaUpdateToolInput, type MediaDeleteToolInput
 } from "../features/media/service.js";
 import {
   createResources,
@@ -53,20 +48,15 @@ import {
 import {
   activatePackage,
   deactivatePackage,
-  getPackage,
   installPackage,
-  listPackages,
-  updatePackage,
+  queryPackages,
   type PackageFileMutationInput,
-  type PackageGetInput,
-  type PackageListInput,
+  type PackageQueryInput,
   type PackageStatusMutationInput
 } from "../features/packages/service.js";
 import {
-  getInquiry,
-  listInquiries,
-  type InquiryGetInput,
-  type InquiryListInput
+  queryInquiries,
+  type InquiryQueryInput
 } from "../features/inquiries/service.js";
 import {
   getApiRoute,
@@ -103,32 +93,19 @@ export const WP_API_TOOL_NAMES = [
   "wp_seo_update",
   "wp_seo_link_query",
   "wp_seo_link_replace",
+  "wp_media_query",
   "wp_media_upload",
-  "wp_media_batch_import",
-  "wp_media_category_list",
-  "wp_media_category_get",
-  "wp_media_category_create",
-  "wp_media_category_update",
-  "wp_media_category_delete",
-  "wp_media_list",
-  "wp_media_get",
   "wp_media_update",
   "wp_media_delete",
-  "wp_media_alt_update",
   "wp_elementor_pull",
   "wp_elementor_inspect",
   "wp_elementor_edit",
   "wp_elementor_push",
-  "wp_package_list",
-  "wp_package_get",
-  "wp_package_install",
-  "wp_package_update",
-  "wp_package_activate",
-  "wp_package_deactivate",
-  "wp_package_pack_theme",
-  "wp_package_pack_plugin",
-  "wp_inquiry_list",
-  "wp_inquiry_get"
+  "wp_packages_query",
+  "wp_packages_install",
+  "wp_packages_activate",
+  "wp_packages_deactivate",
+  "wp_inquiry_query"
 ] as const;
 
 /** wp-api MCP 服务支持的工具名称联合类型。 */
@@ -355,20 +332,22 @@ async function validateToolLocalPaths(
     return validatedInput;
   } else if (["wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_update", "wp_menu_create", "wp_menu_update", "wp_menu_delete"].includes(toolName) && input.jsonFile !== undefined) {
     pathFields.push("jsonFile");
-  } else if (toolName === "wp_media_batch_import") {
-    const batch = input as unknown as MediaBatchImportInput;
-    validateMediaBatchImport(batch);
-    const allowedRoots = await resolveAllowedLocalRoots(context);
-    const items = [];
-    for (const [index, item] of batch.items.entries()) {
-      const path = await validateExistingLocalPath(`items[${index}].filePath`, item.filePath, allowedRoots);
-      items.push({ ...item, filePath: path.realPath });
-    }
-    validatedInput.items = items;
-    return validatedInput;
   } else if (toolName === "wp_media_upload") {
+    if (input.items !== undefined) {
+      if (input.filePath !== undefined) throw new Error("Provide either filePath or items, not both.");
+      const batch = input as unknown as MediaBatchImportInput;
+      validateMediaBatchImport(batch);
+      const allowedRoots = await resolveAllowedLocalRoots(context);
+      const items = [];
+      for (const [index, item] of batch.items.entries()) {
+        const path = await validateExistingLocalPath(`items[${index}].filePath`, item.filePath, allowedRoots);
+        items.push({ ...item, filePath: path.realPath });
+      }
+      validatedInput.items = items;
+      return validatedInput;
+    }
     pathFields.push("filePath");
-  } else if (toolName === "wp_package_install" || toolName === "wp_package_update") {
+  } else if (toolName === "wp_packages_install") {
     pathFields.push("file");
   } else if (
     toolName === "wp_elementor_inspect"
@@ -390,16 +369,7 @@ async function validateToolLocalPaths(
     return validatedInput;
   }
 
-  if (toolName === "wp_package_pack_theme" || toolName === "wp_package_pack_plugin") {
-    const allowedRoots = await resolveAllowedLocalRoots(context);
-    const folderPath = readRequiredString(input, "folderPath");
-    const validatedFolder = await validateExistingLocalPath("folderPath", folderPath, allowedRoots);
-    const requestedOutputPath = readOptionalString(input, "outputPath")
-      ?? resolve(dirname(validatedFolder.resolvedPath), `${basename(validatedFolder.resolvedPath)}.zip`);
-    const validatedOutput = await validateLocalOutputPath("outputPath", requestedOutputPath, allowedRoots);
-    validatedInput.folderPath = validatedFolder.realPath;
-    validatedInput.outputPath = validatedOutput.realPath;
-  } else if (
+  if (
     ((toolName === "wp_seo_query" && input.operation === "list")
       || (toolName === "wp_resource_query" && input.operation === "list")
       || toolName === "wp_elementor_pull")
@@ -473,46 +443,26 @@ async function executeRemoteTool(
       return queryLinks(client, input as unknown as LinkQueryInput);
     case "wp_seo_link_replace":
       return replaceLinks(client, input as unknown as LinkReplaceInput);
+    case "wp_media_query":
+      return queryMedia(client, input as unknown as MediaQueryInput);
     case "wp_media_upload":
-      return uploadMedia(client, input as unknown as MediaUploadInput);
-    case "wp_media_batch_import":
-      return batchImportMedia(client, input as unknown as MediaBatchImportInput);
-    case "wp_media_category_list":
-      return listMediaCategories(client, input as unknown as MediaCategoryListInput);
-    case "wp_media_category_get":
-      return getMediaCategory(client, input as unknown as MediaCategoryGetInput);
-    case "wp_media_category_create":
-      return createMediaCategory(client, input as unknown as MediaCategoryCreateInput);
-    case "wp_media_category_update":
-      return updateMediaCategory(client, input as unknown as MediaCategoryUpdateInput);
-    case "wp_media_category_delete":
-      return deleteMediaCategory(client, input as unknown as MediaCategoryDeleteInput);
-    case "wp_media_list":
-      return listMedia(client, input as unknown as MediaListInput);
-    case "wp_media_get":
-      return getMedia(client, input as unknown as MediaGetInput);
+      return input.items === undefined
+        ? uploadMedia(client, input as unknown as MediaUploadInput)
+        : batchImportMedia(client, input as unknown as MediaBatchImportInput);
     case "wp_media_update":
-      return updateMedia(client, input as unknown as MediaUpdateInput);
+      return updateMediaItems(client, input as unknown as MediaUpdateToolInput);
     case "wp_media_delete":
-      return deleteMedia(client, input as unknown as MediaDeleteInput);
-    case "wp_media_alt_update":
-      return updateMediaAlt(client, input as unknown as MediaAltUpdateInput);
-    case "wp_package_list":
-      return listPackages(client, input as unknown as PackageListInput);
-    case "wp_package_get":
-      return getPackage(client, input as unknown as PackageGetInput);
-    case "wp_package_install":
+      return deleteMediaItems(client, input as unknown as MediaDeleteToolInput);
+    case "wp_packages_query":
+      return queryPackages(client, input as unknown as PackageQueryInput);
+    case "wp_packages_install":
       return installPackage(client, input as unknown as PackageFileMutationInput, connection.chufanPassword);
-    case "wp_package_update":
-      return updatePackage(client, input as unknown as PackageFileMutationInput, connection.chufanPassword);
-    case "wp_package_activate":
+    case "wp_packages_activate":
       return activatePackage(client, input as unknown as PackageStatusMutationInput, connection.chufanPassword);
-    case "wp_package_deactivate":
+    case "wp_packages_deactivate":
       return deactivatePackage(client, input as unknown as PackageStatusMutationInput);
-    case "wp_inquiry_list":
-      return listInquiries(client, input as unknown as InquiryListInput);
-    case "wp_inquiry_get":
-      return getInquiry(client, input as unknown as InquiryGetInput);
+    case "wp_inquiry_query":
+      return queryInquiries(client, input as unknown as InquiryQueryInput);
     default:
       throw new Error(`Tool does not perform a remote WordPress operation: ${toolName}`);
   }
@@ -555,13 +505,6 @@ export async function executeWpApiTool(
         resultDirectory: context.resultDirectory,
         maxDataBytes: context.maxElementorDataBytes
       });
-    case "wp_package_pack_theme":
-    case "wp_package_pack_plugin":
-      return createPackageArchive(
-        toolName === "wp_package_pack_theme" ? "theme" : "plugin",
-        readRequiredString(validatedInput, "folderPath"),
-        readOptionalString(validatedInput, "outputPath")
-      );
     default: {
       const resolver = context.resolveConnectionImpl ?? resolveWordPressConnection;
       const connection = await resolver(readConnectionInput(validatedInput), context);

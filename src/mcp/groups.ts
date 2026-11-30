@@ -11,7 +11,7 @@ export function validateToolGroups(groups: readonly string[] | undefined): void 
 /** 根据固定前缀判定注册集合，未配置时保留所有工具。 */
 export function isToolEnabled(name: string, groups: readonly string[] | undefined): boolean {
   if (groups === undefined) return true;
-  const prefixes: Record<string, string> = { resource: "resources", menu: "menus", seo: "seo", media: "media", elementor: "elementor", package: "packages", inquiry: "inquiry" };
+  const prefixes: Record<string, string> = { resource: "resources", menu: "menus", seo: "seo", media: "media", elementor: "elementor", packages: "packages", inquiry: "inquiry" };
   const group = prefixes[name.split("_")[1]];
   return group === undefined || groups.includes(group);
 }

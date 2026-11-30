@@ -62,3 +62,25 @@ test("MCP 注册与调用仅使用新工具和 schema 参数，保留基础工�
   const invalid = await client.callTool({ name: "wp_schema_query", arguments: { schema: "missing" } });
   assert.equal(invalid.isError, true);
 });
+
+test("媒体、软件包和询价仅注册收敛后的工具接口", async (t) => {
+  const server = createWpApiMcpServer({ toolGroups: ["resources", "media", "packages", "inquiry"] });
+  const client = new Client({ name: "consolidated-tools-test", version: "1.0.0" });
+  t.after(async () => { await client.close(); await server.close(); });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  const names = (await client.listTools()).tools.map(({ name }) => name);
+  for (const name of [
+    "wp_media_query", "wp_media_upload", "wp_media_update", "wp_media_delete",
+    "wp_packages_query", "wp_packages_install", "wp_packages_activate", "wp_packages_deactivate",
+    "wp_inquiry_query"
+  ]) assert.ok(names.includes(name), `missing tool ${name}`);
+  for (const name of [
+    "wp_media_list", "wp_media_get", "wp_media_batch_import", "wp_media_alt_update", "wp_media_category_list",
+    "wp_package_list", "wp_package_get", "wp_package_update", "wp_package_pack_plugin",
+    "wp_inquiry_list", "wp_inquiry_get"
+  ]) assert.equal(names.includes(name), false, `legacy tool remains registered: ${name}`);
+  const resourceQuery = (await client.listTools()).tools.find(({ name }) => name === "wp_resource_query");
+  assert.match(JSON.stringify(resourceQuery?.inputSchema.properties?.target), /media-categories/);
+});

@@ -80,6 +80,10 @@ export interface ResourceQueryInput {
   status?: string;
   /** 可选资源 ID 白名单。 */
   include?: number[];
+  /** taxonomy 父级筛选；0 表示仅返回顶级术语。 */
+  parent?: number;
+  /** taxonomy 查询是否隐藏没有关联对象的空术语。 */
+  hideEmpty?: boolean;
 }
 
 /** 资源计数工具输入。 */
@@ -490,6 +494,8 @@ function buildResourceQuery(
     search: input.search,
     status: input.status,
     include: input.include?.join(","),
+    parent: input.parent,
+    hide_empty: input.hideEmpty,
     page: pagination?.page,
     per_page: pagination?.perPage,
     context: editContext ? "edit" : undefined
@@ -670,6 +676,10 @@ export async function countResource(client: WordPressClient, input: ResourceCoun
   }
   assertPerPage(input.perPage);
   assertUniquePositiveIds(input.include, "Include");
+  if (input.target.type === "post" && (input.parent !== undefined || input.hideEmpty !== undefined)) {
+    throw new Error("Post resource queries do not support parent or hideEmpty.");
+  }
+  assertOptionalNonNegativeId(input.parent, "Parent");
   const perPage = input.perPage ?? 100;
   const result = await client.request<WordPressResourceEntity[]>({
     method: "GET",
@@ -691,6 +701,11 @@ export async function listResource(client: WordPressClient, input: ResourceListI
   if (input.page !== undefined) assertPositiveId(input.page, "Page");
   assertPerPage(input.perPage);
   assertUniquePositiveIds(input.include, "Include");
+  if (input.target.type === "post" && (input.parent !== undefined || input.hideEmpty !== undefined)) {
+    throw new Error("Post resource queries do not support parent or hideEmpty.");
+  }
+  assertOptionalNonNegativeId(input.parent, "Parent");
+  if (input.hideEmpty !== undefined && typeof input.hideEmpty !== "boolean") throw new Error("hideEmpty must be a boolean.");
   if (input.outputFile !== undefined && input.outputFile.trim().length === 0) throw new Error("Resource JSON outputFile must not be blank.");
   if (input.overwrite !== undefined && input.outputFile === undefined) throw new Error("Resource JSON overwrite requires outputFile.");
   if (input.exportOnly !== undefined && typeof input.exportOnly !== "boolean") throw new Error("exportOnly must be a boolean.");
@@ -840,7 +855,7 @@ export async function queryResource(
   if (input.operation === "count") {
     if (input.id !== undefined || input.context !== undefined || input.page !== undefined || input.outputFile !== undefined
       || input.exportOnly !== undefined || input.overwrite !== undefined) {
-      throw new Error("Resource count accepts only target, search, status, include, and perPage query fields.");
+      throw new Error("Resource count accepts only target, search, status, include, parent, hideEmpty, and perPage query fields.");
     }
     return countResource(client, input);
   }
@@ -852,7 +867,8 @@ export async function queryResource(
   }
   if (input.operation === "get") {
     if (input.id === undefined) throw new Error("Resource get requires id.");
-    if (input.search !== undefined || input.status !== undefined || input.include !== undefined || input.page !== undefined
+    if (input.search !== undefined || input.status !== undefined || input.include !== undefined || input.parent !== undefined
+      || input.hideEmpty !== undefined || input.page !== undefined
       || input.perPage !== undefined || input.outputFile !== undefined || input.exportOnly !== undefined || input.overwrite !== undefined) {
       throw new Error("Resource get accepts only target, id, and context query fields.");
     }

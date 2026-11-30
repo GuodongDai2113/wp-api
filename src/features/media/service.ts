@@ -82,129 +82,6 @@ export async function batchImportMedia(client: WordPressClient, input: MediaBatc
     ...(failed ? { next: "Check failed items against the media library before retrying: timeouts or cleanup failures may leave attachments. Do not re-import successful items." } : {}) };
 }
 
-/** Jelly Editor 媒体分类的分页查询条件。 */
-export interface MediaCategoryListInput {
-  /** 页码，从 1 开始。 */
-  page?: number;
-  /** 每页条数，默认 20，最大 100。 */
-  perPage?: number;
-  /** 分类名称搜索文本。 */
-  search?: string;
-  /** 父分类 ID；0 仅查询顶级分类。 */
-  parent?: number;
-  /** 是否隐藏未分配附件的分类；默认 false。 */
-  hideEmpty?: boolean;
-}
-
-/** 媒体分类的可写字段。 */
-export interface MediaCategoryData {
-  /** 分类名称；创建必填，更新时不得为空。 */
-  name?: string;
-  /** 分类别名。 */
-  slug?: string;
-  /** 分类描述；空字符串清空。 */
-  description?: string;
-  /** 父分类 ID；0 设置为顶级分类。 */
-  parent?: number;
-}
-
-/** 创建媒体分类的输入。 */
-export interface MediaCategoryCreateInput {
-  /** 创建字段，必须包含非空 name。 */
-  data: MediaCategoryData;
-}
-
-/** 读取媒体分类的输入。 */
-export interface MediaCategoryGetInput {
-  /** 正安全整数分类 ID。 */
-  categoryId: number;
-}
-
-/** 更新媒体分类的输入。 */
-export interface MediaCategoryUpdateInput extends MediaCategoryGetInput {
-  /** 仅包含需要修改的分类字段。 */
-  data: MediaCategoryData;
-}
-
-/** 删除媒体分类的输入；不会删除附件文件。 */
-export interface MediaCategoryDeleteInput extends MediaCategoryGetInput {
-  /** 分类不支持回收站，必须显式确认永久删除。 */
-  force: true;
-}
-
-/** 校验分类写入字段并保留清空描述和设置顶级分类的语义。 */
-function buildMediaCategoryData(data: MediaCategoryData, creating = false): Record<string, unknown> {
-  if (!data || typeof data !== "object" || Array.isArray(data)) throw new TypeError("Category data must be an object.");
-  const body: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(data)) {
-    if (!["name", "slug", "description", "parent"].includes(key)) throw new TypeError(`Unsupported category field: ${key}.`);
-    if (value === undefined) continue;
-    if (key === "parent") assertMediaParent(value);
-    else if (typeof value !== "string" || key === "name" && value.trim() === "") throw new TypeError(`Invalid category ${key}.`);
-    body[key] = value;
-  }
-  if (creating && !body.name) throw new TypeError("Category name is required.");
-  if (!Object.keys(body).length) throw new TypeError("Category update requires at least one field.");
-  return body;
-}
-
-/** 分页读取媒体分类，包括尚未分配附件的空分类。 */
-export async function listMediaCategories(client: WordPressClient, input: MediaCategoryListInput): Promise<ListResult> {
-  if (input.page !== undefined) assertPositiveId(input.page, "Category page");
-  assertPerPage(input.perPage);
-  if (input.parent !== undefined) assertMediaParent(input.parent);
-  if (input.search !== undefined && typeof input.search !== "string") throw new TypeError("Category search must be a string.");
-  if (input.hideEmpty !== undefined && typeof input.hideEmpty !== "boolean") throw new TypeError("Category hideEmpty must be a boolean.");
-  return client.request<unknown[]>({
-    method: "GET",
-    path: "wp/v2/media_category",
-    query: {
-      page: input.page ?? 1, per_page: input.perPage ?? 20, search: input.search,
-      parent: input.parent, hide_empty: input.hideEmpty ?? false
-    }
-  }).then(toListResult);
-}
-
-/** 按 ID 读取媒体分类；缺失插件或权限错误由远端明确返回。 */
-export async function getMediaCategory(client: WordPressClient, input: MediaCategoryGetInput): Promise<unknown> {
-  assertPositiveId(input.categoryId, "Category id");
-  return client.request<unknown>({
-    method: "GET",
-    path: `wp/v2/media_category/${input.categoryId}`
-  }).then((response) => response.data);
-}
-
-/** 创建媒体分类，名称必填，支持父子层级。 */
-export async function createMediaCategory(client: WordPressClient, input: MediaCategoryCreateInput): Promise<unknown> {
-  return client.request<unknown>({
-    method: "POST",
-    path: "wp/v2/media_category",
-    body: buildMediaCategoryData(input.data, true)
-  }).then((response) => response.data);
-}
-
-/** 更新指定媒体分类的名称、描述、别名或父分类。 */
-export async function updateMediaCategory(client: WordPressClient, input: MediaCategoryUpdateInput): Promise<unknown> {
-  assertPositiveId(input.categoryId, "Category id");
-  if (input.data?.parent === input.categoryId) throw new TypeError("A category cannot be its own parent.");
-  return client.request<unknown>({
-    method: "POST",
-    path: `wp/v2/media_category/${input.categoryId}`,
-    body: buildMediaCategoryData(input.data)
-  }).then((response) => response.data);
-}
-
-/** 永久删除媒体分类及其关联关系，不删除原媒体附件或文件。 */
-export async function deleteMediaCategory(client: WordPressClient, input: MediaCategoryDeleteInput): Promise<unknown> {
-  assertPositiveId(input.categoryId, "Category id");
-  if (input.force !== true) throw new TypeError("Category deletion requires force: true.");
-  return client.request<unknown>({
-    method: "DELETE",
-    path: `wp/v2/media_category/${input.categoryId}`,
-    query: { force: true }
-  }).then((response) => response.data);
-}
-
 /** 媒体列表的分页与筛选条件。 */
 export interface MediaListInput {
   /** 页码，从 1 开始。 */
@@ -267,6 +144,65 @@ export interface MediaDeleteInput {
   mediaId: number;
   /** 必须显式传 true；附件及其文件将永久删除。 */
   force: true;
+}
+
+/** 统一媒体查询工具的输入；operation 决定分页查询或读取单个附件。 */
+export type MediaQueryInput = MediaListInput & {
+  /** list 返回分页媒体列表，get 按附件 ID 返回单条记录。 */
+  operation: "list" | "get";
+  /** get 操作必填的附件 ID。 */
+  mediaId?: number;
+  /** get 操作的读取上下文。 */
+  context?: "view" | "edit";
+};
+
+/** 媒体批量更新中的单个条目。 */
+export interface MediaBatchUpdateItem extends MediaUpdateInput {}
+
+/** 统一媒体更新工具的输入，支持单条参数或批量 items，二者互斥。 */
+export interface MediaUpdateToolInput {
+  /** 单条更新的附件 ID。 */
+  mediaId?: number;
+  /** 单条更新的媒体字段。 */
+  data?: MediaDataInput;
+  /** 批量更新条目，最多 100 条。 */
+  items?: MediaBatchUpdateItem[];
+}
+
+/** 统一媒体删除工具的输入，支持单个 mediaId 或多个 mediaIds。 */
+export interface MediaDeleteToolInput {
+  /** 单条删除的附件 ID。 */
+  mediaId?: number;
+  /** 批量删除的附件 ID，最多 100 个。 */
+  mediaIds?: number[];
+  /** 必须显式确认永久删除附件及其文件。 */
+  force: true;
+}
+
+/** 批量媒体写入的逐项回执。 */
+export interface MediaMutationItemResult {
+  /** 输入中的零基索引。 */
+  index: number;
+  /** 当前附件 ID。 */
+  id: number;
+  /** 当前操作是否成功。 */
+  success: boolean;
+  /** 成功时返回的远端结果。 */
+  result?: unknown;
+  /** 失败时返回的有界错误信息。 */
+  error?: string;
+}
+
+/** 批量媒体写入汇总。 */
+export interface MediaMutationBatchResult {
+  /** 输入总数。 */
+  total: number;
+  /** 成功数量。 */
+  succeeded: number;
+  /** 失败数量。 */
+  failed: number;
+  /** 与输入顺序一致的逐项回执。 */
+  items: MediaMutationItemResult[];
 }
 
 /** 校验文章关联 ID，允许用 0 表示没有关联文章。 */
@@ -354,6 +290,69 @@ export async function deleteMedia(client: WordPressClient, input: MediaDeleteInp
     path: `wp/v2/media/${input.mediaId}`,
     query: { force: true }
   }).then((response) => response.data);
+}
+
+/** 根据 operation 统一执行媒体列表查询或单条读取。 */
+export async function queryMedia(client: WordPressClient, input: MediaQueryInput): Promise<unknown> {
+  if (input.operation === "list") {
+    if (input.mediaId !== undefined || input.context !== undefined) throw new TypeError("Media list does not accept mediaId or context.");
+    return listMedia(client, input);
+  }
+  if (input.operation === "get") {
+    if (input.mediaId === undefined) throw new TypeError("mediaId is required for media get.");
+    if ([input.page, input.perPage, input.search, input.include, input.exclude, input.parent, input.mediaType, input.mimeType, input.categories].some((value) => value !== undefined)) {
+      throw new TypeError("Media get accepts only mediaId and context query fields.");
+    }
+    return getMedia(client, { mediaId: input.mediaId, context: input.context });
+  }
+  throw new TypeError("Media query operation must be list or get.");
+}
+
+/** 执行单条或批量媒体元数据更新；批量模式逐项返回成功或失败回执。 */
+export async function updateMediaItems(client: WordPressClient, input: MediaUpdateToolInput): Promise<unknown> {
+  const hasSingle = input.mediaId !== undefined || input.data !== undefined;
+  const hasBatch = input.items !== undefined;
+  if (hasSingle === hasBatch) throw new TypeError("Provide either mediaId with data or items.");
+  if (hasSingle) {
+    if (input.mediaId === undefined || input.data === undefined) throw new TypeError("Single media update requires mediaId and data.");
+    return updateMedia(client, { mediaId: input.mediaId, data: input.data });
+  }
+  if (!Array.isArray(input.items) || input.items.length < 1 || input.items.length > 100) {
+    throw new TypeError("Media update items must contain 1 to 100 entries.");
+  }
+  const items: MediaMutationItemResult[] = [];
+  for (const [index, item] of input.items.entries()) {
+    try {
+      items.push({ index, id: item.mediaId, success: true, result: await updateMedia(client, item) });
+    } catch (error) {
+      items.push({ index, id: item.mediaId, success: false, error: (error instanceof Error ? error.message : "Media update failed.").slice(0, 1000) });
+    }
+  }
+  const succeeded = items.filter((item) => item.success).length;
+  return { total: items.length, succeeded, failed: items.length - succeeded, items } satisfies MediaMutationBatchResult;
+}
+
+/** 执行单个或批量媒体永久删除；批量模式逐项返回成功或失败回执。 */
+export async function deleteMediaItems(client: WordPressClient, input: MediaDeleteToolInput): Promise<unknown> {
+  if (input.force !== true) throw new TypeError("Media deletion requires force: true.");
+  const hasSingle = input.mediaId !== undefined;
+  const hasBatch = input.mediaIds !== undefined;
+  if (hasSingle === hasBatch) throw new TypeError("Provide either mediaId or mediaIds.");
+  if (hasSingle) return deleteMedia(client, { mediaId: input.mediaId as number, force: true });
+  assertUniquePositiveIds(input.mediaIds, "Media ids");
+  if (!input.mediaIds || input.mediaIds.length < 1 || input.mediaIds.length > 100) {
+    throw new TypeError("mediaIds must contain 1 to 100 unique IDs.");
+  }
+  const items: MediaMutationItemResult[] = [];
+  for (const [index, id] of input.mediaIds.entries()) {
+    try {
+      items.push({ index, id, success: true, result: await deleteMedia(client, { mediaId: id, force: true }) });
+    } catch (error) {
+      items.push({ index, id, success: false, error: (error instanceof Error ? error.message : "Media deletion failed.").slice(0, 1000) });
+    }
+  }
+  const succeeded = items.filter((item) => item.success).length;
+  return { total: items.length, succeeded, failed: items.length - succeeded, items } satisfies MediaMutationBatchResult;
 }
 
 /** 媒体上传工具接收的 MCP 风格输入。 */

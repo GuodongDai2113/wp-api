@@ -103,7 +103,7 @@ function hasExecutionError(toolName: WpApiToolName, value: unknown, requestedId?
   if (isResourceMutation) {
     return mutationReceipt(toolName.replace(/^wp_(resource|product)_/, "") as "create" | "update" | "delete", value, requestedId).execution === "unknown";
   }
-  return ["wp_seo_update", "wp_menu_create", "wp_menu_update", "wp_menu_delete"].includes(toolName) && Array.isArray(data.items)
+  return ["wp_seo_update", "wp_menu_create", "wp_menu_update", "wp_menu_delete", "wp_media_upload", "wp_media_update", "wp_media_delete"].includes(toolName) && Array.isArray(data.items)
     && ["failed", "unknown", "notExecuted"].some((key) => typeof data[key] === "number" && (data[key] as number) > 0);
 }
 

@@ -27,6 +27,14 @@ export interface InquiryGetInput {
   id: number;
 }
 
+/** 统一询价查询工具输入；operation 决定分页列表或单条读取。 */
+export type InquiryQueryInput = InquiryListInput & {
+  /** list 返回分页列表，get 按 ID 返回单条询价。 */
+  operation: "list" | "get";
+  /** get 操作必填的询价 ID。 */
+  id?: number;
+};
+
 /** 分页读取 Inquiry 非垃圾询价记录。 */
 export async function listInquiries(
   client: WordPressClient,
@@ -62,4 +70,20 @@ export async function getInquiry(
     path: `jelly-inquiry/v1/inquiries/${input.id}`
   });
   return result.data;
+}
+
+/** 根据 operation 统一执行询价列表查询或单条读取。 */
+export async function queryInquiries(client: WordPressClient, input: InquiryQueryInput): Promise<unknown> {
+  if (input.operation === "list") {
+    if (input.id !== undefined) throw new TypeError("Inquiry list does not accept id.");
+    return listInquiries(client, input);
+  }
+  if (input.operation === "get") {
+    if (input.id === undefined) throw new TypeError("id is required for inquiry get.");
+    if ([input.detail, input.search, input.page, input.perPage, input.startDate, input.endDate, input.orderBy, input.order].some((value) => value !== undefined)) {
+      throw new TypeError("Inquiry get accepts only id.");
+    }
+    return getInquiry(client, { id: input.id });
+  }
+  throw new TypeError("Inquiry query operation must be list or get.");
 }

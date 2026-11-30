@@ -419,14 +419,15 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
       title: "WordPress media attachment",
       description: "WordPress media attachment uploaded from a local bitmap; JPEG and PNG sources are converted to WebP before upload. Jelly Editor adds a hierarchical media_category taxonomy for organizing attachments when active.",
       remoteSchemaPath: "wp-json/wp/v2/media",
-      mcpTools: ["wp_media_batch_import", "wp_media_upload", "wp_media_list", "wp_media_get", "wp_media_update", "wp_media_delete", "wp_media_alt_update", "wp_media_category_list", "wp_media_category_get", "wp_media_category_create", "wp_media_category_update", "wp_media_category_delete", "wp_api_route"],
+      mcpTools: ["wp_media_query", "wp_media_upload", "wp_media_update", "wp_media_delete", "wp_api_route"],
       writeShape: {
         filePath: "required string; local .avif, .gif, .jpeg, .jpg, .png, or .webp path; JPEG/PNG upload as WebP",
         post: "optional non-negative safe integer for upload and each batch item; parent post ID in initial upload, 0 leaves unattached",
-        mediaId: "required positive attachment ID for get/update/delete/alt_update",
-        data: "wp_media_update: non-empty object with title, altText, caption, description, slug, post, categories; empty strings clear text; post=0 detaches parent",
+        mediaId: "positive attachment ID for query get, single update, or single delete",
+        mediaIds: "wp_media_delete batch mode: 1-100 unique positive attachment IDs",
+        items: "wp_media_upload: 1-100 upload objects; wp_media_update: 1-100 {mediaId,data} objects",
+        data: "wp_media_update single mode: non-empty object with title, altText, caption, description, slug, post, categories; empty strings clear text; post=0 detaches parent",
         categories: "Jelly Editor media category IDs; upload assigns them, update replaces all ([] clears), list matches any; REST field media_category",
-        categoryId: "category get/update/delete ID; create/update use data:{name?,slug?,description?,parent?}; create requires name; delete requires force:true and keeps media files",
         force: "wp_media_delete: required literal true; permanently deletes attachment and files",
         title: "string",
         altText: "string; mapped to REST alt_text; empty string clears it when updating",
@@ -450,16 +451,17 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         media_category: "integer[]; assigned Jelly Editor media category IDs, requires its REST-enabled taxonomy"
       },
       example: { filePath: "C:/content/product.jpg", title: "Product front view", altText: "Product front view" },
-      notes: ["JPEG and PNG are converted in memory to quality-85 WebP before any network request.", "GIF, AVIF, and existing WebP remain unchanged.", "The MCP upload tool intentionally rejects SVG and non-bitmap files.", "Use wp_media_alt_update with mediaId and altText to edit or clear an existing attachment's alt text.", "Jelly Editor registers media_category as an attachment-only hierarchical taxonomy; manage terms with wp_media_category_* and assign them through categories.", "Upload first, then reuse the returned id in content or taxonomy writes."]
+      notes: ["JPEG and PNG are converted in memory to quality-85 WebP before any network request.", "GIF, AVIF, and existing WebP remain unchanged.", "The MCP upload tool intentionally rejects SVG and non-bitmap files.", "Use wp_media_update with altText, including an empty string, to edit or clear attachment alt text.", "Manage media_category terms through wp_resource_* with target {type:'taxonomy',resource:'media-categories'}.", "Upload first, then reuse the returned id in content or taxonomy writes."]
     },
     "media-category": {
       name: "media-category",
       title: "Jelly Editor media category (media_category)",
       description: "Hierarchical Jelly Editor media_category taxonomy for organizing WordPress media library attachments. The taxonomy is registered for attachments, is not publicly queryable, and is exposed through the media_category REST base.",
       remoteSchemaPath: "wp-json/wp/v2/media_category",
-      mcpTools: ["wp_media_category_list", "wp_media_category_get", "wp_media_category_create", "wp_media_category_update", "wp_media_category_delete", "wp_media_list", "wp_media_upload", "wp_media_batch_import", "wp_media_update", "wp_api_route"],
+      mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_media_query", "wp_media_upload", "wp_media_update", "wp_api_route"],
       writeShape: {
-        categoryId: "required positive integer for get/update/delete",
+        target: "literal {type:'taxonomy',resource:'media-categories'} for every wp_resource_* operation",
+        id: "required positive term ID for get/update/delete",
         data: {
           name: "string; required when creating and must not be blank",
           slug: "string",
@@ -479,14 +481,14 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         meta: "object; registered term meta fields"
       },
       example: {
-        list: { page: 1, perPage: 20, parent: 0, hideEmpty: false },
-        create: { data: { name: "Product photos", slug: "product-photos", parent: 0 } },
+        list: { operation: "list", target: { type: "taxonomy", resource: "media-categories" }, page: 1, perPage: 20 },
+        create: { target: { type: "taxonomy", resource: "media-categories" }, data: { name: "Product photos", slug: "product-photos", parent: 0 } },
         assign: { mediaId: 42, data: { categories: [7] } }
       },
       notes: [
         "Requires Jelly Editor to be active; the taxonomy is registered only for attachments and is not public.",
         "Deleting a media category permanently removes the term and its attachment relationships; attachment files are not deleted.",
-        "Assign terms through wp_media_upload, wp_media_batch_import, or wp_media_update using categories[]; list media with categories[] to match any assigned term."
+        "Assign terms through wp_media_upload or wp_media_update using categories[]; list media with wp_media_query operation=list and categories[] to match any assigned term."
       ]
     },
     inquiry: {
@@ -494,7 +496,7 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
       title: "Jelly Inquiry submission",
       description: "Read-only Jelly Inquiry records stored in the jelly_form_submission table and exposed through jelly-inquiry/v1. The REST controller and MCP tools hide submissions marked as spam.",
       remoteSchemaPath: "wp-json/jelly-inquiry/v1/inquiries",
-      mcpTools: ["wp_inquiry_list", "wp_inquiry_get"],
+      mcpTools: ["wp_inquiry_query"],
       writeShape: {
         list: {
           search: "string; matches submission content, page title, or country",

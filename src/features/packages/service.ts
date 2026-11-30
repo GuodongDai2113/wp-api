@@ -1,6 +1,7 @@
 import { uploadPackageFile, activateTheme } from "./upload.js";
 import { toPackageListResult, type ListResult } from "../support/response.js";
 import type { WordPressClient } from "../../core/index.js";
+import { assertPerPage, assertPositiveId } from "../../mcp/support/validation.js";
 /** 管理 WordPress 插件与主题。 */
 
 /** MCP 软件包工具支持的软件包类型。 */
@@ -17,6 +18,10 @@ export interface PackageListInput {
   status?: WordPressPackageStatus;
   /** 可选的插件搜索文本；主题列表会忽略此字段。 */
   search?: string;
+  /** 列表页码，从 1 开始。 */
+  page?: number;
+  /** 每页软件包数量，范围 1 至 100。 */
+  perPage?: number;
 }
 
 /** 单个软件包读取工具的直接执行输入。 */
@@ -42,6 +47,14 @@ export interface PackageStatusMutationInput {
   /** 插件文件标识或主题 stylesheet 标识。 */
   package: string;
 }
+
+/** 统一软件包查询工具输入；operation 决定列表或单条查询。 */
+export type PackageQueryInput = PackageListInput & {
+  /** list 返回已安装软件包列表，get 返回指定软件包。 */
+  operation: "list" | "get";
+  /** get 操作必填的插件文件标识或主题 stylesheet。 */
+  package?: string;
+};
 
 /** WordPress 原生插件 REST 实体中本模块会使用的字段。 */
 export interface PluginEntity {
@@ -236,6 +249,13 @@ export async function listPackages(
   const packageType = validatePackageType(input.packageType);
   const query: Record<string, string> = {};
 
+  if (input.page !== undefined) {
+    assertPositiveId(input.page, "Package page");
+    query.page = String(input.page);
+  }
+  assertPerPage(input.perPage);
+  if (input.perPage !== undefined) query.per_page = String(input.perPage);
+
   if (input.status !== undefined) {
     if (input.status !== "active" && input.status !== "inactive") {
       throw new Error("status must be active or inactive.");
@@ -265,6 +285,25 @@ export async function getPackage(
     path: `wp/v2/${packageRoute(packageType)}/${packageName}`
   });
   return result.data;
+}
+
+/** 根据 operation 统一执行插件或主题列表查询和单条读取。 */
+export async function queryPackages(
+  client: WordPressClient,
+  input: PackageQueryInput
+): Promise<unknown> {
+  if (input.operation === "list") {
+    if (input.package !== undefined) throw new TypeError("Package list does not accept package.");
+    return listPackages(client, input);
+  }
+  if (input.operation === "get") {
+    if (input.package === undefined) throw new TypeError("package is required for package get.");
+    if (input.status !== undefined || input.search !== undefined || input.page !== undefined || input.perPage !== undefined) {
+      throw new TypeError("Package get does not accept list filters or pagination.");
+    }
+    return getPackage(client, { packageType: input.packageType, package: input.package });
+  }
+  throw new TypeError("Package query operation must be list or get.");
 }
 
 /** 执行本地 ZIP 软件包安装或更新共用的 Chufan 调用流程。 */
@@ -330,7 +369,7 @@ export async function deactivatePackage(
 ): Promise<PluginEntity> {
   const packageType = validatePackageType(input.packageType);
   if (packageType === "theme") {
-    throw new Error("Themes cannot be deactivated through wp_package_deactivate.");
+    throw new Error("Themes cannot be deactivated through wp_packages_deactivate.");
   }
 
   const packageName = validatePackageIdentifier(packageType, input.package);

@@ -5,7 +5,7 @@ import { queryResourceSeo, updateResourceSeo } from "../../features/seo/service.
 import { listMenus, deleteMenuItem } from "../../features/menus/service.js";
 import { listInquiries, getInquiry } from "../../features/inquiries/service.js";
 import { listPackages, activatePackage } from "../../features/packages/service.js";
-import { updateMediaAlt, listMediaCategories } from "../../features/media/service.js";
+import { updateMedia } from "../../features/media/service.js";
 import { getApiRoute } from "../../features/rest-api/service.js";
 import { MetadataCache } from "../../features/rest-api/cache/metadata-cache.js";
 import { createWordPressConnection, normalizeConnectionSiteUrl } from "../../connections/registry.js";
@@ -76,12 +76,17 @@ test("询价保留插件 namespace 与响应包装", async () => {
   assert.equal(requests[1].url.pathname, "/site/wp-json/jelly-inquiry/v1/inquiries/1");
 });
 
-test("附件替代文本允许清空，媒体分类分页保持稳定", async () => {
+test("附件替代文本允许清空，媒体分类通过通用资源分页", async () => {
   const { client, requests } = mockClient((_, index) => index === 0 ? jsonResponse({ id: 4, alt_text: "" }) : jsonResponse([], 200, [0, 0]));
-  assert.deepEqual(await updateMediaAlt(client, { mediaId: 4, altText: "" }), { id: 4, alt_text: "" });
+  assert.deepEqual(await updateMedia(client, { mediaId: 4, data: { altText: "" } }), { id: 4, alt_text: "" });
   assert.deepEqual(requestBody(requests[0]), { alt_text: "" });
-  assert.deepEqual((await listMediaCategories(client, {})).items, []);
+  const mediaCategories = { type: "taxonomy", resource: "media-categories" } as const;
+  const categoryResult = await listResource(client, { target: mediaCategories, parent: 0, hideEmpty: false });
+  assert.ok("items" in categoryResult);
+  assert.deepEqual(categoryResult.items, []);
   assert.equal(requests[1].url.pathname, "/site/wp-json/wp/v2/media_category");
+  assert.equal(requests[1].url.searchParams.get("parent"), "0");
+  assert.equal(requests[1].url.searchParams.get("hide_empty"), "false");
 });
 
 test("连接创建保留同源子目录覆盖和应用密码，拒绝跨源与查询串", async () => {
