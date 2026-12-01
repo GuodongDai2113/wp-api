@@ -14,6 +14,8 @@ import { createWordPressConnection, normalizeConnectionSiteUrl } from "../src/co
 const MAX_REQUEST_BYTES = 64 * 1024;
 /** 配置服务默认空闲退出时间。 */
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+/** 表单未填写 Chufan 共享密码时使用的默认值。 */
+const DEFAULT_CHUFAN_PASSWORD = "chufan-network";
 /** Vite 构建后的配置页面静态资源目录。 */
 const CONFIG_UI_DIRECTORY = fileURLToPath(new URL("./ui/", import.meta.url));
 /** 配置页面静态资源允许返回的 MIME 类型。 */
@@ -61,7 +63,7 @@ interface ClientFormInput {
   username: string;
   /** 新应用密码；编辑时允许省略以保留旧值。 */
   appPassword?: string;
-  /** 新 Chufan 共享密码；编辑时允许省略以保留旧值。 */
+  /** Chufan 共享密码；省略或留空时使用默认值。 */
   chufanPassword?: string;
   /** 编辑前的连接名称。 */
   originalName?: string;
@@ -85,9 +87,6 @@ function parseClientForm(value: unknown, allowMissingPassword: boolean): ClientF
   const chufanPassword = value.chufanPassword;
   if (!allowMissingPassword && (typeof password !== "string" || password.trim().length === 0)) {
     throw new Error("Application Password must be a non-empty string.");
-  }
-  if (!allowMissingPassword && (typeof chufanPassword !== "string" || chufanPassword.trim().length === 0)) {
-    throw new Error("Chufan Password must be a non-empty string.");
   }
   if (password !== undefined && typeof password !== "string") throw new Error("Application Password must be a string.");
   if (chufanPassword !== undefined && typeof chufanPassword !== "string") throw new Error("Chufan Password must be a string.");
@@ -262,15 +261,13 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
       if ((request.method === "POST" || request.method === "PUT") && requestUrl.pathname === "/api/clients") {
         const form = parseClientForm(await readJsonBody(request), request.method === "PUT");
         let appPassword = form.appPassword?.trim() ?? "";
-        let chufanPassword = form.chufanPassword?.trim() ?? "";
+        const chufanPassword = form.chufanPassword?.trim() || DEFAULT_CHUFAN_PASSWORD;
         const originalName = form.originalName ?? form.name;
-        if (request.method === "PUT" && (appPassword.length === 0 || chufanPassword.length === 0)) {
+        if (request.method === "PUT" && appPassword.length === 0) {
           const existing = await store.getClient(originalName);
           if (!existing) throw new Error(`Client "${originalName}" not found.`);
           if (appPassword.length === 0) appPassword = existing.appPassword;
-          if (chufanPassword.length === 0) chufanPassword = existing.chufanPassword;
         }
-        if (chufanPassword.length === 0) throw new Error("Chufan Password must be provided for a new client.");
         const saved = await store.saveClient({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword, chufanPassword }, originalName);
         sendJson(response, 200, saved);
         return;
@@ -297,14 +294,12 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
       if (request.method === "POST" && requestUrl.pathname === "/api/test") {
         const form = parseClientForm(await readJsonBody(request), true);
         let appPassword = form.appPassword?.trim() ?? "";
-        let chufanPassword = form.chufanPassword?.trim() ?? "";
-        if (form.originalName && (!appPassword || !chufanPassword)) {
+        const chufanPassword = form.chufanPassword?.trim() || DEFAULT_CHUFAN_PASSWORD;
+        if (form.originalName && !appPassword) {
           const existing = await store.getClient(form.originalName);
           if (!appPassword) appPassword = existing?.appPassword ?? "";
-          if (!chufanPassword) chufanPassword = existing?.chufanPassword ?? "";
         }
         if (!appPassword) throw new Error("Application Password must be provided for a connection test.");
-        if (!chufanPassword) throw new Error("Chufan Password must be provided for a connection test.");
         try {
           await createWordPressConnection({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword, chufanPassword }, undefined, { fetchImpl: options.fetchImpl, environment: options.environment }).client.request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
         } catch (error) {

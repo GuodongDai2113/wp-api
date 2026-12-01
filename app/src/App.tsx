@@ -279,10 +279,6 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-muted/40">
-      <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b bg-background/95 px-4 backdrop-blur sm:px-7">
-        <a href="https://jellydai.com" aria-label="访问 JellyDai 官网"><img className="w-28" src="/jellydai.png" alt="JellyDai" /></a>
-        <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground"><span className="hidden sm:inline">WP API</span><Badge variant="outline">配置中心</Badge></div>
-      </header>
 
       {notice && (
         <Alert variant={notice.isError ? "destructive" : "success"} className="fixed top-20 left-1/2 z-50 w-auto max-w-[calc(100%-2rem)] -translate-x-1/2 bg-background shadow-lg" role={notice.isError ? "alert" : "status"} aria-live="polite">
@@ -312,7 +308,7 @@ export function App() {
                 <FormField label="站点 URL" name="siteUrl" value={form.siteUrl} type="url" required placeholder="https://example.com" onChange={updateField} />
                 <FormField label="WordPress 用户名" name="username" value={form.username} required placeholder="editor" autoComplete="username" onChange={updateField} />
                 <FormField label="Application Password" name="appPassword" value={form.appPassword} type="password" optional={isEditing} description={isEditing ? "留空保留原密码" : "新增时必填"} placeholder="xxxx xxxx xxxx xxxx" autoComplete="new-password" onChange={updateField} />
-                <FormField label="Chufan Password" name="chufanPassword" value={form.chufanPassword} type="password" required={!isEditing} optional={isEditing} description={isEditing ? "留空保留原密码" : "新增时必填"} placeholder="Chufan API 共享密码" autoComplete="new-password" onChange={updateField} />
+                <FormField label="Chufan Password" name="chufanPassword" value={form.chufanPassword} type="password" optional description="控制插件密码" placeholder="chufan-network" autoComplete="new-password" onChange={updateField} />
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   <Button type="submit" disabled={isBusy || !token}>{pendingAction === "save" ? <LoaderCircle className="animate-spin" /> : <Save />}保存</Button>
                   <Button variant="outline" disabled={isBusy || !token} onClick={() => void testFormConnection()}>{pendingAction === "test-form" ? <LoaderCircle className="animate-spin" /> : <FlaskConical />}测试</Button>
