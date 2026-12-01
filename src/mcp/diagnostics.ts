@@ -25,8 +25,6 @@ export interface ToolDiagnostic {
   textBytes: number;
   /** structuredContent 序列化后的字节数。 */
   structuredBytes: number;
-  /** 成功写入的通用大型结果文件数量，不包括用户导出文件。 */
-  storedResults: number;
 }
 
 /** 使用异步上下文隔离同时执行的工具调用，避免跨站点计数混合。 */
@@ -34,7 +32,7 @@ const activeDiagnostic = new AsyncLocalStorage<ToolDiagnostic>();
 
 /** 累加当前调用的数值指标；未启用诊断时立即返回。 */
 export function recordDiagnostic(
-  field: "requests" | "upstreamMs" | "responseBytes" | "storedResults",
+  field: "requests" | "upstreamMs" | "responseBytes",
   amount: number
 ): void {
   const record = activeDiagnostic.getStore();
@@ -59,7 +57,7 @@ export async function measureToolCall<T>(
   const record: ToolDiagnostic = {
     event: "wp-api-cost", tool, completed: false, elapsedMs: 0,
     requests: 0, upstreamMs: 0, responseBytes: 0, resultBytes: null,
-    textBytes: 0, structuredBytes: 0, storedResults: 0
+    textBytes: 0, structuredBytes: 0
   };
   const started = performance.now();
   return activeDiagnostic.run(record, async () => {

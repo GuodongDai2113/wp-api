@@ -68,13 +68,19 @@ wp-api-config
 - Elementor：按 `pull → inspect → edit → push` 流程安全编辑本地页面文件。
 - 软件包：查询、安装、更新和启用插件或主题，并在本地打包。
 - Inquiry：通过 Jelly Inquiry 查询询盘列表与详情。
-- 大结果读取：超出内联限制的结果通过会话级引用按需读取。
+- 工具输出：agent 自主选择概览或完整模式，结果直接返回，不设输出大小或条数上限。
 
 具体工具参数及实时字段约束以 MCP 工具 schema、`wp_schema_query` 和 `wp_api_route` 的返回为准。
 
 `wp_schema_query` 查询本地业务模式目录：省略 `schema` 返回 `{ schemas: [...] }`；指定 `schema`（如 `product`）及 `section`（`overview`、`write`、`response`、`example`、`full`）获取所需片段，默认 `overview`。例如：`{ "schema": "product", "section": "write" }`。`src/features` 导出入口为 `schemaCatalog.queryWpSchema`，输入类型为 `SchemaQueryInput`。
 
-MCP 工具统一通过 `structuredContent.result` 返回结构化结果，不再提供旧输出模式。菜单项、媒体上传和询盘列表默认返回有界摘要；需要完整实体或询盘正文时显式指定 `detail: "full"`。菜单位置与全部菜单项只在显式请求时读取，正文链接查询固定返回最多 20 条及 `nextOffset`。Elementor 工作文件必须包含 `source.post_type`。
+MCP 工具统一通过 `structuredContent.result` 返回结构化结果。所有工具支持 `detail: "overview" | "full"`，由 agent 根据任务自主选择，默认概览。概览只精简字段，不按条数截断；完整模式直接返回请求范围内的全部结果，不再因超过 8 KiB 自动落盘。正文链接、REST 目录、Elementor 匹配省略 `limit` 时返回全部，显式指定时按需分页，不设 100 条上限。WordPress 上游分页、显式字段筛选及输入文件安全限制仍然有效。菜单位置与全部菜单项只在显式请求时读取。Elementor 工作文件必须包含 `source.post_type`。
+
+资源与媒体的 `get/list` 查询支持 `fields` 精确选择实体字段，例如 `fields: ["id", "title", "meta._product_sku"]`。显式字段优先于 `detail`，下推为 WordPress REST 的 `_fields` 参数，嵌套路径先请求顶层父字段，再在本地精确投影（兼容站点不识别嵌套 `_fields` 或忽略筛选），不改变导出文件；`count` 和 `exportOnly` 不接受 `fields`。默认概览按领域省略实体正文，不递归删除错误详情或嵌套业务对象中的同名字段。
+
+资源与媒体的默认列表概览使用固定字段预设，并通过 `_fields` 减少上游数据：文章保留定位、状态与分类，分类保留名称、层级与数量，媒体保留附件地址、类型、原图尺寸和关联信息。默认列表不包含其他自定义字段或媒体派生图片集合；需要时使用 `fields` 或 `detail: "full"`。详情查询不套用列表预设。
+
+资源与媒体列表的 `pagination` 额外包含 `page`、`returned`、`hasMore`、`nextPage` 和 `complete`。`complete` 表示本次响应包含全部匹配记录；最后一页的 `hasMore: false` 不代表已取得前面的记录。`omittedFields` 只描述概览省略的实体字段，与分页是否完整无关。
 
 ## 常用环境变量
 
@@ -87,10 +93,9 @@ MCP 工具统一通过 `structuredContent.result` 返回结构化结果，不再
 | `WP_API_DB_PASSWORD` | 数据库密码，必须配置，可显式留空 |
 | `WP_API_ALLOWED_LOCAL_ROOTS` | 允许读写的本地根目录；Windows 使用分号分隔 |
 | `WP_API_TOOL_GROUPS` | 按需启用工具组：`resources,menus,seo,media,elementor,packages,inquiry`；SEO 正文链接工具归入 `seo` |
+| `WP_API_DIAGNOSTICS` | 设为 `1` 时向 stderr 输出每次工具调用的请求次数、上游响应字节数及工具结果字节数，不记录正文或凭据；字节数不等于模型 token 数 |
 | `WP_API_METADATA_TTL_MS` | 公共 REST 元数据缓存时间 |
-| `WP_API_RESULT_DIR` | 大结果文件目录 |
-| `WP_API_RESULT_TTL_MS` | 大结果有效期 |
-| `WP_API_RESULT_MAX_BYTES` | 大结果目录容量上限 |
+| `WP_API_RESULT_DIR` | Elementor 工作文件目录 |
 
 不设置 `WP_API_TOOL_GROUPS` 时启用全部工具；空字符串只启用基础工具。
 
@@ -141,6 +146,8 @@ npm run dev:app
 ```bash
 npm run start:app
 ```
+
+已配置连接的站点可执行只读实测（先构建服务端）：`node scripts/test-live-context.mjs <hostname>`。脚本只允许目标站点的 GET 请求，对比完整、概览和精确字段结果，统计上游及结构化结果字节数；报告写入 `.wp-api-results`，不保存正文或凭据。空集合不代表验证了有数据时的行为；动态渲染 HTML 不适合作为跨请求逐字一致性的依据，编辑内容以 `context: "edit"` 下的 `content.raw` 校验。
 
 新增或修改函数、属性和类时，需要提供完整的中文注释。
 

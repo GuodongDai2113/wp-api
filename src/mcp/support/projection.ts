@@ -10,10 +10,10 @@ export interface ResourceProjectionInput {
 export function resolveProjection(input: ResourceProjectionInput, defaults: readonly string[], defaultDetail: "summary" | "full"): string[] | undefined {
   if (input.detail !== undefined && input.detail !== "summary" && input.detail !== "full") throw new TypeError("detail must be summary or full.");
   if (input.fields !== undefined) {
-    if (!Array.isArray(input.fields) || input.fields.length === 0 || input.fields.length > 50
+    if (!Array.isArray(input.fields) || input.fields.length === 0
       || input.fields.some((field) => typeof field !== "string" || !/^[a-zA-Z_][a-zA-Z0-9_-]*(\.[a-zA-Z_][a-zA-Z0-9_-]*)*$/.test(field)
         || field.split(".").some((part) => ["__proto__", "prototype", "constructor"].includes(part)))) {
-      throw new TypeError("fields must contain 1 to 50 safe dot-separated object field paths.");
+      throw new TypeError("fields must contain one or more safe dot-separated object field paths.");
     }
     return [...new Set(input.fields)];
   }
@@ -50,3 +50,13 @@ export function projectResource<T extends Record<string, unknown>>(entity: T, fi
   return output as T;
 }
 /** 处理 MCP 结果字段投影。 */
+
+
+/**
+ * 将本地精确路径转换为上游顶层字段集合。
+ * 部分站点的 REST 扩展只识别顶层 _fields，直接发送嵌套路径会漏掉整个对象；
+ * 先读取父对象，再由 projectResource 精确筛选子字段，避免静默丢失尺寸或 meta。
+ */
+export function toRestFields(fields: readonly string[] | undefined): string | undefined {
+  return fields ? [...new Set(fields.map((field) => field.split(".")[0]))].join(",") : undefined;
+}

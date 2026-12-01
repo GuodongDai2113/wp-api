@@ -701,9 +701,9 @@ function subtreeContainsElementId(element: ElementorElement, elementId: string):
 
 /** 读取 inspect 的结果数量上限。 */
 function readInspectLimit(input: ElementorToolInput): number {
-  const value = input.limit ?? 20;
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > 100) {
-    throw new Error("limit must be an integer between 1 and 100.");
+  const value = input.limit ?? Number.MAX_SAFE_INTEGER;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
+    throw new Error("limit must be a positive safe integer.");
   }
   return value;
 }

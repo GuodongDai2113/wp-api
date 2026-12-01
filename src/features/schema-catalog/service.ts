@@ -24,6 +24,8 @@ export type WpSchemaSection = typeof WP_SCHEMA_SECTIONS[number];
 
 /** 本地模式目录工具接收的输入。 */
 export interface SchemaQueryInput {
+  /** 概览返回说明，完整模式在未指定片段时返回完整定义。 */
+  detail?: "overview" | "full";
   /** 要查询的模式名称；省略时返回全部可用模式摘要。 */
   schema?: string;
   /** 要返回的最小模式片段；默认只返回概览。 */
@@ -610,7 +612,7 @@ export function queryWpSchema(
       throw new TypeError("section requires a schema name.");
     }
     return {
-      schemas: WP_SCHEMA_NAMES.map((name) => ({
+      schemas: WP_SCHEMA_NAMES.map((name) => input.detail === "full" ? SCHEMA_CATALOG[name] : ({
         name,
         title: SCHEMA_CATALOG[name].title,
         remoteSchemaPath: SCHEMA_CATALOG[name].remoteSchemaPath
@@ -625,7 +627,7 @@ export function queryWpSchema(
   }
 
   const definition = SCHEMA_CATALOG[input.schema];
-  const section = input.section ?? "overview";
+  const section = input.section ?? input.detail ?? "overview";
   if (section === "full") {
     return definition;
   }

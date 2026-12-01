@@ -11,7 +11,6 @@ import { readBoundedJsonFileWithMetadata, writeJsonFileAtomically, readJsonObjec
 import { readLocalFileWithinLimit } from "../../features/support/files/binary.js";
 import { forEachDynamicPage } from "../../features/support/pagination.js";
 import { compactObject } from "../../features/support/objects.js";
-import { ManagedResultStore } from "../../features/results/storage/store.js";
 import { WordPressClient, WordPressError } from "../../core/index.js";
 import { mockClient, jsonResponse, requestBody } from "./helpers.js";
 
@@ -120,11 +119,7 @@ test("文件工作流保留有界读取、排他发布及摘要并发保护", as
   await writeFile(file, "[]");
   await assert.rejects(writeJsonFileAtomically({ outputFile: file, value: {}, overwrite: true, expectedExistingSha256: original.sha256 }), /changed before atomic replacement/);
   assert.equal(await readFile(file, "utf8"), "[]");
-  const store = new ManagedResultStore({ resultDirectory: directory });
-  const saved = await store.put(JSON.stringify([{ id: 1 }, { id: 2 }]));
-  assert.deepEqual((await store.read({ resultId: saved.resultId, limit: 1 })).items, [{ id: 1 }]);
-  await writeFile(saved.file_path, "[]");
-  await assert.rejects(store.read({ resultId: saved.resultId }), /result_file_unavailable/);
+
 });
 
 test("资源、SEO 和菜单 JSON 批量请求使用独立 query，导出文件保持可回导形状", async (t) => {

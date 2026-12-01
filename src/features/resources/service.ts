@@ -1,3 +1,4 @@
+import { projectResource, resolveProjection, toRestFields } from "../../mcp/support/projection.js";
 import { toListResult, type Pagination } from "../support/response.js";
 import { forEachDynamicPage } from "../support/pagination.js";
 import { compactObject } from "../support/objects.js";
@@ -94,6 +95,8 @@ export interface ResourceCountInput extends ResourceQueryInput {
 
 /** 资源列表工具输入。 */
 export interface ResourceListInput extends ResourceQueryInput {
+  /** 精确实体字段路径，下推到 REST _fields 并在本地兜底投影，不影响导出。 */
+  fields?: string[];
   /** 当前内联结果页码。 */
   page?: number;
   /** 当前内联结果每页条目数。 */
@@ -108,6 +111,8 @@ export interface ResourceListInput extends ResourceQueryInput {
 
 /** 单个资源读取工具输入。 */
 export interface ResourceGetInput {
+  /** 精确实体字段路径，下推到 REST _fields 并在本地兜底投影，不影响导出。 */
+  fields?: string[];
   /** 要读取的判别资源目标。 */
   target: ResourceTarget;
   /** 要读取的正安全整数资源 ID。 */
@@ -694,6 +699,8 @@ export async function countResource(client: WordPressClient, input: ResourceCoun
 
 /** 查询一页资源并可全量导出；仅导出模式跳过预览请求，保留完整可回导字段。 */
 export async function listResource(client: WordPressClient, input: ResourceListInput): Promise<ResourceListResult | ResourceExportOnlyResult> {
+  const fields = resolveProjection({ fields: input.fields }, [], "full");
+  if (input.exportOnly && fields) throw new TypeError("fields requires an inline result.");
   const config = getResourceTargetConfig(input.target);
   if (input.target.type === "taxonomy" && input.status !== undefined) {
     throw new Error("Taxonomy resource queries do not support status.");
@@ -717,16 +724,18 @@ export async function listResource(client: WordPressClient, input: ResourceListI
     query: {
       ...buildResourceQuery(input),
       page: input.page,
-      per_page: input.perPage
+      per_page: input.perPage,
+      _fields: toRestFields(fields)
     }
   }).then(toListResult);
-  const response: ResourceListResult = { items: result.items, pagination: result.pagination };
+  const response: ResourceListResult = { items: result.items.map((item) => projectResource(item, fields)), pagination: result.pagination };
   if (input.outputFile !== undefined) response.export = await exportResourceJson(client, input);
   return response;
 }
 
 /** 按 ID 和可选编辑上下文读取单个资源，拒绝未知上下文，保留原始 Meta 值。 */
 export async function getResource(client: WordPressClient, input: ResourceGetInput): Promise<WordPressResourceEntity> {
+  const fields = resolveProjection({ fields: input.fields }, [], "full");
   assertPositiveId(input.id, "Resource id");
   if (input.context !== undefined && input.context !== "view" && input.context !== "edit") {
     throw new TypeError("context must be view or edit.");
@@ -734,8 +743,8 @@ export async function getResource(client: WordPressClient, input: ResourceGetInp
   return client.request<WordPressResourceEntity>({
     method: "GET",
     path: `wp/v2/${getResourceTargetConfig(input.target).route}/${input.id}`,
-    query: input.context ? { context: input.context } : undefined
-  }).then((response) => response.data);
+    query: { context: input.context, _fields: toRestFields(fields) }
+  }).then((response) => projectResource(response.data, fields));
 }
 
 /** 创建单个资源。 */
@@ -853,6 +862,7 @@ export async function queryResource(
   input: ResourceQueryToolInput
 ): Promise<ResourceCountResult | ResourceListResult | ResourceExportOnlyResult | WordPressResourceEntity> {
   if (input.operation === "count") {
+    if (input.fields !== undefined) throw new TypeError("fields is not supported for count.");
     if (input.id !== undefined || input.context !== undefined || input.page !== undefined || input.outputFile !== undefined
       || input.exportOnly !== undefined || input.overwrite !== undefined) {
       throw new Error("Resource count accepts only target, search, status, include, parent, hideEmpty, and perPage query fields.");
@@ -872,7 +882,7 @@ export async function queryResource(
       || input.perPage !== undefined || input.outputFile !== undefined || input.exportOnly !== undefined || input.overwrite !== undefined) {
       throw new Error("Resource get accepts only target, id, and context query fields.");
     }
-    return getResource(client, { target: input.target, id: input.id, context: input.context });
+    return getResource(client, { target: input.target, id: input.id, context: input.context, fields: input.fields });
   }
   throw new TypeError("operation must be count, list, or get.");
 }

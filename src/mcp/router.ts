@@ -1,6 +1,7 @@
+import { getQueryOverviewFields } from "./support/query-projection.js";
+import { resolveProjection } from "./support/projection.js";
 import { loadEnvironmentConfig } from "../config/environment.js";
 import { createDiagnosticFetch } from "../connections/diagnostic-fetch.js";
-import { getResultStore, type ResultReadInput } from "../features/results/storage/store.js";
 import { getMetadataCache } from "../features/rest-api/cache/metadata-cache.js";
 import { mkdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
@@ -77,7 +78,6 @@ import {
 
 /** wp-api MCP 服务支持的全部工具名称。 */
 export const WP_API_TOOL_NAMES = [
-  "wp_result_read",
   "wp_client_query",
   "wp_schema_query",
   "wp_api_route",
@@ -126,13 +126,9 @@ export interface WpApiToolContext extends WordPressConnectionContext {
   metadataTtlMs?: number;
   /** 启动时启用的领域组；省略保留全部，空数组仅保留基础工具。 */
   toolGroups?: string[];
-  /** 通用结果有效期毫秒数，默认一小时，惰性清理。 */
-  resultTtlMs?: number;
-  /** 专用目录内版本化托管结果的总容量字节数，默认 128 MiB，跨会话共享。 */
-  resultMaxBytes?: number;
   /** 在默认工作目录之外，额外允许 MCP 工具读取或写入的本地目录。 */
   allowedLocalRoots?: string[];
-  /** 超过内联阈值的 MCP 结果保存目录；默认使用当前工作目录下的 .wp-api-results。 */
+  /** Elementor 工作文件保存目录；默认使用当前工作目录下的 .wp-api-results。 */
   resultDirectory?: string;
   /** Elementor data 的最大紧凑 JSON 字节数；默认 100 MiB。 */
   maxElementorDataBytes?: number;
@@ -476,12 +472,28 @@ export async function executeWpApiTool(
     throw new Error(`Unknown MCP tool: ${String(toolName)}`);
   }
 
-  const validatedInput = await validateToolLocalPaths(toolName, input, context);
+  if (input.detail !== undefined && !["overview", "full", "summary"].includes(String(input.detail))) {
+    throw new TypeError("detail must be overview or full.");
+  }
+  if (input.fields !== undefined) {
+    if (!["wp_resource_query", "wp_media_query"].includes(toolName)
+      || !["get", "list"].includes(String(input.operation)) || input.exportOnly === true) {
+      throw new TypeError("fields requires resource/media get or list with an inline result.");
+    }
+    resolveProjection({ fields: input.fields as string[] }, [], "full");
+  }
+  // 兼容领域服务原有的 summary 名称；无详情参数的工具在交付层生成概览。
+  const { detail, ...domainInput } = input;
+  const overviewFields = getQueryOverviewFields(toolName, input);
+  if (overviewFields) domainInput.fields = overviewFields;
+  const projectionTools = ["wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_menu_query", "wp_media_upload", "wp_inquiry_query"];
+  if (toolName === "wp_api_route") domainInput.detail = detail;
+  else if (projectionTools.includes(toolName) && input.jsonFile === undefined && (toolName !== "wp_menu_query" || input.operation === "get")) domainInput.detail = detail === "full" ? "full" : "summary";
+  if (toolName === "wp_schema_query") domainInput.detail = detail;
+  const validatedInput = await validateToolLocalPaths(toolName, domainInput, context);
   switch (toolName) {
     case "wp_client_query":
       return queryStoredClients(validatedInput as unknown as StoredClientQueryInput, context);
-    case "wp_result_read":
-      return getResultStore(context).read(validatedInput as unknown as ResultReadInput);
     case "wp_schema_query":
       return queryWpSchema(validatedInput as SchemaQueryInput);
     case "wp_api_route": {

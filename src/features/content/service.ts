@@ -91,8 +91,8 @@ export async function manageLink(
   const route = getPostResourceRoute(input.resource);
   if ((input.offset !== undefined || input.limit !== undefined) && input.action !== "list") throw new TypeError("offset/limit are only supported for link list.");
   const offset = input.offset ?? 0;
-  const limit = input.limit ?? 20;
-  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new TypeError("Invalid link offset/limit.");
+  const limit = input.limit ?? Number.MAX_SAFE_INTEGER;
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1) throw new TypeError("Invalid link offset/limit.");
   if (input.action === "add" && (!input.text || !input.href)) {
     throw new Error("Link add requires text and href.");
   }

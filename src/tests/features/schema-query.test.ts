@@ -48,7 +48,7 @@ test("MCP 注册与调用仅使用新工具和 schema 参数，保留基础工�
   assert.equal(tools.some(({ name }) => name === "wp_structure_get"), false);
   const tool = tools.find(({ name }) => name === "wp_schema_query");
   assert.ok(tool);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties ?? {}).sort(), ["schema", "section"]);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties ?? {}).sort(), ["detail", "schema", "section"]);
   assert.equal(tool.annotations?.readOnlyHint, true);
   assert.equal(tool.annotations?.openWorldHint, false);
   assert.match(client.getInstructions() ?? "", /wp_schema_query/);

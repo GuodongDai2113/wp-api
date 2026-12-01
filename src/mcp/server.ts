@@ -1,6 +1,6 @@
+import { resolveProjection } from "./support/projection.js";
 import { measureToolCall } from "./diagnostics.js";
 import { toToolResult } from "./result-presenter.js";
-import { getResultStore } from "../features/results/storage/store.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
@@ -81,8 +81,6 @@ const outputSchema = {
 
 /** 所有 MCP 工具的副作用、幂等性和外部交互提示。 */
 export const WP_API_TOOL_ANNOTATIONS = {
-  /** 只读本会话签发的本地结果，不访问 WordPress。 */
-  wp_result_read: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   wp_client_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   wp_schema_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   wp_api_route: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -238,7 +236,9 @@ function createToolCallback(toolName: WpApiToolName, context: WpApiToolContext) 
     toolName,
     await executeWpApiTool(toolName, input, context),
     context,
-    typeof input.id === "number" ? input.id : undefined
+    typeof input.id === "number" ? input.id : undefined,
+    input.detail === "full" ? "full" : "overview",
+    input
     ); } catch (error) {
       const failure = toolError(error);
       return { isError: true, content: [{ type: "text" as const, text: JSON.stringify(failure) }] };
@@ -270,7 +270,7 @@ function registerElementorTool(
 
 /** 在 MCP server 上注册 wp-api 的全部工具。 */
 export function registerWpApiTools(server: McpServer, context: WpApiToolContext = {}): void {
-  // 每次注册获得独立上下文，同一个外部配置对象不能导致两个服务器共享结果 ID。
+  // 每次注册获得独立上下文，避免不同服务器共享元数据缓存。
   context = { ...context };
   validateToolGroups(context.toolGroups);
   getMetadataCache(context);
@@ -285,30 +285,19 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       /** 只过滤工具名称，不改变回调输入或绑定。 */
       return (...[name, definition, callback]: Parameters<typeof registerTool>) => {
         if (isToolEnabled(name, context.toolGroups)) {
-          return registerTool.call(originalServer, name, definition, callback);
+          return registerTool.call(originalServer, name, {
+            ...definition,
+            inputSchema: {
+              ...definition.inputSchema,
+              /** 由 agent 选择概览或完整输出，不限制响应大小。 */
+              detail: z.enum(["overview", "full"]).optional().describe("Choose overview (default) for concise fields or full for the complete requested result. No output byte or item caps. Explicit filters and upstream pagination still apply.")
+            }
+          }, callback);
         }
         return undefined;
       };
     }
   });
-  getResultStore(context);
-  server.registerTool("wp_result_read", {
-    title: "Read a stored result slice",
-    description: "Read only a server-issued resultId. Objects default to field-name indexes; select fields or a JSON Pointer for values. Arrays return bounded slices with nextOffset; no paths accepted. Expired or unknown write results must be verified remotely, never blindly repeated.",
-    annotations: WP_API_TOOL_ANNOTATIONS.wp_result_read,
-    inputSchema: {
-      /** 仅接受当前会话生成的 ID。 */
-      resultId: z.string().uuid().describe("resultId from a stored tool response in this server session."),
-      /** 精确 RFC 6901 指针，默认根节点。 */
-      jsonPointer: z.string().max(512).optional().describe("RFC 6901 pointer, e.g. /items or /items/2/error. Default root."),
-      /** 只读取选中的对象字段；数组时作用于每项。 */
-      fields: z.array(nonBlankStringSchema).min(1).max(50).optional().describe("Object field paths; applied per array item. Omit to inspect object keys."),
-      /** 当前数组或对象键列表的起点。 */
-      offset: z.number().int().nonnegative().optional().describe("Zero-based array or key offset; default 0."),
-      /** 请求上限仍受字节预算控制。 */
-      limit: z.number().int().min(1).max(100).optional().describe("Maximum entries, default 20. Follow returned nextOffset; the byte budget may return fewer.")
-    }, outputSchema
-  }, createToolCallback("wp_result_read", context));
   server.registerTool(
     "wp_client_query",
     {
@@ -351,14 +340,14 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         apiPath: nonBlankStringSchema.optional().describe("REST path beginning with wp-json, for example wp-json, wp-json/wp/v2/posts, or wp-json/jelly-inquiry/v1/settings. Defaults to wp-json. The shorter wp/v2/posts form is also accepted."),
         search: nonBlankStringSchema.optional().describe("Case-insensitive route/namespace or selected argument/field name filter."),
         offset: z.number().int().nonnegative().optional().describe("Directory offset; default 0."),
-        limit: z.number().int().min(1).max(100).optional().describe("Directory page size; default 20."),
+        limit: z.number().int().min(1).optional().describe("Optional directory page size; omitted returns all entries."),
         detail: z.enum(["overview", "full"]).optional().describe("Default overview: no definitions. Full: exact selected definitions, or raw response without section."),
         /** 显式选择需要披露的目录，省略时只返回当前层级概览。 */
         section: z.enum(["routes", "arguments", "fields"]).optional().describe("routes: root directory; arguments/fields: specific apiPath directory. Omit for overview."),
         /** 按业务 HTTP 方法筛选参数，不改变读取元数据使用的 OPTIONS 方法。 */
         httpMethod: z.string().regex(/^[A-Za-z]+$/).optional().describe("Filter arguments by HTTP method, e.g. POST; not the metadata request method."),
         /** 精确选择顶层参数或字段，完整模式保留其所有嵌套约束。 */
-        names: z.array(nonBlankStringSchema).min(1).max(100).optional().describe("Exact top-level argument/field names. Combine with detail=full to read their complete nested definitions."),
+        names: z.array(nonBlankStringSchema).min(1).optional().describe("Exact top-level argument/field names. Combine with detail=full to read their complete nested definitions."),
         /** 后台约束变化后可强制刷新公共元数据；缓存不包含任何认证信息。 */
         refresh: z.boolean().optional().describe("Bypass the public metadata cache after schema changes or constraint errors."),
         /** 单字段完整定义内部的嵌套路径，返回完整子树及祖先约束。 */
@@ -373,10 +362,14 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     "wp_resource_query",
     {
       title: "Query WordPress resources",
-      description: "Count, list, or get one WordPress or Jelly Catalog resource. List mode can export every match to the same JSON object-array format accepted by batch update and create.",
+      description: "Count, list, or get one WordPress or Jelly Catalog resource. Overview lists return identity, status and taxonomy fields; use fields or full for custom data. List mode can export every match to the same JSON object-array format accepted by batch update and create.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_resource_query,
       inputSchema: {
         ...globalInputShape,
+        /** 精确选择返回实体字段，优先于概览和完整模式，不影响导出文件。 */
+        fields: z.array(z.string()).min(1).refine((fields) => {
+          try { resolveProjection({ fields }, [], "full"); return true; } catch { return false; }
+        }, "Use safe dot-separated field paths.").optional().describe("Exact entity fields for get/list, e.g. id, title, meta._product_sku. Overrides detail; does not filter exports."),
         /** 选择计数、分页列表或按 ID 读取。 */
         operation: z.enum(["count", "list", "get"]).describe("Query operation. count returns totals, list returns one page, and get returns one resource by id."),
         target: resourceTargetSchema,
@@ -410,7 +403,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       inputSchema: {
         ...globalInputShape,
         /** 默认返回有界回执；full 恢复完整实体。 */
-        detail: z.enum(["summary", "full"]).optional().describe("Single create only. Default summary returns a bounded receipt; full returns the complete entity."),
+
         target: resourceTargetSchema,
         data: resourceDataSchema.optional().describe("Single-create JSON object matching target.type. Mutually exclusive with jsonFile."),
         jsonFile: nonBlankStringSchema.optional().describe("Batch JSON file containing an array of {data, id?} objects. Mutually exclusive with data.")
@@ -429,7 +422,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       inputSchema: {
         ...globalInputShape,
         /** 默认返回有界回执；full 恢复完整实体。 */
-        detail: z.enum(["summary", "full"]).optional().describe("Single update only. Default summary returns a bounded receipt; full returns the complete entity."),
+
         target: resourceTargetSchema,
         id: z.number().int().positive().optional().describe("Single-update resource ID. Must be provided with data."),
         data: resourceDataSchema.optional().describe("Single-update JSON object matching target.type. Must be provided with id."),
@@ -449,7 +442,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       inputSchema: {
         ...globalInputShape,
         /** 默认返回有界回执；full 恢复完整实体。 */
-        detail: z.enum(["summary", "full"]).optional().describe("Single delete only. Default summary returns a bounded receipt; full returns the complete entity."),
+
         target: resourceTargetSchema,
         id: z.number().int().positive().optional().describe("Single-delete resource ID. Mutually exclusive with jsonFile."),
         jsonFile: nonBlankStringSchema.optional().describe("Batch JSON file containing an array of {id} objects. Mutually exclusive with id; duplicate IDs are rejected."),
@@ -475,7 +468,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         includeLocations: z.boolean().optional().describe("List-only. Default false."),
         includeItems: z.boolean().optional().describe("Get-only. False returns only the menu."),
         itemId: z.number().int().positive().optional().describe("Get-only menu item ID; membership is verified."),
-        detail: z.enum(["summary", "full"]).optional().describe("Get-only item detail; default summary."),
+
         allItems: z.boolean().optional().describe("Get-only. Aggregate all items when true; default false."),
         page: z.number().int().positive().optional().describe("List page or get item page."),
         perPage: z.number().int().min(1).max(100).optional().describe("List menu count or get item count per page.")
@@ -595,7 +588,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         resource: postResourceSchema,
         id: z.number().int().positive().describe("Resource ID."),
         offset: z.number().int().nonnegative().optional().describe("Zero-based result offset."),
-        limit: z.number().int().min(1).max(100).optional().describe("Maximum links; follow nextOffset."),
+        limit: z.number().int().min(1).optional().describe("Maximum links; follow nextOffset."),
         text: z.string().min(1).optional().describe("Optional exact anchor-text filter."),
         href: z.string().min(1).optional().describe("Optional exact URL filter.")
       },
@@ -665,10 +658,14 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     "wp_media_query",
     {
       title: "Query WordPress media",
-      description: "List filtered media with pagination or get one attachment by ID.",
+      description: "List filtered media with pagination or get one attachment by ID. Overview lists include URLs and original dimensions; use fields or full for custom data or generated sizes.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_media_query,
       inputSchema: {
         ...globalInputShape,
+        /** 精确选择返回实体字段，优先于概览和完整模式，不影响导出文件。 */
+        fields: z.array(z.string()).min(1).refine((fields) => {
+          try { resolveProjection({ fields }, [], "full"); return true; } catch { return false; }
+        }, "Use safe dot-separated field paths.").optional().describe("Exact entity fields for get/list, e.g. id, title, meta._product_sku. Overrides detail; does not filter exports."),
         /** 选择分页列表或按 ID 读取。 */
         operation: z.enum(["list", "get"]),
         /** get 操作必填的附件 ID。 */
@@ -755,7 +752,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         /** 单文件上传时使用的本地位图路径。 */
         filePath: z.string().min(1).optional().describe("Single local bitmap path; mutually exclusive with items."),
         /** 上传完成后按实际返回值裁剪回执，不改变上传及失败清理。 */
-        detail: z.enum(["summary", "full"]).optional().describe("Default summary returns attachment identity, URL, alt and classification fields; full returns the complete entity."),
+
         /** 创建附件时关联的文章 ID，0 表示不关联。 */
         post: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional().describe("Parent post ID set in the initial upload; 0 leaves it unattached."),
         /** 上传后立即随元数据设置的媒体分类 ID。 */
@@ -798,7 +795,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     context,
     "wp_elementor_inspect",
     "Inspect local Elementor data",
-    "Inspect a versioned local Elementor file without contacting WordPress. Return file hashes and tree statistics, resolve one JSON Pointer, or find a bounded set of elements by ID, widget type, or text.",
+    "Inspect a versioned local Elementor file without contacting WordPress. Return file hashes and tree statistics, resolve one JSON Pointer, or find matching elements by ID, widget type, or text.",
     {
       dataFile: nonBlankStringSchema.describe("Versioned local JSON file created by wp_elementor_pull."),
       jsonPointer: nonBlankStringSchema.optional().describe("RFC 6901 pointer from the file root, such as /data/0/settings/title. Cannot be combined with element filters."),
@@ -806,7 +803,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       widgetType: nonBlankStringSchema.optional().describe("Exact Elementor widgetType filter."),
       searchText: nonBlankStringSchema.optional().describe("Case-insensitive text search across each element's own fields, excluding descendants."),
       includeSubtree: z.boolean().optional().describe("Include the complete descendant tree for an exact elementId match. Defaults to false and requires elementId when true."),
-      limit: z.number().int().min(1).max(100).optional().describe("Maximum matched elements returned. Defaults to 20.")
+      limit: z.number().int().min(1).optional().describe("Optional matched element count; omitted returns all matches.")
     }
   );
 
@@ -851,7 +848,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         /** 列表搜索文本。 */
         search: z.string().optional().describe("Search submission content, page title, or country."),
         /** 摘要保留原有分页和定位字段，全文模式适合批量正文分析。 */
-        detail: z.enum(["summary", "full"]).optional().describe("Default summary omits submission content; full reads content in the same page without per-item calls. is_read does not mean processed."),
+
         /** 列表页码，从 1 开始。 */
         page: z.number().int().positive().optional().describe("Page number."),
         /** 每页询价数量，范围 1 至 100。 */

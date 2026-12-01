@@ -8,6 +8,5 @@ export * as menus from "./menus/index.js";
 export * as packages from "./packages/index.js";
 export * as resources from "./resources/index.js";
 export * as restApi from "./rest-api/index.js";
-export * as results from "./results/index.js";
 export * as seo from "./seo/index.js";
 export * as schemaCatalog from "./schema-catalog/index.js";

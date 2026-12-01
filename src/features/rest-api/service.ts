@@ -119,12 +119,12 @@ export function summarizeApiRouteIndex(
   if (input.offset !== undefined && (!Number.isInteger(input.offset) || input.offset < 0)) {
     throw new TypeError("offset must be a non-negative integer when provided.");
   }
-  if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 100)) {
-    throw new TypeError("limit must be an integer between 1 and 100 when provided.");
+  if (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || input.limit < 1)) {
+    throw new TypeError("limit must be a positive safe integer when provided.");
   }
   const search = input.search?.trim().toLowerCase() ?? "";
   const offset = input.offset ?? 0;
-  const limit = input.limit ?? 20;
+  const limit = input.limit ?? Number.MAX_SAFE_INTEGER;
   const matchingRoutes = Object.entries(routes)
     .map(([path, definition]): ApiRouteSummary => ({
       path,
@@ -213,8 +213,8 @@ function validateDisclosureInput(input: ApiRouteInput, requestPath: string): voi
   if (input.offset !== undefined && (!Number.isInteger(input.offset) || input.offset < 0)) {
     throw new TypeError("offset must be a non-negative integer when provided.");
   }
-  if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 100)) {
-    throw new TypeError("limit must be an integer between 1 and 100 when provided.");
+  if (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || input.limit < 1)) {
+    throw new TypeError("limit must be a positive safe integer when provided.");
   }
   if (input.section === "routes" && requestPath !== ""
     || (input.section === "arguments" || input.section === "fields") && requestPath === "") {
@@ -225,9 +225,9 @@ function validateDisclosureInput(input: ApiRouteInput, requestPath: string): voi
     throw new TypeError("httpMethod requires section arguments and an HTTP method such as POST.");
   }
   if (input.names !== undefined && ((input.section !== "arguments" && input.section !== "fields")
-    || !Array.isArray(input.names) || input.names.length === 0 || input.names.length > 100
+    || !Array.isArray(input.names) || input.names.length === 0
     || input.names.some((name) => typeof name !== "string" || name.trim() === ""))) {
-    throw new TypeError("names requires section arguments or fields and 1 to 100 non-blank exact names.");
+    throw new TypeError("names requires section arguments or fields and one or more non-blank exact names.");
   }
   if (requestPath !== "" && input.section === undefined
     && (input.search !== undefined || input.offset !== undefined || input.limit !== undefined)) {
@@ -261,7 +261,7 @@ function selectApiDefinitions(data: unknown, input: ApiRouteInput): unknown {
   const matching = entries.filter((entry) => (!input.names || input.names.includes(entry.name))
     && entry.name.toLowerCase().includes(search));
   const offset = input.offset ?? 0;
-  const limit = input.limit ?? 20;
+  const limit = input.limit ?? Number.MAX_SAFE_INTEGER;
   return {
     section: input.section,
     items: matching.slice(offset, offset + limit).map((entry) => ({
@@ -281,7 +281,7 @@ function describeApiOverview(data: unknown, input: ApiRouteInput, requestPath: s
   const root = isRecord(data) ? data : {};
   if (requestPath === "") {
     if (input.section === "routes" || input.search !== undefined || input.offset !== undefined || input.limit !== undefined) {
-      const { namespaces: _namespaces, ...directory } = summarizeApiRouteIndex(data, { ...input, limit: input.limit ?? 20 });
+      const { namespaces: _namespaces, ...directory } = summarizeApiRouteIndex(data, { ...input, limit: input.limit ?? Number.MAX_SAFE_INTEGER });
       return directory;
     }
     return {

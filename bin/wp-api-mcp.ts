@@ -40,9 +40,6 @@ try {
     metadataTtlMs: environment.WP_API_METADATA_TTL_MS === undefined ? undefined : Number(environment.WP_API_METADATA_TTL_MS),
     // 空字符串表示仅启用基础工具；未配置仍启用全部领域。
     toolGroups: environment.WP_API_TOOL_GROUPS === undefined ? undefined : environment.WP_API_TOOL_GROUPS.split(",").map((group) => group.trim()).filter(Boolean),
-    // 具体正整数限制由结果存储统一校验，不接受零值禁用容量保护。
-    resultTtlMs: environment.WP_API_RESULT_TTL_MS ? Number(environment.WP_API_RESULT_TTL_MS) : undefined,
-    resultMaxBytes: environment.WP_API_RESULT_MAX_BYTES ? Number(environment.WP_API_RESULT_MAX_BYTES) : undefined,
     allowedLocalRoots: readAllowedLocalRootsFromEnvironment(),
     resultDirectory: environment.WP_API_RESULT_DIR?.trim() || undefined,
     maxElementorDataBytes: readMaxElementorDataBytesFromEnvironment()

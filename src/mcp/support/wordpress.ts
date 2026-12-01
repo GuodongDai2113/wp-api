@@ -44,8 +44,6 @@ export interface WordPressBatchResponse {
 
 /** WordPress batch 子请求的规范化错误。 */
 export interface WordPressBatchError {
-  /** 错误码或消息超出有界摘要时显式标记。 */
-  truncated?: boolean;
   /** WordPress 错误码。 */
   code: string;
   /** 可供调用方展示的错误消息。 */
@@ -105,9 +103,8 @@ export function normalizeWordPressBatchError(
   const code = typeof body.code === "string" ? body.code : "wordpress_batch_item_failed";
   const message = typeof body.message === "string" ? body.message : fallbackMessage;
   return {
-    code: code.slice(0, 128),
-    message: message.slice(0, 512),
-    ...(code.length > 128 || message.length > 512 ? { truncated: true } : {}),
+    code,
+    message,
     status: typeof response.status === "number" ? response.status : 500
   };
 }
