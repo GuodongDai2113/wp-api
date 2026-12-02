@@ -6,6 +6,17 @@
 
 `wp_media_upload` 支持单文件或批量上传常见图片、PDF、视频（如 MP4、MOV、WebM）、音频、Office/OpenDocument 文档、文本和压缩包。支持中文路径与中文文件名，使用 multipart 传输。仅不超过 32 MiB 的 JPEG/PNG 图片尝试按既有尺寸规则压缩为 WebP，超出本地压缩预算或压缩失败则上传原文件；其他格式保持原始字节与扩展名。媒体工具仅使用 WordPress 原生媒体字段，不提供媒体分类参数。上传没有本地扩展名白名单或文件大小上限，未知扩展名也会发送给 WordPress；允许的格式、大小和权限由 WordPress 及服务器配置决定。
 
+## 站点设置
+
+站点设置调用示例：
+
+```json
+{"tool":"wp_settings_query","arguments":{"client":"example"}}
+{"tool":"wp_settings_update","arguments":{"client":"example","data":{"title":"新站点标题","posts_per_page":10}}}
+```
+
+设置工具需要当前连接具备管理站点设置的权限。更新的 `data` 必须是非空对象，使用 REST 原生字段名，仅提交要修改的字段；支持插件通过 REST 暴露的自定义设置，不提供任意 `wp_options` 读写。返回 WordPress 实际响应，值可能经过站点校验和规范化。通过 `wp_schema_query` 的 `schema: "settings"` 查看使用说明。接口方法遵循 [WordPress Settings 文档](https://developer.wordpress.org/rest-api/reference/settings/)。
+
 ## 环境要求
 
 - Node.js 20.19 或更高版本
@@ -65,6 +76,7 @@ wp-api-config
 - 结构查询：查看本地使用说明及站点实时 REST schema。
 - 资源：管理文章、页面、Jelly Catalog 商品及其分类，使用统一 JSON 对象数组完成批量导入、导出和更新。
 - 菜单：管理经典导航菜单、菜单项及主题位置。
+- 站点设置：`wp_settings_query` 读取 `/wp/v2/settings`，`wp_settings_update` 更新原生及插件通过 REST 暴露的设置。
 - SEO 与链接：管理 Rank Math REST meta 和正文链接。
 - 媒体：上传、压缩、查询和更新附件，并管理 Jelly Editor 媒体分类。
 - Elementor：按 `pull → inspect → edit → push` 流程安全编辑本地页面文件。
@@ -96,7 +108,7 @@ MCP 工具统一通过 `structuredContent.result` 返回结构化结果。所有
 | `WP_API_DB_USER` | 数据库用户名，必填 |
 | `WP_API_DB_PASSWORD` | 数据库密码，必须配置，可显式留空 |
 | `WP_API_ALLOWED_LOCAL_ROOTS` | 允许读写的本地根目录；Windows 使用分号分隔 |
-| `WP_API_TOOL_GROUPS` | 按需启用工具组：`resources,menus,seo,media,elementor,packages,inquiry`；SEO 正文链接工具归入 `seo` |
+| `WP_API_TOOL_GROUPS` | 按需启用工具组：`resources,menus,settings,seo,media,elementor,packages,inquiry`；SEO 正文链接工具归入 `seo` |
 | `WP_API_DIAGNOSTICS` | 设为 `1` 时向 stderr 输出每次工具调用的请求次数、上游响应字节数及工具结果字节数，不记录正文或凭据；字节数不等于模型 token 数 |
 | `WP_API_METADATA_TTL_MS` | 公共 REST 元数据缓存时间 |
 | `WP_API_RESULT_DIR` | Elementor 工作文件目录 |

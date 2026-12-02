@@ -2,6 +2,7 @@
 export const WP_API_SERVER_INSTRUCTIONS = `wp-api manages WordPress through native REST APIs and Jelly plugins. Products and product categories use Jelly Catalog, not WooCommerce.
 
 Connection and discovery:
+- Use wp_settings_query to read site settings and wp_settings_update with a non-empty data object to submit changed native REST setting names. Only REST-exposed settings are supported; use wp_schema_query schema=settings for usage or wp_api_route apiPath=/wp/v2/settings for live metadata.
 - Remote tools require an explicit saved client name as defined by their input schema. Reuse a known client; call wp_client_query with operation=list when the client is unknown, or operation=get when its connection details are needed. Credentials are managed separately with wp-api-config; never request or expose passwords in tool arguments.
 - siteUrl is an optional same-origin override, not a way to switch to another site. Local tools do not need a WordPress connection. wp_api_route uses a bare domain over HTTPS without saved credentials.
 - Use the task-specific tool directly when the client, target, and fields are known. Do not routinely chain client_list, schema query, count, list, and get. Use returned totals instead of a separate count when available.

@@ -81,6 +81,10 @@ const outputSchema = {
 
 /** 所有 MCP 工具的副作用、幂等性和外部交互提示。 */
 export const WP_API_TOOL_ANNOTATIONS = {
+  /** 设置读取只访问远端，不修改站点。 */
+  wp_settings_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  /** 设置更新覆盖指定字段，相同值可重复提交。 */
+  wp_settings_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   wp_client_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   wp_schema_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   wp_api_route: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -529,6 +533,42 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       outputSchema
     },
     createToolCallback("wp_menu_delete", context)
+  );
+
+  server.registerTool(
+    "wp_settings_query",
+    {
+      /** 设置读取工具的展示名称。 */
+      title: "Query WordPress settings",
+      /** 说明读取范围和认证权限要求。 */
+      description: "Read site settings through GET /wp/v2/settings. Requires permission to manage site settings; returns fields exposed by WordPress and active plugins.",
+      /** 声明只读工具行为。 */
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_settings_query,
+      /** 复用已保存连接与同源站点参数。 */
+      inputSchema: { ...globalInputShape },
+      outputSchema
+    },
+    createToolCallback("wp_settings_query", context)
+  );
+
+  server.registerTool(
+    "wp_settings_update",
+    {
+      /** 设置更新工具的展示名称。 */
+      title: "Update WordPress settings",
+      /** 说明部分更新及远端模式校验规则。 */
+      description: "Update site settings through POST /wp/v2/settings. Send only changed REST settings in data using native field names. WordPress validates permissions and values. Returns the server response.",
+      /** 声明具有覆盖语义的写入行为。 */
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_settings_update,
+      /** 更新参数与连接选择字段。 */
+      inputSchema: {
+        ...globalInputShape,
+        /** 非空设置对象，允许原生设置和插件公开的 JSON 字段。 */
+        data: z.record(z.unknown()).refine((value) => Object.keys(value).length > 0, "Provide at least one setting.").describe("Changed settings, e.g. {title: 'My site', posts_per_page: 10}. Use native REST names; omitted settings are not submitted.")
+      },
+      outputSchema
+    },
+    createToolCallback("wp_settings_update", context)
   );
 
   server.registerTool(

@@ -6,6 +6,7 @@ export const WP_SCHEMA_NAMES = [
   "category",
   "product-category",
   "menu",
+  "settings",
   "media",
   "media-category",
   "inquiry",
@@ -360,6 +361,26 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         "Deletion requires force=true.",
         "Use empty strings, empty arrays, 0, or string 0 according to each field's declared clearing value."
       ]
+    },
+    settings: {
+      /** 设置模式的固定标识。 */
+      name: "settings",
+      /** 模式展示标题。 */
+      title: "WordPress site settings",
+      /** 原生设置接口支持的操作范围。 */
+      description: "Read and partially update settings exposed by /wp/v2/settings.",
+      /** 用于查询目标站点实时字段的路径。 */
+      remoteSchemaPath: "/wp/v2/settings",
+      /** 对应的设置工具。 */
+      mcpTools: ["wp_settings_query", "wp_settings_update"],
+      /** 更新时使用原生字段名称，仅提交需要修改的字段。 */
+      writeShape: { data: "required non-empty object; native REST setting names such as title, description, timezone, posts_per_page, show_on_front, page_on_front, site_logo, site_icon; plugin fields are accepted" },
+      /** 返回 WordPress 实际响应，不从输入合成结果。 */
+      responseShape: { "[setting]": "value returned by WordPress; available fields and types depend on the site's REST schema" },
+      /** 修改站点标题与每页数量的示例。 */
+      example: { client: "example", data: { title: "My site", posts_per_page: 10 } },
+      /** 权限、字段暴露和更新语义约束。 */
+      notes: ["Requires permission to manage site settings.", "Only REST-exposed settings are supported; this is not arbitrary wp_options access.", "Omitted settings are not submitted. WordPress validates and sanitizes values; inspect the returned values."]
     },
     menu: {
       name: "menu",

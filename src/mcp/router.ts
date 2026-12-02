@@ -1,4 +1,5 @@
 import { getQueryOverviewFields } from "./support/query-projection.js";
+import { querySettings, updateSettings, type SettingsUpdateInput } from "../features/settings/service.js";
 import { resolveProjection } from "./support/projection.js";
 import { loadEnvironmentConfig } from "../config/environment.js";
 import { createDiagnosticFetch } from "../connections/diagnostic-fetch.js";
@@ -90,6 +91,8 @@ export const WP_API_TOOL_NAMES = [
   "wp_menu_update",
   "wp_menu_delete",
   "wp_seo_query",
+  "wp_settings_query",
+  "wp_settings_update",
   "wp_seo_update",
   "wp_seo_link_query",
   "wp_seo_link_replace",
@@ -433,6 +436,10 @@ async function executeRemoteTool(
       return deleteMenus(client, input as unknown as MenuDeleteToolInput);
     case "wp_seo_query":
       return queryResourceSeo(client, input as unknown as ResourceSeoQueryInput);
+    case "wp_settings_query":
+      return querySettings(client);
+    case "wp_settings_update":
+      return updateSettings(client, input as unknown as SettingsUpdateInput);
     case "wp_seo_update":
       return updateResourceSeo(client, input as unknown as ResourceSeoUpdateInput);
     case "wp_seo_link_query":
