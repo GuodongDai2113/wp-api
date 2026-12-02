@@ -419,17 +419,16 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
     media: {
       name: "media",
       title: "WordPress media attachment",
-      description: "WordPress media attachment uploaded from a local bitmap; JPEG and PNG sources are converted to WebP before upload. Jelly Editor adds a hierarchical media_category taxonomy for organizing attachments when active.",
+      description: "Native WordPress media library management; accepts local files with Chinese filenames. WordPress determines allowed file types and upload sizes.",
       remoteSchemaPath: "wp-json/wp/v2/media",
       mcpTools: ["wp_media_query", "wp_media_upload", "wp_media_update", "wp_media_delete", "wp_api_route"],
       writeShape: {
-        filePath: "required string; local .avif, .gif, .jpeg, .jpg, .png, or .webp path; JPEG/PNG upload as WebP",
+        filePath: "required string; local media path; JPEG/PNG are optimized as WebP when possible",
         post: "optional non-negative safe integer for upload and each batch item; parent post ID in initial upload, 0 leaves unattached",
         mediaId: "positive attachment ID for query get, single update, or single delete",
         mediaIds: "wp_media_delete batch mode: 1-100 unique positive attachment IDs",
         items: "wp_media_upload: 1-100 upload objects; wp_media_update: 1-100 {mediaId,data} objects",
-        data: "wp_media_update single mode: non-empty object with title, altText, caption, description, slug, post, categories; empty strings clear text; post=0 detaches parent",
-        categories: "Jelly Editor media category IDs; upload assigns them, update replaces all ([] clears), list matches any; REST field media_category",
+        data: "wp_media_update single mode: non-empty object with title, altText, caption, description, slug, post; empty strings clear text; post=0 detaches parent",
         force: "wp_media_delete: required literal true; permanently deletes attachment and files",
         title: "string",
         altText: "string; mapped to REST alt_text; empty string clears it when updating",
@@ -450,10 +449,9 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         mime_type: "string",
         media_details: "object; dimensions, sizes, and file metadata",
         source_url: "string; uploaded file URL",
-        media_category: "integer[]; assigned Jelly Editor media category IDs, requires its REST-enabled taxonomy"
       },
       example: { filePath: "C:/content/product.jpg", title: "Product front view", altText: "Product front view" },
-      notes: ["JPEG and PNG are converted in memory to quality-85 WebP before any network request.", "GIF, AVIF, and existing WebP remain unchanged.", "The MCP upload tool intentionally rejects SVG and non-bitmap files.", "Use wp_media_update with altText, including an empty string, to edit or clear attachment alt text.", "Manage media_category terms through wp_resource_* with target {type:'taxonomy',resource:'media-categories'}.", "Upload first, then reuse the returned id in content or taxonomy writes."]
+      notes: ["JPEG/PNG within a 32 MiB local compression budget are optimized to WebP when possible; larger files or failed optimization use the original file.", "Other files remain unchanged; unknown extensions use application/octet-stream.", "File type and size restrictions are enforced by WordPress, not a local allowlist or size cap.", "Use wp_media_update with altText, including an empty string, to edit or clear attachment alt text.", "Upload first, then reuse the returned id in content writes."]
     },
     "media-category": {
       name: "media-category",
@@ -569,13 +567,13 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
       mcpTools: ["wp_elementor_pull", "wp_elementor_inspect", "wp_elementor_edit", "wp_elementor_push"],
       writeShape: {
         pull: "postId:positive integer plus optional postType:page|elementor_library, outputFile:string, and overwrite:boolean",
-        inspect: "dataFile:string plus optional jsonPointer or elementId/widgetType/searchText filters",
+        inspect: "dataFile:string plus optional jsonPointer or elementId/widgetType/searchText filters; limit defaults to 50 (max 200), offset defaults to 0; 64 KiB output cap",
         edit: "dataFile:string, expectedFileSha256:string, and either operations or operationsFile; supports update_settings, replace_element, insert_child, remove_element, and move_element",
         push: "dataFile:string; site, post type, content ID, and baseline revision are read from the file"
       },
       responseShape: {
         pull: "pulled=true plus file path, hashes, source, revision, element count, and byte counts",
-        inspect: "file hashes, source, revisions, tree statistics, and bounded pointer or element matches",
+        inspect: "file hashes, source, revisions, partial validation scope, tree statistics, bounded matches and next_offset; oversized pointers/single matches are rejected",
         edit: "edited=true plus applied operations, before/after hashes and data revisions, element count, and bytes",
         push: "pushed=true plus remote_updated, cache_refreshed, match, revisions, and updated local file hashes"
       },
@@ -585,7 +583,7 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         edit: { dataFile: "elementor-page-20.json", expectedFileSha256: "<latest file hash>", operations: [{ op: "update_settings", elementId: "a1b2c3d4", settings: { title: "New heading" } }] },
         push: { dataFile: "elementor-page-20.json" }
       },
-      notes: ["The pull file uses format wp-api.elementor-page version 1 and embeds normalized site URL, post type, content ID, and baseline revision; files created before post-type support default to page.", "Inspect and edit are pure local tools and do not require a client; edit requires the latest file hash and atomically validates the complete tree before replacement.", "Push rejects a changed remote revision unless the remote data already equals the local desired data during a safe retry.", "Successful writes verify persisted data, refresh the site-wide Elementor cache, and atomically update the local baseline.", "The default compact data limit is 100 MiB and can be changed with WP_API_MAX_ELEMENTOR_DATA_BYTES.", "The target site must expose _elementor_data through REST."]
+      notes: ["The compact pull file uses format wp-api.elementor-page version 1 and requires normalized site URL, post type, content ID, and baseline revision.", "Inspect and edit are pure local tools and do not require a client; edit requires the latest file hash and validates the complete tree before replacement.", "Push checks the remote revision before writing through native WordPress REST metadata; the separate check and write do not provide an atomic concurrency guarantee.", "Successful writes verify persisted data, refresh the site-wide Elementor cache, and update the local baseline.", "The default compact data limit is 100 MiB and can be changed with WP_API_MAX_ELEMENTOR_DATA_BYTES.", "The target site must expose _elementor_data through REST. No Jelly plugin is required by the Elementor workflow.", "Validation is partial: core element invariants are checked, but target widget registration, custom nesting, settings controls and rendering are not verified."]
     }
   };
 }

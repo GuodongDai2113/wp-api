@@ -4,6 +4,8 @@
 
 项目提供内容与分类、经典菜单、SEO、链接、媒体、Elementor、插件/主题包和询盘管理能力。商品功能面向 Jelly Catalog，不支持 WooCommerce。
 
+`wp_media_upload` 支持单文件或批量上传常见图片、PDF、视频（如 MP4、MOV、WebM）、音频、Office/OpenDocument 文档、文本和压缩包。支持中文路径与中文文件名，使用 multipart 传输。仅不超过 32 MiB 的 JPEG/PNG 图片尝试按既有尺寸规则压缩为 WebP，超出本地压缩预算或压缩失败则上传原文件；其他格式保持原始字节与扩展名。媒体工具仅使用 WordPress 原生媒体字段，不提供媒体分类参数。上传没有本地扩展名白名单或文件大小上限，未知扩展名也会发送给 WordPress；允许的格式、大小和权限由 WordPress 及服务器配置决定。
+
 ## 环境要求
 
 - Node.js 20.19 或更高版本
@@ -66,6 +68,8 @@ wp-api-config
 - SEO 与链接：管理 Rank Math REST meta 和正文链接。
 - 媒体：上传、压缩、查询和更新附件，并管理 Jelly Editor 媒体分类。
 - Elementor：按 `pull → inspect → edit → push` 流程安全编辑本地页面文件。
+
+Elementor 工作流通过 WordPress 原生 REST 读写 `_elementor_data`，通过 Elementor 自身接口刷新缓存，不依赖 Jelly 系列插件；目标站点需要通过 REST 暴露该字段。推送会预检查远端版本，但检查与写入是两个请求，不提供原子并发保护，应避免同时编辑同一文档。工作文件采用紧凑 JSON，避免嵌套缩进造成工具生成的文件无法重新读取。
 - 软件包：查询、安装、更新和启用插件或主题，并在本地打包。
 - Inquiry：通过 Jelly Inquiry 查询询盘列表与详情。
 - 工具输出：agent 自主选择概览或完整模式，结果直接返回，不设输出大小或条数上限。
@@ -74,7 +78,7 @@ wp-api-config
 
 `wp_schema_query` 查询本地业务模式目录：省略 `schema` 返回 `{ schemas: [...] }`；指定 `schema`（如 `product`）及 `section`（`overview`、`write`、`response`、`example`、`full`）获取所需片段，默认 `overview`。例如：`{ "schema": "product", "section": "write" }`。`src/features` 导出入口为 `schemaCatalog.queryWpSchema`，输入类型为 `SchemaQueryInput`。
 
-MCP 工具统一通过 `structuredContent.result` 返回结构化结果。所有工具支持 `detail: "overview" | "full"`，由 agent 根据任务自主选择，默认概览。概览只精简字段，不按条数截断；完整模式直接返回请求范围内的全部结果，不再因超过 8 KiB 自动落盘。正文链接、REST 目录、Elementor 匹配省略 `limit` 时返回全部，显式指定时按需分页，不设 100 条上限。WordPress 上游分页、显式字段筛选及输入文件安全限制仍然有效。菜单位置与全部菜单项只在显式请求时读取。Elementor 工作文件必须包含 `source.post_type`。
+MCP 工具统一通过 `structuredContent.result` 返回结构化结果。所有工具支持 `detail: "overview" | "full"`，由 agent 根据任务自主选择，默认概览。概览只精简字段，不按条数截断；完整模式直接返回请求范围内的全部结果，不再因超过 8 KiB 自动落盘。正文链接、REST 目录省略 `limit` 时返回全部。Elementor inspect 默认每页 50 条、最多 200 条，通过 `offset` 和 `next_offset` 分页；完整业务回执最多 64 KiB，字节预算可能提前结束当前页。单项、JSON Pointer 或子树超限会明确报错，请缩小路径或直接读取本地文件；翻页时应核对 `file_sha256` 未变化。WordPress 上游分页、显式字段筛选及输入文件安全限制仍然有效。菜单位置与全部菜单项只在显式请求时读取。Elementor 工作文件必须包含 `source.post_type`。
 
 资源与媒体的 `get/list` 查询支持 `fields` 精确选择实体字段，例如 `fields: ["id", "title", "meta._product_sku"]`。显式字段优先于 `detail`，下推为 WordPress REST 的 `_fields` 参数，嵌套路径先请求顶层父字段，再在本地精确投影（兼容站点不识别嵌套 `_fields` 或忽略筛选），不改变导出文件；`count` 和 `exportOnly` 不接受 `fields`。默认概览按领域省略实体正文，不递归删除错误详情或嵌套业务对象中的同名字段。
 
@@ -166,3 +170,5 @@ npm run start:app
 ## License
 
 [MIT](./LICENSE)
+
+Elementor 目前支持经典 section、column、container、widget 元素，检查 widgetType 必填及常见内置叶子组件的子元素约束，不限制 ID 为固定 7 位。inspect、edit、push 回执包含 `validation.status: partial`：组件是否在目标站点注册、自定义嵌套能力、settings 控件名/类型/响应式键及实际渲染尚未验证；写入成功不代表这些检查通过。不支持的元素类型会明确拒绝。

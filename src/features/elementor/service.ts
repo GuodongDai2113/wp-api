@@ -1,5 +1,5 @@
 import { normalizeConnectionSiteUrl } from "../../connections/registry.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
 import {
@@ -25,6 +25,23 @@ export const ELEMENTOR_FILE_FORMAT = "wp-api.elementor-page";
 
 /** Elementor 本地文件格式版本。 */
 export const ELEMENTOR_FILE_VERSION = 1;
+
+/** inspect 业务结果的固定 UTF-8 字节上限，与输入文件大小限制独立。 */
+export const MAX_ELEMENTOR_INSPECT_OUTPUT_BYTES = 64 * 1024;
+
+/** 本地校验能力说明；不把部分内置语义校验误报为站点完整验证。 */
+const ELEMENTOR_VALIDATION_SCOPE = {
+  /** 当前仅执行部分语义校验。 */
+  status: "partial" as const,
+  /** 尚未核验目标站点的控件字段定义。 */
+  settings_schema_verified: false,
+  /** 尚未核验目标站点的组件注册表。 */
+  widget_registry_verified: false,
+  /** 尚未通过编辑器或前端验证渲染。 */
+  rendering_verified: false,
+  /** 提示成功回执的验证边界。 */
+  message: "Core element invariants checked. Widget availability, custom nesting and settings keys/types require the target Elementor controls; rendering is not verified."
+};
 
 /** Elementor MCP handler 支持的本地文件工作流工具名称。 */
 export type ElementorToolName =
@@ -96,6 +113,8 @@ export interface ElementorPullPayload {
 
 /** Elementor 上传结果。 */
 export interface ElementorPushPayload {
+  /** 远端持久化成功不等于通过完整站点语义验证。 */
+  validation: typeof ELEMENTOR_VALIDATION_SCOPE;
   /** 表示本地文件已经与远端安全同步。 */
   pushed: true;
   /** 表示本次调用实际执行了页面写入。 */
@@ -146,6 +165,10 @@ export interface ElementorInspectMatch {
 
 /** Elementor 本地文件检查结果。 */
 export interface ElementorInspectPayload {
+  /** 当前校验覆盖范围。 */
+  validation: typeof ELEMENTOR_VALIDATION_SCOPE;
+  /** 下一页匹配偏移；null 表示已结束。 */
+  next_offset?: number | null;
   /** 表示本地文件已经成功解析和校验。 */
   inspected: true;
   /** 已检查文件的绝对路径。 */
@@ -252,6 +275,8 @@ export interface ElementorAppliedEdit {
 
 /** Elementor 本地文件编辑结果。 */
 export interface ElementorEditPayload {
+  /** 本地保存成功不等于通过完整站点语义验证。 */
+  validation: typeof ELEMENTOR_VALIDATION_SCOPE;
   /** 表示全部操作已成功原子写回本地文件。 */
   edited: true;
   /** 被修改文件的绝对路径。 */
@@ -328,6 +353,8 @@ interface PendingJsonValidation {
 
 /** 已完成校验的 Elementor 树统计。 */
 interface ValidatedElementorTree {
+  /** 利用校验时的紧凑 JSON 计算的版本摘要，供当前请求复用。 */
+  revision: string;
   /** 完整 Elementor 元素树。 */
   data: ElementorElement[];
   /** 递归元素数量。 */
@@ -454,8 +481,8 @@ function readOptionalBoolean(input: ElementorToolInput, fieldName: string, fallb
   return value;
 }
 
-/** 迭代校验未知值可安全序列化为有界 JSON，并返回紧凑字节数。 */
-function assertBoundedJsonValue(value: unknown, label: string, maxDataBytes: number): number {
+/** 迭代校验未知值可安全序列化为有界 JSON，并返回紧凑 JSON，供大小统计与版本计算复用。 */
+function assertBoundedJsonValue(value: unknown, label: string, maxDataBytes: number): string {
   const pending: PendingJsonValidation[] = [{ value, depth: 0 }];
   const visited = new WeakSet<object>();
   while (pending.length > 0) {
@@ -492,7 +519,7 @@ function assertBoundedJsonValue(value: unknown, label: string, maxDataBytes: num
   if (bytes > maxDataBytes) {
     throw new Error(`${label} exceeds the maximum size of ${maxDataBytes} bytes.`);
   }
-  return bytes;
+  return serialized;
 }
 
 /** 校验元素节点的必填形状以及可选字段类型。 */
@@ -500,7 +527,7 @@ function assertElementShape(element: unknown): asserts element is ElementorEleme
   if (!isRecord(element)) {
     throw new Error("Each Elementor element must be an object.");
   }
-  if (typeof element.id !== "string" || element.id.length === 0) {
+  if (typeof element.id !== "string" || element.id.trim().length === 0) {
     throw new Error("Each Elementor element must have a non-empty string id.");
   }
   if (typeof element.elType !== "string" || element.elType.length === 0) {
@@ -520,6 +547,21 @@ function assertElementShape(element: unknown): asserts element is ElementorEleme
   }
   if (element.isInner !== undefined && typeof element.isInner !== "boolean") {
     throw new Error("Elementor isInner must be a boolean when provided.");
+  }
+  if (!["section", "column", "container", "widget"].includes(element.elType)) {
+    throw new Error(`Unsupported Elementor elType: ${element.elType}. Supported: section, column, container, widget.`);
+  }
+  if (element.elType === "widget") {
+    if (typeof element.widgetType !== "string" || element.widgetType.trim() === "") {
+      throw new Error("Elementor widget elements require a non-blank widgetType.");
+    }
+    // 只限制确定为叶节点的内置组件，允许嵌套组件及第三方组件保留子树。
+    if (["heading", "image", "button", "text-editor", "html", "spacer", "divider"].includes(element.widgetType)
+      && element.elements.length > 0) {
+      throw new Error(`Elementor ${element.widgetType} widget cannot contain child elements.`);
+    }
+  } else if (element.widgetType !== undefined && element.widgetType !== null) {
+    throw new Error("Only Elementor widget elements may declare widgetType.");
   }
 }
 
@@ -549,15 +591,17 @@ function validateElementorTree(data: unknown, maxDataBytes: number): ValidatedEl
       pending.push({ element: child, depth: current.depth + 1 });
     }
   }
+  const serialized = assertBoundedJsonValue(data, "Elementor data", maxDataBytes);
   return {
     data: data as ElementorElement[],
     elementsCount,
-    dataBytes: assertBoundedJsonValue(data, "Elementor data", maxDataBytes)
+    dataBytes: Buffer.byteLength(serialized, "utf8"),
+    revision: createHash("sha256").update(serialized).digest("hex")
   };
 }
 
 /** 校验并解析版本化 Elementor 本地文件。 */
-function validateElementorDataFile(value: unknown, maxDataBytes: number): ElementorDataFile {
+function validateElementorDataFile(value: unknown, maxDataBytes: number): Omit<LoadedElementorDataFile, "file"> {
   if (!isRecord(value) || value.format !== ELEMENTOR_FILE_FORMAT || value.version !== ELEMENTOR_FILE_VERSION) {
     throw new Error(`Elementor data file must use format ${ELEMENTOR_FILE_FORMAT} version ${ELEMENTOR_FILE_VERSION}.`);
   }
@@ -582,15 +626,18 @@ function validateElementorDataFile(value: unknown, maxDataBytes: number): Elemen
   }
   const validated = validateElementorTree(value.data, maxDataBytes);
   return {
-    format: ELEMENTOR_FILE_FORMAT,
-    version: ELEMENTOR_FILE_VERSION,
-    source: {
-      site_url: normalizeConnectionSiteUrl(siteUrl),
-      post_type: postType,
-      post_id: postId,
-      revision
-    },
-    data: validated.data
+    validated,
+    envelope: {
+      format: ELEMENTOR_FILE_FORMAT,
+      version: ELEMENTOR_FILE_VERSION,
+      source: {
+        site_url: normalizeConnectionSiteUrl(siteUrl),
+        post_type: postType,
+        post_id: postId,
+        revision
+      },
+      data: validated.data
+    }
   };
 }
 
@@ -603,12 +650,7 @@ async function loadElementorDataFile(
     maxBytes: calculateEnvelopeLimit(maxDataBytes),
     label: "Elementor data file"
   });
-  const envelope = validateElementorDataFile(file.value, maxDataBytes);
-  return {
-    envelope,
-    validated: validateElementorTree(envelope.data, maxDataBytes),
-    file
-  };
+  return { ...validateElementorDataFile(file.value, maxDataBytes), file };
 }
 
 /** 把 JSON Pointer 路径片段编码为 RFC 6901 形式。 */
@@ -654,16 +696,15 @@ function resolveJsonPointer(root: ElementorDataFile, pointer: string): unknown {
   return current;
 }
 
-/** 按文档顺序收集完整元素树的定位信息。 */
-function collectElementLocations(tree: ElementorElement[]): ElementorElementLocation[] {
-  const result: ElementorElementLocation[] = [];
+/** 按文档顺序惰性遍历定位信息，避免为每次查询保留整棵树的位置数组。 */
+function* iterateElementLocations(tree: ElementorElement[]): Generator<ElementorElementLocation> {
   const pending: ElementorElementLocation[] = [];
   for (let index = tree.length - 1; index >= 0; index -= 1) {
     pending.push({ element: tree[index], siblings: tree, index, parent: null, pointer: `/data/${index}` });
   }
   while (pending.length > 0) {
     const location = pending.pop() as ElementorElementLocation;
-    result.push(location);
+    yield location;
     for (let index = location.element.elements.length - 1; index >= 0; index -= 1) {
       pending.push({
         element: location.element.elements[index],
@@ -674,16 +715,14 @@ function collectElementLocations(tree: ElementorElement[]): ElementorElementLoca
       });
     }
   }
-  return result;
 }
 
 /** 按唯一元素 ID 查找可变定位信息。 */
 function findElementLocation(tree: ElementorElement[], elementId: string): ElementorElementLocation {
-  const location = collectElementLocations(tree).find((candidate) => candidate.element.id === elementId);
-  if (!location) {
-    throw new Error(`Elementor element not found: ${elementId}`);
+  for (const location of iterateElementLocations(tree)) {
+    if (location.element.id === elementId) return location;
   }
-  return location;
+  throw new Error(`Elementor element not found: ${elementId}`);
 }
 
 /** 判断一个元素子树是否包含指定元素 ID。 */
@@ -701,11 +740,19 @@ function subtreeContainsElementId(element: ElementorElement, elementId: string):
 
 /** 读取 inspect 的结果数量上限。 */
 function readInspectLimit(input: ElementorToolInput): number {
-  const value = input.limit ?? Number.MAX_SAFE_INTEGER;
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
-    throw new Error("limit must be a positive safe integer.");
+  const value = input.limit ?? 50;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > 200) {
+    throw new Error("limit must be an integer between 1 and 200.");
   }
   return value;
+}
+
+/** 检查整个 inspect 回执的序列化字节数，禁止超大字段或子树进入模型上下文。 */
+function boundInspectOutput(payload: ElementorInspectPayload): ElementorInspectPayload {
+  if (Buffer.byteLength(JSON.stringify(payload), "utf8") > MAX_ELEMENTOR_INSPECT_OUTPUT_BYTES) {
+    throw new Error("Elementor inspect output exceeds 64 KiB. Select a narrower JSON Pointer, omit includeSubtree, or read the local dataFile outside the tool response.");
+  }
+  return payload;
 }
 
 /** 读取并校验 edit 操作数组。 */
@@ -833,16 +880,25 @@ function applyEditOperations(
   tree: ElementorElement[],
   operations: ElementorEditOperation[]
 ): ElementorAppliedEdit[] {
+  let settingsIndex: Map<string, ElementorElement> | undefined;
   return operations.map((operation, index) => {
+    if (operation.op !== "update_settings") settingsIndex = undefined;
     switch (operation.op) {
       case "update_settings": {
-        const location = findElementLocation(tree, operation.elementId);
-        const settings = isRecord(location.element.settings) ? { ...location.element.settings } : {};
+        if (!settingsIndex) {
+          settingsIndex = new Map();
+          for (const location of iterateElementLocations(tree)) {
+            if (!settingsIndex.has(location.element.id)) settingsIndex.set(location.element.id, location.element);
+          }
+        }
+        const element = settingsIndex.get(operation.elementId);
+        if (!element) throw new Error(`Elementor element not found: ${operation.elementId}`);
+        const settings = isRecord(element.settings) ? { ...element.settings } : {};
         Object.assign(settings, structuredClone(operation.settings));
         for (const key of operation.removeSettings ?? []) {
           delete settings[key];
         }
-        location.element.settings = settings;
+        element.settings = settings;
         return { index, op: operation.op, element_id: operation.elementId };
       }
       case "replace_element": {
@@ -911,8 +967,8 @@ async function saveElementorTree(
     body: buildElementorMeta(data, postType === "page" ? { templateType: "wp-page" } : {}),
     maxResponseBytes: calculateEnvelopeLimit(maxDataBytes)
   });
-  const savedData = validateElementorTree(readElementorDataFromEntity(result.data), maxDataBytes).data;
-  const persistedRevision = createElementorRevision(savedData);
+  const savedData = validateElementorTree(readElementorDataFromEntity(result.data), maxDataBytes);
+  const persistedRevision = savedData.revision;
   if (persistedRevision !== requestedRevision) {
     throw new Error("WordPress did not persist the requested Elementor content data.");
   }
@@ -974,7 +1030,7 @@ export async function pullElementorPage(
   const overwrite = readOptionalBoolean(input, "overwrite", false);
   const maxDataBytes = normalizeMaxDataBytes(options.maxDataBytes);
   const tree = await readElementorTree(client, postType, postId, maxDataBytes);
-  const revision = createElementorRevision(tree.data);
+  const revision = tree.revision;
   const outputFile = readOptionalString(input, "outputFile") ?? resolve(
     options.resultDirectory ?? resolve(process.cwd(), ".wp-api-results"),
     `wp_elementor_pull-${postId}-${Date.now()}-${randomUUID()}.json`
@@ -983,7 +1039,8 @@ export async function pullElementorPage(
     outputFile,
     value: createElementorDataFile(siteUrl, postType, postId, revision, tree.data),
     overwrite,
-    label: "Elementor pull"
+    label: "Elementor pull",
+    compact: true
   });
   return {
     pulled: true,
@@ -1011,6 +1068,11 @@ export async function inspectElementorPage(
   const widgetType = readOptionalString(input, "widgetType");
   const searchText = readOptionalString(input, "searchText");
   const includeSubtree = readOptionalBoolean(input, "includeSubtree", false);
+  const limit = readInspectLimit(input);
+  const offset = input.offset ?? 0;
+  if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0) {
+    throw new Error("offset must be a non-negative safe integer.");
+  }
   const hasElementFilter = elementId !== undefined || widgetType !== undefined || searchText !== undefined;
   if (jsonPointer !== undefined && hasElementFilter) {
     throw new Error("jsonPointer cannot be combined with elementId, widgetType, or searchText.");
@@ -1020,6 +1082,7 @@ export async function inspectElementorPage(
   }
 
   const base: ElementorInspectPayload = {
+    validation: ELEMENTOR_VALIDATION_SCOPE,
     inspected: true,
     file_path: resolve(dataFile),
     file_bytes: loaded.file.bytes,
@@ -1028,45 +1091,49 @@ export async function inspectElementorPage(
     post_type: loaded.envelope.source.post_type,
     post_id: loaded.envelope.source.post_id,
     baseline_revision: loaded.envelope.source.revision,
-    data_revision: createElementorRevision(loaded.envelope.data),
+    data_revision: loaded.validated.revision,
     elements_count: loaded.validated.elementsCount,
     data_bytes: loaded.validated.dataBytes
   };
   if (jsonPointer !== undefined) {
-    return {
+    return boundInspectOutput({
       ...base,
       pointer_result: {
         pointer: jsonPointer,
         value: resolveJsonPointer(loaded.envelope, jsonPointer)
       }
-    };
+    });
   }
   if (!hasElementFilter) {
-    return base;
+    return boundInspectOutput(base);
   }
 
   const normalizedSearch = searchText?.toLowerCase();
-  const locations = collectElementLocations(loaded.envelope.data).filter((location) => {
+  const locations: ElementorElementLocation[] = [];
+  let totalMatches = 0;
+  for (const location of iterateElementLocations(loaded.envelope.data)) {
     if (elementId !== undefined && location.element.id !== elementId) {
-      return false;
+      continue;
     }
     if (widgetType !== undefined && location.element.widgetType !== widgetType) {
-      return false;
+      continue;
     }
     if (normalizedSearch !== undefined) {
       const searchableElement = Object.fromEntries(
         Object.entries(location.element).filter(([key]) => key !== "elements")
       );
       if (!JSON.stringify(searchableElement).toLowerCase().includes(normalizedSearch)) {
-        return false;
+        continue;
       }
     }
-    return true;
-  });
-  const limit = readInspectLimit(input);
-  const matches = locations.slice(0, limit).map((location): ElementorInspectMatch => {
+    if (totalMatches >= offset && locations.length < limit) locations.push(location);
+    totalMatches += 1;
+    // ID 已通过唯一性校验，精确命中后无需继续遍历后续节点。
+    if (elementId !== undefined) break;
+  }
+  const matches = locations.map((location): ElementorInspectMatch => {
     const element = includeSubtree
-      ? structuredClone(location.element) as unknown as Record<string, unknown>
+      ? location.element as unknown as Record<string, unknown>
       : Object.fromEntries(Object.entries(location.element).filter(([key]) => key !== "elements"));
     return {
       element_id: location.element.id,
@@ -1078,12 +1145,29 @@ export async function inspectElementorPage(
       element
     };
   });
-  return {
+  const result: ElementorInspectPayload = {
     ...base,
     matches,
-    total_matches: locations.length,
-    truncated: locations.length > matches.length
+    total_matches: totalMatches,
+    truncated: offset + matches.length < totalMatches,
+    next_offset: offset + matches.length < totalMatches ? offset + matches.length : null
   };
+  let outputBytes = Buffer.byteLength(JSON.stringify({ ...result, matches: [] }), "utf8") + 64;
+  let retained = 0;
+  for (const match of matches) {
+    outputBytes += Buffer.byteLength(JSON.stringify(match), "utf8") + 1;
+    if (outputBytes > MAX_ELEMENTOR_INSPECT_OUTPUT_BYTES) break;
+    retained += 1;
+  }
+  if (retained === 0 && matches.length > 0) {
+    throw new Error("Elementor inspect match exceeds 64 KiB. Select a narrower JSON Pointer or read the local dataFile outside the tool response.");
+  }
+  if (retained < matches.length) {
+    matches.length = retained;
+    result.truncated = true;
+    result.next_offset = offset + retained;
+  }
+  return boundInspectOutput(result);
 }
 
 /** 使用领域化操作原子修改本地 Elementor 文件，不接触远端 WordPress。 */
@@ -1103,21 +1187,24 @@ export async function editElementorPage(
     throw new Error("Elementor data file changed after it was inspected. Inspect it again before editing.");
   }
   const operations = await readEditOperations(input, maxDataBytes);
-  const dataRevisionBefore = createElementorRevision(loaded.envelope.data);
-  const editableData = structuredClone(loaded.envelope.data);
+  const dataRevisionBefore = loaded.validated.revision;
+  // 文件解析结果仅属于本次调用；直接修改内存树，所有操作和最终校验通过后才原子写盘。
+  const editableData = loaded.envelope.data;
   const applied = applyEditOperations(editableData, operations);
   const validated = validateElementorTree(editableData, maxDataBytes);
   loaded.envelope.data = validated.data;
-  const dataRevisionAfter = createElementorRevision(validated.data);
+  const dataRevisionAfter = validated.revision;
   const file = await writeJsonFileAtomically({
     outputFile: dataFile,
     value: loaded.envelope,
     overwrite: true,
     label: "Elementor data",
+    compact: true,
     expectedExistingSha256: loaded.file.sha256
   });
   return {
     edited: true,
+    validation: ELEMENTOR_VALIDATION_SCOPE,
     file_path: file.filePath,
     file_sha256_before: loaded.file.sha256,
     file_sha256_after: file.sha256,
@@ -1148,10 +1235,10 @@ export async function pushElementorPage(
     );
   }
 
-  const validated = validateElementorTree(envelope.data, maxDataBytes);
-  const desiredRevision = createElementorRevision(validated.data);
+  const validated = loaded.validated;
+  const desiredRevision = validated.revision;
   const current = await readElementorTree(client, postType, envelope.source.post_id, maxDataBytes);
-  const currentRevision = createElementorRevision(current.data);
+  const currentRevision = current.revision;
   let remoteUpdated = false;
   let cacheRefreshed = false;
 
@@ -1174,6 +1261,7 @@ export async function pushElementorPage(
     value: envelope,
     overwrite: true,
     label: "Elementor data",
+    compact: true,
     expectedExistingSha256: loaded.file.sha256
   }).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
@@ -1182,6 +1270,7 @@ export async function pushElementorPage(
 
   return {
     pushed: true,
+    validation: ELEMENTOR_VALIDATION_SCOPE,
     remote_updated: remoteUpdated,
     cache_refreshed: cacheRefreshed,
     ...toFileSummary(file),

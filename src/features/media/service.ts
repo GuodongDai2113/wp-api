@@ -50,14 +50,13 @@ export function validateMediaBatchImport(input: MediaBatchImportInput): void {
       throw new TypeError("Each media import item requires a non-blank filePath.");
     }
     for (const [key, value] of Object.entries(item)) {
-      if (!["filePath", "title", "altText", "caption", "description", "categories", "post"].includes(key)) {
+      if (!["filePath", "title", "altText", "caption", "description", "post"].includes(key)) {
         throw new TypeError(`Unsupported media import field: ${key}.`);
       }
-      if (key !== "categories" && key !== "post" && value !== undefined && typeof value !== "string") {
+      if (key !== "post" && value !== undefined && typeof value !== "string") {
         throw new TypeError(`Media import ${key} must be a string.`);
       }
     }
-    assertUniquePositiveIds(item.categories, "Media categories");
     if (item.post !== undefined) assertMediaParent(item.post);
   }
 }
@@ -102,8 +101,6 @@ export interface MediaListInput {
   mediaType?: "image" | "video" | "audio" | "application" | "text";
   /** 精确 MIME 类型，例如 image/webp。 */
   mimeType?: string;
-  /** 按 Jelly Editor 媒体分类 ID 筛选，匹配任一分类。 */
-  categories?: number[];
 }
 
 /** 单个媒体附件的读取输入。 */
@@ -130,8 +127,6 @@ export interface MediaDataInput {
   slug?: string;
   /** 所属文章 ID，0 解除附件与文章的关联。 */
   post?: number;
-  /** 替换附件的全部媒体分类；空数组清空，省略保持不变。 */
-  categories?: number[];
 }
 
 /** 更新现有媒体元数据的输入。 */
@@ -223,7 +218,6 @@ export async function listMedia(client: WordPressClient, input: MediaListInput):
   assertPerPage(input.perPage);
   assertUniquePositiveIds(input.include, "Media include");
   assertUniquePositiveIds(input.exclude, "Media exclude");
-  assertUniquePositiveIds(input.categories, "Media categories");
   if (input.parent !== undefined) assertMediaParent(input.parent);
   if (input.mediaType !== undefined && !["image", "video", "audio", "application", "text"].includes(input.mediaType)) {
     throw new TypeError("Unsupported mediaType.");
@@ -244,7 +238,6 @@ export async function listMedia(client: WordPressClient, input: MediaListInput):
       parent: input.parent,
       media_type: input.mediaType,
       mime_type: input.mimeType,
-      ...(input.categories !== undefined ? { media_category: input.categories.join(",") } : {})
     }
   }).then(toListResult).then((result) => ({ ...result, items: result.items.map((item) => projectResource(item, fields)) }));
 }
@@ -271,14 +264,13 @@ export async function updateMedia(client: WordPressClient, input: MediaUpdateInp
   }
   const body: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(input.data)) {
-    if (!["title", "altText", "caption", "description", "slug", "post", "categories"].includes(key)) {
+    if (!["title", "altText", "caption", "description", "slug", "post"].includes(key)) {
       throw new TypeError(`Unsupported media data field: ${key}.`);
     }
     if (value === undefined) continue;
-    if (key === "categories") assertUniquePositiveIds(value as number[], "Media categories");
-    else if (key === "post") assertMediaParent(value);
+    if (key === "post") assertMediaParent(value);
     else if (typeof value !== "string") throw new TypeError(`Media ${key} must be a string.`);
-    body[key === "altText" ? "alt_text" : key === "categories" ? "media_category" : key] = value;
+    body[key === "altText" ? "alt_text" : key] = value;
   }
   if (Object.keys(body).length === 0) throw new TypeError("Media update requires at least one data field.");
   return client.request<MediaUploadPayload>({
@@ -307,7 +299,7 @@ export async function queryMedia(client: WordPressClient, input: MediaQueryInput
   }
   if (input.operation === "get") {
     if (input.mediaId === undefined) throw new TypeError("mediaId is required for media get.");
-    if ([input.page, input.perPage, input.search, input.include, input.exclude, input.parent, input.mediaType, input.mimeType, input.categories].some((value) => value !== undefined)) {
+    if ([input.page, input.perPage, input.search, input.include, input.exclude, input.parent, input.mediaType, input.mimeType].some((value) => value !== undefined)) {
       throw new TypeError("Media get accepts only mediaId and context query fields.");
     }
     return getMedia(client, { mediaId: input.mediaId, context: input.context, fields: input.fields });
@@ -368,8 +360,6 @@ export interface MediaUploadInput {
   detail?: "summary" | "full";
   /** 创建附件时关联的文章 ID；0 表示不关联，省略保持默认行为。 */
   post?: number;
-  /** 上传完成时设置的 Jelly Editor 媒体分类 ID 列表。 */
-  categories?: number[];
   /** MCP 服务进程可读取的本地媒体文件路径。 */
   filePath: string;
   /** WordPress 媒体标题。 */
@@ -404,11 +394,10 @@ export async function uploadMedia(
   client: WordPressClient,
   input: MediaUploadInput
 ): Promise<MediaUploadPayload> {
-  const fields = resolveProjection({ detail: input.detail }, ["id", "source_url", "alt_text", "media_type", "mime_type", "media_category", "post"], "summary");
+  const fields = resolveProjection({ detail: input.detail }, ["id", "source_url", "alt_text", "media_type", "mime_type", "post"], "summary");
   if (!input.filePath) {
     throw new Error("Media filePath is required.");
   }
-  assertUniquePositiveIds(input.categories, "Media categories");
   if (input.post !== undefined) assertMediaParent(input.post);
   return projectResource(await uploadMediaFile(client, input), fields);
 }

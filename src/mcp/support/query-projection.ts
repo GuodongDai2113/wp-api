@@ -6,7 +6,7 @@ const POST_LIST_FIELDS = ["id", "type", "title", "slug", "status", "link", "modi
 const TAXONOMY_LIST_FIELDS = ["id", "taxonomy", "name", "slug", "parent", "count", "link"];
 /** 媒体列表概览保留定位和原图尺寸，避免携带所有派生图片数据。 */
 const MEDIA_LIST_FIELDS = ["id", "title", "slug", "status", "source_url", "alt_text", "media_type", "mime_type",
-  "media_details.width", "media_details.height", "media_details.file", "media_details.filesize", "media_category", "post", "modified"];
+  "media_details.width", "media_details.height", "media_details.file", "media_details.filesize", "post", "modified"];
 
 /**
  * 仅为未显式选字段的概览列表提供预设；详情、计数和仅导出保持原有读取语义。

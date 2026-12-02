@@ -328,7 +328,9 @@ async function validateToolLocalPaths(
     pathFields.push("jsonFile");
   } else if (toolName === "wp_media_upload") {
     if (input.items !== undefined) {
-      if (input.filePath !== undefined) throw new Error("Provide either filePath or items, not both.");
+      if (["filePath", "post", "title", "altText", "caption", "description"].some((key) => input[key] !== undefined)) {
+        throw new Error("Provide either single-file fields or items, not both. Put each file's metadata inside its items entry.");
+      }
       const batch = input as unknown as MediaBatchImportInput;
       validateMediaBatchImport(batch);
       const allowedRoots = await resolveAllowedLocalRoots(context);

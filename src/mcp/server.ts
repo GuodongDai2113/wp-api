@@ -632,13 +632,11 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     slug: z.string().optional(),
     /** 所属文章 ID，0 表示解除关联。 */
     post: z.number().int().nonnegative().optional(),
-    /** 替换全部 media_category 关联，空数组表示清空。 */
-    categories: z.array(z.number().int().positive()).optional()
   }).strict().refine((data) => Object.values(data).some((value) => value !== undefined), "At least one media field is required.");
 
   /** 单个媒体上传条目的字段结构。 */
   const mediaUploadItemSchema = z.object({
-    /** 服务端允许目录内的本地位图路径。 */
+    /** 服务端允许目录内的本地媒体路径。 */
     filePath: nonBlankStringSchema,
     /** 创建附件时关联的文章 ID，0 表示不关联。 */
     post: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
@@ -650,8 +648,6 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     caption: z.string().optional(),
     /** 附件描述。 */
     description: z.string().optional(),
-    /** 上传时分配的 media_category 分类 ID。 */
-    categories: z.array(z.number().int().positive()).optional()
   }).strict();
 
   server.registerTool(
@@ -688,8 +684,6 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         mediaType: z.enum(["image", "video", "audio", "application", "text"]).optional(),
         /** 精确的媒体 MIME 类型。 */
         mimeType: z.string().optional().describe("MIME type, e.g. image/webp."),
-        /** Jelly Editor 媒体分类筛选，匹配任一分类。 */
-        categories: z.array(z.number().int().positive()).optional().describe("Jelly Editor media category IDs; matches any. Empty array does not filter.")
       },
       outputSchema
     },
@@ -745,18 +739,16 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     "wp_media_upload",
     {
       title: "Upload WordPress media",
-      description: "Upload one local bitmap with filePath or 1–100 bitmaps with items. JPEG and PNG inputs are converted to WebP.",
+      description: "Upload one local media file with filePath or 1–100 files with items. Supports images, PDF, video, audio, Office documents, text and archives, including Chinese filenames. Only JPEG/PNG images within a 32 MiB local compression budget are optimized to WebP; larger images and other files are uploaded unchanged. Failed optimization falls back to the original file. File types and sizes are validated by WordPress; no local extension allowlist or upload size cap.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_media_upload,
       inputSchema: {
         ...globalInputShape,
-        /** 单文件上传时使用的本地位图路径。 */
-        filePath: z.string().min(1).optional().describe("Single local bitmap path; mutually exclusive with items."),
+        /** 单文件上传时使用的本地媒体路径。 */
+        filePath: z.string().min(1).optional().describe("Single local media file path (Chinese filenames supported); mutually exclusive with items."),
         /** 上传完成后按实际返回值裁剪回执，不改变上传及失败清理。 */
 
         /** 创建附件时关联的文章 ID，0 表示不关联。 */
         post: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional().describe("Parent post ID set in the initial upload; 0 leaves it unattached."),
-        /** 上传后立即随元数据设置的媒体分类 ID。 */
-        categories: z.array(z.number().int().positive()).optional().describe("Jelly Editor media category IDs to assign during this upload operation; requires its REST-enabled taxonomy."),
         /** 附件标题。 */
         title: z.string().optional().describe("Media title."),
         /** 附件替代文本。 */
@@ -803,7 +795,8 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       widgetType: nonBlankStringSchema.optional().describe("Exact Elementor widgetType filter."),
       searchText: nonBlankStringSchema.optional().describe("Case-insensitive text search across each element's own fields, excluding descendants."),
       includeSubtree: z.boolean().optional().describe("Include the complete descendant tree for an exact elementId match. Defaults to false and requires elementId when true."),
-      limit: z.number().int().min(1).optional().describe("Optional matched element count; omitted returns all matches.")
+      limit: z.number().int().min(1).max(200).optional().describe("Matched element count, defaults to 50; maximum 200. Results also have a 64 KiB byte budget."),
+      offset: z.number().int().nonnegative().optional().describe("Zero-based match offset. Continue with next_offset and verify file_sha256 stays unchanged between pages.")
     }
   );
 
@@ -826,7 +819,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     context,
     "wp_elementor_push",
     "Push Elementor content data",
-    "Validate and upload a versioned local Elementor JSON file. The embedded site, post type, content ID, and baseline revision prevent accidental or concurrent overwrites; successful pushes refresh Elementor caches and update the local baseline atomically.",
+    "Validate and upload a versioned local Elementor JSON file through native WordPress REST metadata. Checks the remote revision before writing, but this is not an atomic concurrency guarantee. Successful pushes refresh Elementor caches and update the local baseline.",
     {
       ...globalInputShape,
       dataFile: nonBlankStringSchema.describe("Versioned local JSON file created by wp_elementor_pull. Edit only its data field before pushing.")

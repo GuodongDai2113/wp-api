@@ -71,6 +71,14 @@ test("媒体、软件包和询价仅注册收敛后的工具接口", async (t) =
   await server.connect(serverTransport);
   await client.connect(clientTransport);
   const names = (await client.listTools()).tools.map(({ name }) => name);
+  for (const tool of (await client.listTools()).tools.filter(({ name }) => name.startsWith("wp_media_"))) {
+    assert.doesNotMatch(JSON.stringify(tool.inputSchema), /categories|media_category|Jelly Editor/);
+  }
+  assert.doesNotMatch(JSON.stringify(queryWpSchema({ schema: "media", section: "full" })), /categories|media_category|Jelly Editor/);
+  const removedCategory = await client.callTool({ name: "wp_media_update", arguments: {
+    mediaId: 1, data: { categories: [3] }
+  } });
+  assert.equal(removedCategory.isError, true);
   for (const name of [
     "wp_media_query", "wp_media_upload", "wp_media_update", "wp_media_delete",
     "wp_packages_query", "wp_packages_install", "wp_packages_activate", "wp_packages_deactivate",
