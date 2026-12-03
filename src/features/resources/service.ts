@@ -447,7 +447,7 @@ function assertResourceBodyFields(target: ResourceTarget, input: AnyResourceBody
     : findProvidedFields(input, ["name", "description", "parent"]);
 
   if (config.type === "post") {
-    if (target.resource === "pages" && input.categories !== undefined) {
+    if (target.resource !== "posts" && target.resource !== "products" && input.categories !== undefined) {
       unsupportedFields.push("categories");
     }
   }
@@ -528,7 +528,7 @@ function createResourceTransferItem(entity: WordPressResourceEntity, target: Res
       featuredMedia: typeof entity.featured_media === "number" ? entity.featured_media : undefined,
       categories: target.resource === "products"
         ? (Array.isArray(entity.product_cat) ? entity.product_cat : undefined)
-        : (Array.isArray(entity.categories) ? entity.categories : undefined),
+        : (target.resource === "posts" && Array.isArray(entity.categories) ? entity.categories : undefined),
       meta: exportResourceMeta(target, entity.meta)
     })
     : compactObject({

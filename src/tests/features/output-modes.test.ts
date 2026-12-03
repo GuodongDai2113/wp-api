@@ -59,7 +59,7 @@ test("概览只省略领域实体字段，保留错误详情及嵌套业务字�
   assert.equal("content" in result.items[0], false);
   assert.deepEqual(result.items[0].custom, data.items[0].custom);
   assert.deepEqual(result.items[0].error, data.items[0].error);
-  assert.deepEqual((await toToolResult("wp_elementor_inspect", { settings: { content: "目标值" } }, {})).structuredContent.result,
+  assert.deepEqual((await toToolResult("wp_elementor_kit_query", { settings: { content: "目标值" } }, {})).structuredContent.result,
     { settings: { content: "目标值" } });
   const media = (await toToolResult("wp_media_update", { total: 1, items: [{ success: true, result: {
     id: 2, caption: "说明", source_url: "image.webp", media_details: { width: 300, height: 200 }

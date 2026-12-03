@@ -90,7 +90,33 @@ test("媒体、软件包和询价仅注册收敛后的工具接口", async (t) =
     "wp_inquiry_list", "wp_inquiry_get"
   ]) assert.equal(names.includes(name), false, `legacy tool remains registered: ${name}`);
   const resourceQuery = (await client.listTools()).tools.find(({ name }) => name === "wp_resource_query");
-  assert.match(JSON.stringify(resourceQuery?.inputSchema.properties?.target), /media-categories/);
+  assert.doesNotMatch(JSON.stringify(resourceQuery?.inputSchema.properties?.target), /media-categories/);
+  assert.throws(() => queryWpSchema({ schema: "media-category" }), /Unknown schema/);
+  const removedResource = await client.callTool({ name: "wp_resource_query", arguments: {
+    client: "demo", operation: "list", target: { type: "taxonomy", resource: "media-categories" }
+  } });
+  assert.equal(removedResource.isError, true);
   const apiRoute = (await client.listTools()).tools.find(({ name }) => name === "wp_api_route");
   assert.match(JSON.stringify(apiRoute?.inputSchema.properties?.detail), /"enum":\["overview","full"\]/);
+});
+
+
+test("Elementor 仅注册 Kit 与 JSON 传输工具，上传必须指定文件及目标", async (t) => {
+  const server = createWpApiMcpServer({ toolGroups: ["elementor"] });
+  const client = new Client({ name: "elementor-files-test", version: "1.0.0" });
+  t.after(async () => { await client.close(); await server.close(); });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.filter(({ name }) => name.startsWith("wp_elementor_")).map(({ name }) => name).sort(),
+    ["wp_elementor_kit_query", "wp_elementor_pull", "wp_elementor_push"]);
+  const push = tools.find(({ name }) => name === "wp_elementor_push")!;
+  assert.ok(push.inputSchema.required?.includes("file"));
+  assert.ok(push.inputSchema.required?.includes("postId"));
+  assert.equal(push.inputSchema.properties?.dataFile, undefined);
+  const pull = tools.find(({ name }) => name === "wp_elementor_pull")!;
+  assert.ok(pull.inputSchema.properties?.format);
+  assert.ok(pull.inputSchema.properties?.filename);
+  assert.doesNotMatch(client.getInstructions() ?? "", /wp_elementor_inspect|wp_elementor_edit/);
 });

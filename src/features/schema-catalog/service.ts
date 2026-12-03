@@ -2,13 +2,13 @@
 export const WP_SCHEMA_NAMES = [
   "post",
   "page",
+  "elementor-library",
   "product",
   "category",
   "product-category",
   "menu",
   "settings",
   "media",
-  "media-category",
   "inquiry",
   "seo-meta",
   "elementor-page"
@@ -198,7 +198,7 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
       title: "WordPress page",
       description: "Standard hierarchical WordPress page. Elementor tools operate on this resource through page meta; Jelly Editor adds optional REST-visible custom layout meta for full-page HTML/CSS overrides.",
       remoteSchemaPath: "wp-json/wp/v2/pages",
-      mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_link_query", "wp_seo_link_replace", "wp_seo_query", "wp_seo_update", "wp_elementor_pull", "wp_elementor_inspect", "wp_elementor_edit", "wp_elementor_push"],
+      mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_link_query", "wp_seo_link_replace", "wp_seo_query", "wp_seo_update", "wp_elementor_pull", "wp_elementor_push"],
       writeShape: {
         target: "{type:\"post\",resource:\"pages\"}",
         id: "required positive integer for update/get/delete; omit for create",
@@ -237,6 +237,71 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         "Use the Elementor-specific schemas before writing _elementor_data.",
         "Jelly Editor registers custom_layout_enabled, custom_layout_html, and custom_layout_css as REST-visible page meta with edit_post authorization; send them under data.meta.",
         "The current resource tool intentionally exposes a safe common subset; query the live route for parent, template, menu_order, author, and plugin fields."
+      ]
+    },
+    /** 根据本机 Elementor 4.3.1 与 Elementor Pro 4.4.1 源码说明模板库及其 meta；远端约束以实时 REST schema 为准。 */
+    "elementor-library": {
+      name: "elementor-library",
+      title: "Elementor template library",
+      description: "Elementor 的 elementor_library 保存可复用页面、区块和容器模板，以及 Kit 全局样式；Pro 扩展 Theme Builder 页眉、页脚、单篇和归档模板、弹窗、全局组件及 Loop Item。它是独立于普通 pages 的非层级文章类型。资源工具支持 CRUD 与批量 JSON 传输，实际元素树保存在 meta._elementor_data，而非普通正文 content。",
+      remoteSchemaPath: "wp-json/wp/v2/elementor_library",
+      mcpTools: ["wp_api_route", "wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_elementor_pull", "wp_elementor_push", "wp_elementor_kit_query"],
+      writeShape: {
+        target: '{type:"post",resource:"elementor_library"}',
+        id: "required positive integer for get/update/delete; omit for create",
+        jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
+        /** 模板库只列出本机文章类型支持且资源工具可提交的通用字段。 */
+        data: {
+          /** WordPress 模板标题，不是模板 JSON 中的元素内容。 */
+          title: "string; 模板标题",
+          /** 模板的 WordPress 别名。 */
+          slug: "string; WordPress slug",
+          /** 草稿或发布状态仍受 WordPress 权限约束。 */
+          status: "string; 通常为 draft 或 publish；发布并不自动配置显示条件",
+          /** 模板预览特色图的附件 ID。 */
+          featuredMedia: "non-negative integer; 特色图附件 ID，0 清空",
+          /** 与内联 meta 互斥的本地文件，内容是 meta 对象而不是完整 Elementor 模板文件。 */
+          metaFile: "string; 本地 JSON meta 对象文件，与 meta 互斥；不是 {title,type,version,page_settings,content} 模板文件",
+          /** 本机 wp-rest 模块注册的核心字段；内部辅助字段见 notes，不承诺通用 REST 可写。 */
+          meta: {
+            /** Elementor 编辑器启用标记。 */
+            _elementor_edit_mode: 'string enum "" | "builder"; 使用 Elementor 编辑时设为 builder',
+            /** 模板类型枚举来自当前站点已注册的文档类。 */
+            _elementor_template_type: "string; 实时文档类型枚举加空字符串。常见 page、section、container、kit；Pro 常见 header、footer、single、single-post、single-page、archive、search-results、error-404、popup、widget、loop-item；受模块和站点配置影响，不是固定枚举",
+            /** REST 接口接收字符串，字符串内才是元素对象数组。 */
+            _elementor_data: 'string; JSON 编码的元素数组，如 "[]"。每个元素通常含 id、elType、settings、elements；widget 还含 widgetType。仅对元素数组 JSON.stringify 一次，不传数组对象或整个模板文件；控件和元素类型依站点版本而定',
+            /** 文档级设置保留对象结构，与元素自身 settings 不同。 */
+            _elementor_page_settings: "object; 文档级设置，不是 JSON 字符串。本机 schema 明示 hide_title 为 yes/no，并允许附加字段；具体键依文档和控件而定。Kit 使用 system_colors、custom_colors、system_typography、custom_typography 等保存全局样式。更新前读取并合并原对象，不能假设嵌套字段自动合并",
+            /** Pro 条件使用斜线分隔的字符串数组，实际 REST 注册仍需现场确认。 */
+            _elementor_conditions: 'string[]; Pro 显示条件的存储格式，如 ["include/general"]、["include/singular/post","exclude/singular/post/42"]。顺序为 include|exclude / 条件名 / 子条件 / 可选对象 ID；[] 表示无条件，不表示全站。仅在 Pro 可用时尝试注册，需确认实时 REST schema'
+          }
+        }
+      },
+      responseShape: {
+        ...contentResponse,
+        /** WordPress 类型与 Elementor 模板类型是不同字段。 */
+        type: "elementor_library; 具体模板类型读取 meta._elementor_template_type",
+        /** 核心 meta 仅在编辑上下文暴露；未请求编辑上下文不能推断字段不存在。 */
+        meta: "object; 核心 Elementor meta 的 REST context 为 edit；使用 get + context:edit，按需 fields:[id,title,meta]。默认列表概览不含 meta；仅设 detail:full 不会切换编辑上下文"
+      },
+      example: {
+        target: { type: "post", resource: "elementor_library" },
+        data: {
+          title: "Reusable section", status: "draft",
+          meta: { _elementor_edit_mode: "builder", _elementor_template_type: "section", _elementor_data: "[]", _elementor_page_settings: {} }
+        }
+      },
+      notes: [
+        "源码依据：Elementor 4.3.1 includes/template-library/sources/local.php、modules/wp-rest/classes/elementor-post-meta.php、core/base/document.php、core/kits；Elementor Pro 4.4.1 modules/theme-builder、modules/popup、modules/global-widget、modules/loop-builder。远端版本可能不同，写入前通过 wp_api_route 查询 wp/v2/elementor_library 的实时 schema。",
+        "本机 Elementor 原生开启模板库 REST，且对包含 elementor_library 的路由要求 manage_options；meta 写权限还检查当前用户能否编辑该 Elementor 文档。无 unfiltered_html 权限时，元素数据和页面设置可能经过 HTML 清洗。",
+        "本机 _elementor_conditions 注册声明为 array，但未声明 items，且底层 meta type 为 object；不要把源码中的注册意图当作已验证可用的 REST 契约，须核对现场 schema 和响应。",
+        "categories 不支持；elementor_library_type 与 elementor_library_category 是独立模板分类，不是普通文章 categories，当前资源工具不提供这些分类的赋值参数。本机模板库未声明 editor/excerpt 支持，不应依赖通用 content/excerpt 字段承载模板内容。默认删除进回收站，force=true 永久删除。",
+        "Pro _elementor_popup_display_settings 是弹窗的独立 meta 对象，包含 triggers（打开触发条件）与 timing（高级显示规则），不是 _elementor_page_settings 或 _elementor_conditions；本机所检查代码未将此字段注册为通用 REST meta，不能直接假设 data.meta 可写。自动触发还依赖发布状态及显示条件。",
+        "Pro _elementor_template_sub_type 是部分主题文档使用的子类型字符串，_elementor_location 是主题文档未声明固定位置时读取的后备位置字符串；不是创建所有模板的必填字段，本机未见通用 REST 注册。",
+        "_elementor_version 与 _elementor_pro_version 是 Elementor 保存流程维护的插件版本，不是模板导入 JSON 的 version:0.4；_elementor_css、_elementor_element_cache、_elementor_page_assets 等属于派生缓存或资源信息，不作为手工编辑参数，也不应从别站照搬。",
+        "资源工具执行通用 REST 更新，不自动执行 Elementor 元素验证、模板类型分类同步、CSS 重建或 Pro 显示条件缓存刷新；Pro 正常 save_conditions 会重新生成条件缓存，直接写 meta 不等价。模板文件传输使用 wp_elementor_pull/push，但这些工具也不提供 Pro 发布条件管理流程。",
+        "meta 内未提交的键保持原值；提交 _elementor_page_settings 或 _elementor_conditions 时按完整字段值替换处理，先读取需要保留的数据。资源导出使用 edit 上下文保留可见 meta，跨站迁移仍需检查媒体 ID、模板引用和全局样式引用。",
+        "kit 是存放全局样式的特殊模板库文档；创建或修改 kit 不会自动将其设为活动 Kit。读取活动 Kit 使用 wp_elementor_kit_query。"
       ]
     },
     product: {
@@ -474,44 +539,6 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
       example: { filePath: "C:/content/product.jpg", title: "Product front view", altText: "Product front view" },
       notes: ["JPEG/PNG within a 32 MiB local compression budget are optimized to WebP when possible; larger files or failed optimization use the original file.", "Other files remain unchanged; unknown extensions use application/octet-stream.", "File type and size restrictions are enforced by WordPress, not a local allowlist or size cap.", "Use wp_media_update with altText, including an empty string, to edit or clear attachment alt text.", "Upload first, then reuse the returned id in content writes."]
     },
-    "media-category": {
-      name: "media-category",
-      title: "Jelly Editor media category (media_category)",
-      description: "Hierarchical Jelly Editor media_category taxonomy for organizing WordPress media library attachments. The taxonomy is registered for attachments, is not publicly queryable, and is exposed through the media_category REST base.",
-      remoteSchemaPath: "wp-json/wp/v2/media_category",
-      mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_media_query", "wp_media_upload", "wp_media_update", "wp_api_route"],
-      writeShape: {
-        target: "literal {type:'taxonomy',resource:'media-categories'} for every wp_resource_* operation",
-        id: "required positive term ID for get/update/delete",
-        data: {
-          name: "string; required when creating and must not be blank",
-          slug: "string",
-          description: "string; empty string clears it",
-          parent: "non-negative integer; 0 makes the category top-level"
-        },
-        force: "delete only; must be true because taxonomy terms have no trash"
-      },
-      responseShape: {
-        id: "integer; term ID",
-        count: "integer; assigned attachment count",
-        description: "string",
-        name: "string",
-        slug: "string",
-        taxonomy: "literal media_category",
-        parent: "integer; parent term ID, 0 for a top-level category",
-        meta: "object; registered term meta fields"
-      },
-      example: {
-        list: { operation: "list", target: { type: "taxonomy", resource: "media-categories" }, page: 1, perPage: 20 },
-        create: { target: { type: "taxonomy", resource: "media-categories" }, data: { name: "Product photos", slug: "product-photos", parent: 0 } },
-        assign: { mediaId: 42, data: { categories: [7] } }
-      },
-      notes: [
-        "Requires Jelly Editor to be active; the taxonomy is registered only for attachments and is not public.",
-        "Deleting a media category permanently removes the term and its attachment relationships; attachment files are not deleted.",
-        "Assign terms through wp_media_upload or wp_media_update using categories[]; list media with wp_media_query operation=list and categories[] to match any assigned term."
-      ]
-    },
     inquiry: {
       name: "inquiry",
       title: "Jelly Inquiry submission",
@@ -583,28 +610,30 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
     "elementor-page": {
       name: "elementor-page",
       title: "Elementor content",
-      description: "Pull complete Elementor page or template-library data into a versioned local JSON file, inspect and edit it with bounded local tools, then safely push the full tree back.",
+      description: "Transfer Elementor pages and library templates through local JSON files.",
       remoteSchemaPath: "wp-json/wp/v2/pages or wp-json/wp/v2/elementor_library",
-      mcpTools: ["wp_elementor_pull", "wp_elementor_inspect", "wp_elementor_edit", "wp_elementor_push"],
+      mcpTools: ["wp_elementor_kit_query", "wp_elementor_pull", "wp_elementor_push"],
       writeShape: {
-        pull: "postId:positive integer plus optional postType:page|elementor_library, outputFile:string, and overwrite:boolean",
-        inspect: "dataFile:string plus optional jsonPointer or elementId/widgetType/searchText filters; limit defaults to 50 (max 200), offset defaults to 0; 64 KiB output cap",
-        edit: "dataFile:string, expectedFileSha256:string, and either operations or operationsFile; supports update_settings, replace_element, insert_child, remove_element, and move_element",
-        push: "dataFile:string; site, post type, content ID, and baseline revision are read from the file"
+        /** 导出参数。 */
+        pull: "postId, optional postType, format:template|data, filename",
+        /** 上传时必须明确指定站点目标。 */
+        push: "file, postId, optional postType"
       },
       responseShape: {
-        pull: "pulled=true plus file path, hashes, source, revision, element count, and byte counts",
-        inspect: "file hashes, source, revisions, partial validation scope, tree statistics, bounded matches and next_offset; oversized pointers/single matches are rejected",
-        edit: "edited=true plus applied operations, before/after hashes and data revisions, element count, and bytes",
-        push: "pushed=true plus remote_updated, cache_refreshed, match, revisions, and updated local file hashes"
+        /** 活动 Kit 的完整设置。 */
+        kitQuery: "kit_id and settings",
+        /** 导出文件摘要。 */
+        pull: "pulled, file, bytes, sha256, format and target details",
+        /** 已验证保存结果及输入文件摘要。 */
+        push: "pushed, file, bytes, sha256, match and cache_refreshed"
       },
       example: {
-        pull: { postId: 20, outputFile: "elementor-page-20.json" },
-        inspect: { dataFile: "elementor-page-20.json", searchText: "Old heading" },
-        edit: { dataFile: "elementor-page-20.json", expectedFileSha256: "<latest file hash>", operations: [{ op: "update_settings", elementId: "a1b2c3d4", settings: { title: "New heading" } }] },
-        push: { dataFile: "elementor-page-20.json" }
+        /** 导出完整模板。 */
+        pull: { postId: 20, format: "template", filename: "page-20.json" },
+        /** 上传模板或元素数组。 */
+        push: { postId: 20, file: "page-20.json" }
       },
-      notes: ["The compact pull file uses format wp-api.elementor-page version 1 and requires normalized site URL, post type, content ID, and baseline revision.", "Inspect and edit are pure local tools and do not require a client; edit requires the latest file hash and validates the complete tree before replacement.", "Push checks the remote revision before writing through native WordPress REST metadata; the separate check and write do not provide an atomic concurrency guarantee.", "Successful writes verify persisted data, refresh the site-wide Elementor cache, and update the local baseline.", "The default compact data limit is 100 MiB and can be changed with WP_API_MAX_ELEMENTOR_DATA_BYTES.", "The target site must expose _elementor_data through REST. No Jelly plugin is required by the Elementor workflow.", "Validation is partial: core element invariants are checked, but target widget registration, custom nesting, settings controls and rendering are not verified."]
+      notes: ["Template JSON contains title, type, version 0.4, page_settings and content. Data JSON is an element array, without double encoding.", "Pull never overwrites existing files. Read and write only JSON files directly in the project exchange directory: .agents/elementor-page when .agents exists, otherwise elementor-page. Rechecked on every operation; WP_API_RESULT_DIR does not override this rule.", "Push replaces the explicit target without a revision precondition and never modifies the input file. Templates also write title, page settings and template type; data arrays only write the tree and builder mode.", "REST must expose _elementor_data; template transfers also require _elementor_page_settings and template type. Successful pushes verify persistence and refresh Elementor caches.", "Default file limit is 10 MiB, configurable with WP_API_MAX_ELEMENTOR_DATA_BYTES."]
     }
   };
 }

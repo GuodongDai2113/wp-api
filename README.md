@@ -74,14 +74,17 @@ wp-api-config
 
 - Client：读取已保存的连接信息，不返回凭据。
 - 结构查询：查看本地使用说明及站点实时 REST schema。
-- 资源：管理文章、页面、Jelly Catalog 商品及其分类，使用统一 JSON 对象数组完成批量导入、导出和更新。
+- 资源：管理文章、页面、Elementor 模板库、Jelly Catalog 商品及其分类，使用统一 JSON 对象数组完成批量导入、导出和更新。模板库使用 `target: { type: "post", resource: "elementor_library" }`，支持查询、创建、更新、删除和批量操作；默认删除到回收站。站点须暴露 `/wp/v2/elementor_library`，私有字段须注册为 REST 可读写 meta；通过 `data.meta` 或 `metaFile` 提交，不支持 `categories`。资源工具执行通用 REST 操作；完整 Elementor 模板文件传输、元素验证和缓存清理由 Elementor 专用工具处理。
 - 菜单：管理经典导航菜单、菜单项及主题位置。
 - 站点设置：`wp_settings_query` 读取 `/wp/v2/settings`，`wp_settings_update` 更新原生及插件通过 REST 暴露的设置。
 - SEO 与链接：管理 Rank Math REST meta 和正文链接。
-- 媒体：上传、压缩、查询和更新附件，并管理 Jelly Editor 媒体分类。
-- Elementor：按 `pull → inspect → edit → push` 流程安全编辑本地页面文件。
-
-Elementor 工作流通过 WordPress 原生 REST 读写 `_elementor_data`，通过 Elementor 自身接口刷新缓存，不依赖 Jelly 系列插件；目标站点需要通过 REST 暴露该字段。推送会预检查远端版本，但检查与写入是两个请求，不提供原子并发保护，应避免同时编辑同一文档。工作文件采用紧凑 JSON，避免嵌套缩进造成工具生成的文件无法重新读取。
+- 媒体：上传、压缩、查询、更新和删除附件。
+- Elementor：使用 JSON 文件拉取和上传页面或模板库内容。
+  - `wp_elementor_pull({ client: "站点连接名", postId: 20, format: "template", filename: "page-20.json" })` 返回 `file`、`bytes` 和 `sha256`。`format` 默认 `template`，完整模板包含 `title/type/version/page_settings/content`，版本为 `"0.4"`；`data` 格式直接输出元素数组，不进行二次 JSON 编码。
+  - `wp_elementor_push({ client: "站点连接名", postId: 20, file: "page-20.json" })` 上传模板或元素数组。模板同时更新标题、页面设置及模板类型；数组只更新元素树和编辑器模式。操作覆盖指定目标，不再依赖文件内的来源或修订号；保存后核验结果并清理缓存，输入文件不会被修改。
+  - 模板库内容使用 `postType: "elementor_library"`，默认 `page`。完整模板传输要求 REST 暴露 `_elementor_data`、`_elementor_page_settings` 和模板类型。
+  - 上传读取和拉取导出统一使用项目目录（进程启动工作目录）下的 `.agents/elementor-page`（已有 `.agents` 文件夹时），否则使用 `elementor-page`；每次文件操作重新检查目录规则，不自动创建 `.agents` 或搬迁已有文件。`file` 可传该目录内的文件名或绝对路径，`filename` 只接受简单 JSON 文件名；不接受目录外文件。`WP_API_RESULT_DIR` 不影响 Elementor 文件目录。导出不覆盖已有文件。文件默认上限为 10 MiB，可通过 `WP_API_MAX_ELEMENTOR_DATA_BYTES` 调整。
+  使用 `wp_elementor_kit_query({ client: "站点连接名" })` 读取活动 Kit：先请求 `elementor/v1/settings/elementor_active_kit`，再读取 `wp/v2/elementor_library/{kitId}` 的 `meta._elementor_page_settings`，返回 `{ kit_id, settings }`。该工具只读，返回完整存储设置（不含计算后的默认值）；站点需通过 REST 暴露此私有 meta。
 - 软件包：查询、安装、更新和启用插件或主题，并在本地打包。
 - Inquiry：通过 Jelly Inquiry 查询询盘列表与详情。
 - 工具输出：agent 自主选择概览或完整模式，结果直接返回，不设输出大小或条数上限。
@@ -183,4 +186,4 @@ npm run start:app
 
 [MIT](./LICENSE)
 
-Elementor 目前支持经典 section、column、container、widget 元素，检查 widgetType 必填及常见内置叶子组件的子元素约束，不限制 ID 为固定 7 位。inspect、edit、push 回执包含 `validation.status: partial`：组件是否在目标站点注册、自定义嵌套能力、settings 控件名/类型/响应式键及实际渲染尚未验证；写入成功不代表这些检查通过。不支持的元素类型会明确拒绝。
+Elementor 目前支持经典 section、column、container、widget 元素，检查 widgetType 必填及常见内置叶子组件的子元素约束，不限制 ID 为固定 7 位。pull、push 回执包含 `validation.status: partial`：组件是否在目标站点注册、自定义嵌套能力、settings 控件名/类型/响应式键及实际渲染尚未验证；写入成功不代表这些检查通过。不支持的元素类型会明确拒绝。
