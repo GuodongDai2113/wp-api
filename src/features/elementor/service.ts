@@ -26,8 +26,9 @@ export const ELEMENTOR_FILE_FORMAT = "wp-api.elementor-page";
 /** Elementor 本地文件格式版本。 */
 export const ELEMENTOR_FILE_VERSION = 1;
 
-/** Elementor MCP handler 支持的本地文件工作流工具名称。 */
+/** Elementor MCP handler 支持的站点查询与本地文件工作流工具名称。 */
 export type ElementorToolName =
+  | "wp_elementor_kit_query"
   | "wp_elementor_pull"
   | "wp_elementor_inspect"
   | "wp_elementor_edit"
@@ -276,10 +277,56 @@ export interface ElementorEditPayload {
 
 /** Elementor MCP handler 可能返回的业务 payload。 */
 export type ElementorToolPayload =
+  | ElementorKitPayload
   | ElementorPullPayload
   | ElementorInspectPayload
   | ElementorEditPayload
   | ElementorPushPayload;
+
+/** 当前站点活动 Kit 的原始存储设置，不补充 Elementor 默认值。 */
+export interface ElementorKitPayload {
+  /** 活动 Kit 对应的模板库文章 ID。 */
+  kit_id: number;
+  /** 从文章元数据读取的完整设置。 */
+  settings: Record<string, unknown>;
+}
+
+/** 先查询活动 Kit ID，再以编辑上下文读取其私有设置元数据；全程只读。 */
+export async function queryElementorKit(client: WordPressClient): Promise<ElementorKitPayload> {
+  const active = await client.request<unknown>({
+    /** Elementor 提供的活动 Kit 选项读取路由。 */
+    path: "elementor/v1/settings/elementor_active_kit",
+    /** 查询不会修改站点设置。 */
+    method: "GET"
+  });
+  // Elementor 的真实接口使用 success/data 包装；同时保留直接返回选项值的兼容性。
+  if (isRecord(active.data) && active.data.success === false) {
+    throw new Error("Elementor active kit query reported an unsuccessful response.");
+  }
+  const payload = isRecord(active.data) && active.data.success === true ? active.data.data : active.data;
+  const value = isRecord(payload) ? payload.value ?? payload.elementor_active_kit : payload;
+  const kitId = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  if (typeof kitId !== "number" || !Number.isSafeInteger(kitId) || kitId <= 0) {
+    throw new Error("Elementor active kit response must contain a positive integer kit ID.");
+  }
+  const result = await client.request<unknown>({
+    /** Kit 存储于 Elementor 模板库文章中。 */
+    path: `wp/v2/elementor_library/${kitId}`,
+    /** 仅获取当前保存的数据。 */
+    method: "GET",
+    /** 编辑上下文允许认证用户读取已暴露的私有元数据。 */
+    query: { context: "edit", _fields: "id,meta._elementor_page_settings" }
+  });
+  const entity = result.data;
+  if (!isRecord(entity) || !isRecord(entity.meta) || !Object.hasOwn(entity.meta, "_elementor_page_settings")) {
+    throw new Error("Elementor _elementor_page_settings is not exposed by the WordPress REST response; register this private meta with show_in_rest before querying kit settings.");
+  }
+  const settings = entity.meta._elementor_page_settings;
+  // PHP 的空关联数组可能编码成 []，将其规范化为空设置对象。
+  if (Array.isArray(settings) && settings.length === 0) return { kit_id: kitId, settings: {} };
+  if (!isRecord(settings)) throw new Error("Elementor _elementor_page_settings must contain a settings object.");
+  return { kit_id: kitId, settings };
+}
 
 /** Elementor 工具支持的 WordPress 内容类型。 */
 export type ElementorPostType = "page" | "elementor_library";
@@ -1196,7 +1243,7 @@ export async function pushElementorPage(
   };
 }
 
-/** 将两个 Elementor MCP 工具名称分派到本地文件工作流 handler。 */
+/** 将 Elementor MCP 工具分派到站点查询或本地文件工作流处理函数。 */
 export async function executeElementorTool(
   toolName: ElementorToolName,
   client: WordPressClient | undefined,
@@ -1204,6 +1251,8 @@ export async function executeElementorTool(
   options: ElementorWorkflowOptions = {}
 ): Promise<ElementorToolPayload> {
   switch (toolName) {
+    case "wp_elementor_kit_query":
+      return queryElementorKit(requireElementorClient(client, toolName));
     case "wp_elementor_pull":
       return pullElementorPage(requireElementorClient(client, toolName), input, options);
     case "wp_elementor_inspect":

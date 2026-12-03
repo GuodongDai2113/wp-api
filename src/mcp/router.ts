@@ -98,6 +98,7 @@ export const WP_API_TOOL_NAMES = [
   "wp_media_update",
   "wp_media_delete",
   "wp_elementor_pull",
+  "wp_elementor_kit_query",
   "wp_elementor_inspect",
   "wp_elementor_edit",
   "wp_elementor_push",

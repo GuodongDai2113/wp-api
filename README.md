@@ -66,6 +66,7 @@ wp-api-config
 - SEO 与链接：管理 Rank Math REST meta 和正文链接。
 - 媒体：上传、压缩、查询和更新附件，并管理 Jelly Editor 媒体分类。
 - Elementor：按 `pull → inspect → edit → push` 流程安全编辑本地页面文件。
+  使用 `wp_elementor_kit_query({ client: "站点连接名" })` 读取活动 Kit：先请求 `elementor/v1/settings/elementor_active_kit`，再读取 `wp/v2/elementor_library/{kitId}` 的 `meta._elementor_page_settings`，返回 `{ kit_id, settings }`。该工具只读，返回完整存储设置（不含计算后的默认值）；站点需通过 REST 暴露此私有 meta。
 - 软件包：查询、安装、更新和启用插件或主题，并在本地打包。
 - Inquiry：通过 Jelly Inquiry 查询询盘列表与详情。
 - 工具输出：agent 自主选择概览或完整模式，结果直接返回，不设输出大小或条数上限。

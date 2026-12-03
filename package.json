@@ -1,6 +1,6 @@
 {
   "name": "wp-api",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "author": "JellyDai",
   "license": "MIT",
   "description": "MCP server for managing WordPress through native, Chufan, Jelly Core, Jelly Catalog, and Inquiry REST APIs",

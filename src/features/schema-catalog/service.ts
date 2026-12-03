@@ -566,7 +566,7 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
       title: "Elementor content",
       description: "Pull complete Elementor page or template-library data into a versioned local JSON file, inspect and edit it with bounded local tools, then safely push the full tree back.",
       remoteSchemaPath: "wp-json/wp/v2/pages or wp-json/wp/v2/elementor_library",
-      mcpTools: ["wp_elementor_pull", "wp_elementor_inspect", "wp_elementor_edit", "wp_elementor_push"],
+      mcpTools: ["wp_elementor_kit_query", "wp_elementor_pull", "wp_elementor_inspect", "wp_elementor_edit", "wp_elementor_push"],
       writeShape: {
         pull: "postId:positive integer plus optional postType:page|elementor_library, outputFile:string, and overwrite:boolean",
         inspect: "dataFile:string plus optional jsonPointer or elementId/widgetType/searchText filters",
@@ -574,6 +574,8 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         push: "dataFile:string; site, post type, content ID, and baseline revision are read from the file"
       },
       responseShape: {
+        /** 活动 Kit 查询返回完整存储设置，不补充计算默认值。 */
+        kitQuery: "wp_elementor_kit_query({client}) returns kit_id and complete settings from meta._elementor_page_settings; requires REST exposure of this private meta",
         pull: "pulled=true plus file path, hashes, source, revision, element count, and byte counts",
         inspect: "file hashes, source, revisions, tree statistics, and bounded pointer or element matches",
         edit: "edited=true plus applied operations, before/after hashes and data revisions, element count, and bytes",

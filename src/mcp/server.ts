@@ -101,6 +101,8 @@ export const WP_API_TOOL_ANNOTATIONS = {
   wp_media_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   wp_media_delete: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   wp_elementor_pull: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  /** 活动 Kit 设置查询只读取远端站点，不创建本地文件或修改数据。 */
+  wp_elementor_kit_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_elementor_inspect: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   wp_elementor_edit: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   wp_elementor_push: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
@@ -771,6 +773,15 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       outputSchema
     },
     createToolCallback("wp_media_upload", context)
+  );
+
+  registerElementorTool(
+    server,
+    context,
+    "wp_elementor_kit_query",
+    "Query active Elementor kit settings",
+    "Read the site's active Elementor kit ID and its complete stored _elementor_page_settings. Requires this private meta to be exposed through the elementor_library REST endpoint. Does not include computed defaults or modify the site.",
+    { ...globalInputShape }
   );
 
   registerElementorTool(
