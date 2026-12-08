@@ -78,7 +78,7 @@ export async function batchImportMedia(client: WordPressClient, input: MediaBatc
   const succeeded = items.filter((item) => item.success).length;
   const failed = items.length - succeeded;
   return { total: items.length, succeeded, failed, items,
-    ...(failed ? { next: "Check failed items against the media library before retrying: timeouts or cleanup failures may leave attachments. Do not re-import successful items." } : {}) };
+    ...(failed ? { recovery: "Failed items may have left attachments after timeouts or incomplete cleanup; successful items are already imported." } : {}) };
 }
 
 /** 媒体列表的分页与筛选条件。 */

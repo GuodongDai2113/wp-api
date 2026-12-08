@@ -1,4 +1,5 @@
 import { getQueryOverviewFields } from "./support/query-projection.js";
+import { findQueryText, queryFindSchema } from "./support/query-find.js";
 import { querySettings, updateSettings, type SettingsUpdateInput } from "../features/settings/service.js";
 import { resolveProjection } from "./support/projection.js";
 import { loadEnvironmentConfig } from "../config/environment.js";
@@ -100,8 +101,11 @@ export const WP_API_TOOL_NAMES = [
   "wp_media_upload",
   "wp_media_update",
   "wp_media_delete",
+  "wp_elementor_create",
   "wp_elementor_pull",
   "wp_elementor_kit_query",
+  "wp_elementor_cache_refresh",
+  "wp_elementor_settings",
   "wp_elementor_push",
   "wp_packages_query",
   "wp_packages_install",
@@ -401,6 +405,7 @@ async function executeRemoteTool(
   if (isElementorToolName(toolName)) {
     return executeElementorTool(toolName, client, input, {
       siteUrl: connection.siteUrl,
+      projectDirectory: (context.environment ?? process.env).WP_API_PROJECT_DIR,
       maxDataBytes: context.maxElementorDataBytes
     });
   }
@@ -465,6 +470,16 @@ export async function executeWpApiTool(
   input: WpApiToolInput = {},
   context: WpApiToolContext = {}
 ): Promise<unknown> {
+  if (input.find !== undefined) {
+    if (!isWpApiToolName(toolName) || !toolName.endsWith("_query") || input.operation === "count" || input.exportOnly === true) {
+      throw new TypeError("find requires a query tool with an inline, non-count result.");
+    }
+    const find = queryFindSchema.parse(input.find);
+    const { find: ignored, ...readInput } = input;
+    // 查找前读取完整业务响应，避免概览省略正文；显式 fields 和远端分页仍然有效。
+    const data = await executeWpApiTool(toolName, { ...readInput, detail: "full" }, context);
+    return findQueryText(data, find);
+  }
   if (!isWpApiToolName(toolName)) {
     throw new Error(`Unknown MCP tool: ${String(toolName)}`);
   }
@@ -483,9 +498,9 @@ export async function executeWpApiTool(
   const { detail, ...domainInput } = input;
   const overviewFields = getQueryOverviewFields(toolName, input);
   if (overviewFields) domainInput.fields = overviewFields;
-  const projectionTools = ["wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_menu_query", "wp_media_upload", "wp_inquiry_query"];
+  const projectionTools = ["wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_media_upload", "wp_inquiry_query"];
   if (toolName === "wp_api_route") domainInput.detail = detail;
-  else if (projectionTools.includes(toolName) && input.jsonFile === undefined && (toolName !== "wp_menu_query" || input.operation === "get")) domainInput.detail = detail === "full" ? "full" : "summary";
+  else if (projectionTools.includes(toolName) && input.jsonFile === undefined) domainInput.detail = detail === "full" ? "full" : "summary";
   if (toolName === "wp_schema_query") domainInput.detail = detail;
   const validatedInput = await validateToolLocalPaths(toolName, domainInput, context);
   switch (toolName) {

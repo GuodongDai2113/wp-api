@@ -93,11 +93,15 @@ wp-api-config
 
 `wp_schema_query` 查询本地业务模式目录：省略 `schema` 返回 `{ schemas: [...] }`；指定 `schema`（如 `product`）及 `section`（`overview`、`write`、`response`、`example`、`full`）获取所需片段，默认 `overview`。例如：`{ "schema": "product", "section": "write" }`。`src/features` 导出入口为 `schemaCatalog.queryWpSchema`，输入类型为 `SchemaQueryInput`。
 
-MCP 工具统一通过 `structuredContent.result` 返回结构化结果。所有工具支持 `detail: "overview" | "full"`，由 agent 根据任务自主选择，默认概览。概览只精简字段，不按条数截断；完整模式直接返回请求范围内的全部结果，不再因超过 8 KiB 自动落盘。正文链接、REST 目录省略 `limit` 时返回全部。Elementor inspect 默认每页 50 条、最多 200 条，通过 `offset` 和 `next_offset` 分页；完整业务回执最多 64 KiB，字节预算可能提前结束当前页。单项、JSON Pointer 或子树超限会明确报错，请缩小路径或直接读取本地文件；翻页时应核对 `file_sha256` 未变化。WordPress 上游分页、显式字段筛选及输入文件安全限制仍然有效。菜单位置与全部菜单项只在显式请求时读取。Elementor 工作文件必须包含 `source.post_type`。
+MCP 工具统一通过 `structuredContent.result` 返回结构化结果。所有工具支持 `detail: "overview" | "full"`，由 agent 根据任务自主选择，默认概览。概览只精简字段，不按条数截断；完整模式直接返回请求范围内的全部结果，不再因超过 8 KiB 自动落盘。正文链接、REST 目录省略 `limit` 时返回全部。Elementor inspect 默认每页 50 条、最多 200 条，通过 `offset` 和 `next_offset` 分页；完整业务回执最多 64 KiB，字节预算可能提前结束当前页。单项、JSON Pointer 或子树超限会明确报错，请缩小路径或直接读取本地文件；翻页时应核对 `file_sha256` 未变化。WordPress 上游分页、显式字段筛选及输入文件安全限制仍然有效。菜单查询始终读取全部菜单项并返回精简树，主题位置目录仅在显式请求时读取。Elementor 工作文件必须包含 `source.post_type`。
 
 资源与媒体的 `get/list` 查询支持 `fields` 精确选择实体字段，例如 `fields: ["id", "title", "meta._product_sku"]`。显式字段优先于 `detail`，下推为 WordPress REST 的 `_fields` 参数，嵌套路径先请求顶层父字段，再在本地精确投影（兼容站点不识别嵌套 `_fields` 或忽略筛选），不改变导出文件；`count` 和 `exportOnly` 不接受 `fields`。默认概览按领域省略实体正文，不递归删除错误详情或嵌套业务对象中的同名字段。
 
 资源与媒体的默认列表概览使用固定字段预设，并通过 `_fields` 减少上游数据：文章保留定位、状态与分类，分类保留名称、层级与数量，媒体保留附件地址、类型、原图尺寸和关联信息。默认列表不包含其他自定义字段或媒体派生图片集合；需要时使用 `fields` 或 `detail: "full"`。详情查询不套用列表预设。
+
+所有 `*_query` 工具支持响应内字符查找 `find`，例如资源详情参数 `{ "operation": "get", "client": "demo", "target": { "type": "post", "resource": "pages" }, "id": 123, "find": { "text": "联系我们" } }`。按字面文本搜索字符串值（不搜索字段名），默认不区分大小写，返回 JSON Pointer 路径、从零开始的 UTF-16 起止偏移和命中片段，省略无关正文。`caseSensitive` 控制大小写；`paths: ["/content"]` 限定响应子树；`context` 控制前后片段长度（默认 40）；`offset`、`limit` 对命中分页（默认 20，最多 200）。返回 `total`、`returned`、`nextOffset`，无命中时返回空数组。
+
+`search` 继续用于远端筛选资源，`find` 只检查本次响应，不会自动遍历远端分页；`scope: "current_response"` 和原有 `pagination` 明确这一范围。查找会跳过概览裁剪，但仍遵守显式 `fields`、schema section 及远端权限，因此未读取的数据不会参与匹配。`count` 和 `exportOnly` 不接受 `find`；导出文件内容不受查找影响。
 
 资源与媒体列表的 `pagination` 额外包含 `page`、`returned`、`hasMore`、`nextPage` 和 `complete`。`complete` 表示本次响应包含全部匹配记录；最后一页的 `hasMore: false` 不代表已取得前面的记录。`omittedFields` 只描述概览省略的实体字段，与分页是否完整无关。
 
@@ -187,3 +191,30 @@ npm run start:app
 [MIT](./LICENSE)
 
 Elementor 目前支持经典 section、column、container、widget 元素，检查 widgetType 必填及常见内置叶子组件的子元素约束，不限制 ID 为固定 7 位。pull、push 回执包含 `validation.status: partial`：组件是否在目标站点注册、自定义嵌套能力、settings 控件名/类型/响应式键及实际渲染尚未验证；写入成功不代表这些检查通过。不支持的元素类型会明确拒绝。
+
+菜单查询 `wp_menu_query` 统一返回树：`get` 传入菜单 `id`，返回 `{menu:{id,name,locations},items:[{id,title,url,children}]}`；`list` 返回 `{menus:[{menu,items}],pagination}`，`page/perPage/search` 仅筛选菜单目录，每个菜单的树均完整读取。节点数组顺序就是同级顺序，节点 ID 可直接用于更新或删除；仅非发布节点额外返回 `status`。`detail=full` 也不展开原始实体。查询仅请求必要 REST 字段并在本地兜底精简，自动跨页组树；缺失父级、循环、重复 ID 或分页数量变化会明确报错，不返回伪造的完整树。原 `itemId/includeItems/allItems` 参数已移除，`get` 不再接受分页参数。`includeLocations=true` 仍可在列表查询时读取主题位置目录。`find` 可搜索返回树中的标题或链接。
+
+Elementor 传输会在工具内部检查 `_elementor_edit_mode=builder`，未启用的普通页面与字段未开放分别报错，不隐式转换页面。拉取保留未知元素类型和扩展字段，上传校验经典类型及 `e-*` Atomic 元素的基本结构；这不代表目标站点已注册对应组件，也不代表已验证渲染。模板的空 `page_settings: []` 在提交 REST 时规范化为 `{}`。读取仅选择 Elementor 相关 meta，写入响应仅请求 ID，随后回读验证元素树、编辑模式以及本次提交的类型、标题和设置。
+
+上传回执的 `stage` 为 `complete`（REST 保存及清缓存完成）、`verification`（保存已获响应，但回读失败或字段不符）、`cache`（保存已验证，仅清缓存失败）或 `write_unknown`（保存结果或 Pro 条件保存结果不确定）。后三者带 MCP `isError` 和恢复指引；禁止据此自动重试。输入文件始终保留原样。push/settings 使用 WordPress REST 保存内容和页面设置；显式传入 conditions 时，通过 Pro 自带 REST 接口保存条件。没有调用完整的 `Document::save()`，部分更新可能需要用户在 Elementor 编辑器中手动重新设置并保存一次。
+
+### Builder 与 wp-api 的分工
+
+独立缓存工具 `wp_elementor_cache_refresh({ client: "demo" })` 调用官方 `DELETE elementor/v1/cache`，需要 `manage_options` 权限。清理全站 Elementor 生成文件、CSS 和元素缓存，文件按需重新生成；不清理 CDN 缓存，不保证重建 Pro 模板条件缓存。
+
+设置工具 `wp_elementor_settings` 支持以下参数：
+
+- 读取：`{ "client": "demo", "operation": "get", "postId": 123 }`，返回保存的页面设置、状态、布局、显示条件及是否启用密码保护，不返回密码或控件计算默认值。
+- 更新页面设置：`{ "client": "demo", "operation": "update", "postId": 123, "pageSettings": { "hide_title": "yes" }, "template": "elementor_canvas" }`。`pageSettings` 按顶层键合并 `_elementor_page_settings`，保留未指定键，数组或嵌套对象整体替换。`removePageSettings: ["custom_css"]` 删除指定键；同一个键不能同时修改和删除。
+- 可见性：`status` 支持 `draft/pending/private/publish`；`password` 设置密码保护，空字符串清除。省略字段保留原值，公开发布需显式提交 `status: "publish"`。`template` 通过原生字段写入 `_wp_page_template`，例如 `default/elementor_canvas/elementor_header_footer`，不要放入 `pageSettings`。
+- 模板条件：指定 `postType: "elementor_library"`，用 `conditions: ["include/general"]` 写入 `_elementor_conditions`；省略保留，`[]` 清除。元素级响应式隐藏与 Pro `e_display_conditions` 属于元素 JSON，请通过 pull/push 修改对应元素。
+
+设置读取要求目标已启用 Elementor，REST 已暴露 `_elementor_edit_mode`、`_elementor_page_settings`；条件回读还需暴露 `_elementor_conditions`。不需要修改 jelly-editor，也不需要安装桥接插件。显式提供 conditions 时调用 `POST elementor/v1/site-editor/templates-conditions/{id}/`，使用嵌套表单提交，空集合清除；省略时保留且不调用 Pro 条件接口。更新后回读验证并清理全站缓存。`elementor_saved: false` 表示未执行完整编辑器保存；`conditions_saved/conditions_cache_regenerated` 只在 Pro 接口明确返回 true 后为 true，未提交条件时为 false。`manual_save_note` 提醒可能仍需手动重新设置并保存；前端显示未验证。Pro 接口错误可能发生在内容已保存之后，需先回读检查，不能盲目重试。
+
+实现依据本机 Elementor Pro `core/app/modules/site-editor/data/endpoints/templates-conditions.php`、`modules/theme-builder/classes/conditions-manager.php::save_conditions` 及 Elementor `core/files/manager.php`。Pro 接口通过 `get_body_params()` 读取表单，成功返回 true；模板被锁定或接口报错时不会回退为直接写条件 meta。
+
+Builder 仅构建并导出 `template` 或 `data` JSON。输入和导出文件统一放在 `elementor-page`，push/pull/create 的工作回执放在 `elementor-log`；项目已有 `.agents` 时两个目录都位于 `.agents` 下，否则位于项目根目录。回执返回 `log_file`；日志不包含元素正文或凭据，日志失败不抹掉已完成的远端操作。失败操作也尝试记录错误类别。`WP_API_PROJECT_DIR` 可指定业务项目根目录，应与 Builder 的 `ELEMENTOR_BUILDER_PROJECT_DIR` 一致。
+
+先调用 `wp_elementor_create` 创建空的 Elementor 文档，默认草稿，回读确认后返回 `post_id`。普通页面示例：`{"client":"demo","title":"产品介绍","postType":"page"}`。页眉示例：`{"client":"demo","title":"网站页眉","postType":"elementor_library","templateType":"header"}`。创建超时或验证失败时先核查回执中的 ID 和站点记录，禁止直接重复创建。
+
+然后调用 `wp_elementor_push`，例如 `{"client":"demo","postId":123,"postType":"elementor_library","file":"header.json","templateType":"header","conditions":["include/general"]}`。模板用途由 wp-api 参数决定；省略 `templateType` 时保留库对象已有类型，不采用 JSON 内的 `type`。普通页面固定使用 `wp-page`，不接受 header/footer 类型。`conditions` 仅适用于支持显示条件的模板库类型，省略保留、空数组清除；push/settings 显式传入 conditions 时调用 Pro 自带条件接口并回读。create 仍只初始化草稿及 meta；部分更新可能仍需在编辑器中手动重新设置并保存一次。Builder 的 `library` 配置包不作为上传格式。

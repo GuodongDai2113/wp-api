@@ -68,7 +68,7 @@ export async function uploadMediaFile(client: WordPressClient, input: MediaUploa
   });
   const id = uploaded.data?.id;
   if (!Number.isSafeInteger(id) || (id ?? 0) <= 0) {
-    throw new Error("Media upload returned no valid attachment ID. Verify the media library before retrying.");
+    throw new Error("Media upload returned no valid attachment ID; an attachment may already exist.");
   }
   const body = Object.fromEntries(Object.entries({
     title: input.title, alt_text: input.altText, caption: input.caption,
@@ -94,6 +94,6 @@ export async function uploadMediaFile(client: WordPressClient, input: MediaUploa
     } catch {
       // 保留元数据失败为主错误，同时明确清理结果未知。
     }
-    throw new Error(`Media ${id} was uploaded but metadata failed; ${cleaned ? "attachment deleted" : "cleanup unconfirmed, verify the media library before retrying"}.`, { cause: error });
+    throw new Error(`Media ${id} was uploaded but metadata failed; ${cleaned ? "attachment deleted" : "cleanup unconfirmed; the attachment may still exist"}.`, { cause: error });
   }
 }

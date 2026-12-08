@@ -232,7 +232,7 @@ test("Elementor 模板与数组文件可直接拉取和上传，且不改写输�
       entity = { ...entity, title: { raw: typeof body.title === "string" ? body.title : entity.title.raw },
         meta: { ...entity.meta, ...body.meta as typeof entity.meta } };
     }
-    return jsonResponse(entity);
+    return jsonResponse(request.init.method === "POST" ? { id: 6, elementor_saved: true, conditions_saved: false, conditions_cache_regenerated: false } : entity);
   });
   const options = { siteUrl: "https://example.test/site/", projectDirectory: directory };
   const pulled = await pullElementorPage(mock.client, { postId: 6, filename: "page.json" }, options);
@@ -268,7 +268,7 @@ test("Elementor 模板与数组文件可直接拉取和上传，且不改写输�
   await writeFile(file, JSON.stringify({ format: "wp-api.elementor-page", version: 1, data: [] }));
   await assert.rejects(pushElementorPage(mock.client, { postId: 6, file }, options), /0.4 template/);
   assert.equal(mock.requests.length, requestsBefore);
-  await assert.rejects(pullElementorPage(mock.client, { postId: 6 }), /require a connection site URL/);
+  await assert.rejects(pullElementorPage(mock.client, { postId: 6 }, { projectDirectory: directory }), /require a connection site URL/);
 });
 
 test("链接查询和替换始终读取原始正文并通过新请求保存", async () => {
@@ -288,7 +288,7 @@ test("Elementor 每次读写选择项目交换目录，新增 .agents 后切换�
   const directory = await mkdtemp(join(tmpdir(), "wp-api-exchange-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const options = { siteUrl: "https://example.test", projectDirectory: directory };
-  const mock = mockClient(() => jsonResponse({ id: 6, meta: { _elementor_data: "[]" } }));
+  const mock = mockClient(() => jsonResponse({ id: 6, meta: { _elementor_data: "[]", _elementor_edit_mode: "builder", _elementor_template_type: "wp-page" } }));
   const first = await pullElementorPage(mock.client, { postId: 6, format: "data", filename: "page.json" }, options);
   assert.equal(first.file, await realpath(join(directory, "elementor-page", "page.json")));
   await assert.rejects(stat(join(directory, ".agents")), { code: "ENOENT" });

@@ -88,6 +88,9 @@ function withQueryPagination(toolName: WpApiToolName, data: unknown, input: WpAp
 
 /** 按领域和显式字段交付结果；字段优先于 detail，完整模式不自动落盘或截断。 */
 async function formatToolResult(toolName: WpApiToolName, data: unknown, detail: ToolOutputDetail, input: WpApiToolInput) {
+  if (input.find !== undefined && toolName.endsWith("_query")) {
+    return { structuredContent: { result: data }, content: [{ type: "text" as const, text: "Result is available in structuredContent.result.\n" }] };
+  }
   const supportsFields = ["wp_resource_query", "wp_media_query"].includes(toolName)
     && ["get", "list"].includes(String(input.operation)) && input.exportOnly !== true;
   const fields = supportsFields && input.fields !== undefined
@@ -113,7 +116,7 @@ function summarizeDelivery(toolName: WpApiToolName, value: unknown, requestedId?
   for (const key of ["id", "total", "succeeded", "failed", "unknown", "notExecuted", "page", "perPage", "nextPage"]) {
     if (data[key] === null || typeof data[key] === "number") summary[key] = data[key];
   }
-  if (typeof data.unknown === "number" && data.unknown > 0) summary.recovery = "Verify unknown entries on the site before retrying; do not repeat the complete batch. not_executed entries were not sent.";
+  if (typeof data.unknown === "number" && data.unknown > 0) summary.recovery = "Unknown entries may have been applied; repeating them can duplicate effects. not_executed entries were not sent.";
   if (typeof data.pagination === "object" && data.pagination !== null) {
     const pagination = data.pagination as Record<string, unknown>;
     summary.pagination = Object.fromEntries(["total", "totalPages", "page", "perPage", "returned", "nextPage", "hasMore", "complete"].filter((key) => typeof pagination[key] === "number" || typeof pagination[key] === "boolean" || pagination[key] === null).map((key) => [key, pagination[key]]));
@@ -133,6 +136,7 @@ function summarizeDelivery(toolName: WpApiToolName, value: unknown, requestedId?
 function hasExecutionError(toolName: WpApiToolName, value: unknown, requestedId?: number): boolean {
   if (typeof value !== "object" || value === null) return false;
   const data = value as Record<string, unknown>;
+  if (["wp_elementor_push", "wp_elementor_create", "wp_elementor_settings"].includes(toolName)) return ["verification", "cache", "write_unknown"].includes(String(data.stage));
   const isResourceMutation = ["wp_resource_create", "wp_resource_update", "wp_resource_delete"].includes(toolName);
   if (isResourceMutation && Array.isArray(data.items) && typeof data.total === "number") {
     return ["failed", "unknown", "notExecuted"].some((key) => typeof data[key] === "number" && (data[key] as number) > 0);
@@ -154,7 +158,7 @@ export async function toToolResult(toolName: WpApiToolName, data: unknown, conte
     return hasExecutionError(toolName, data, requestedId) ? { ...result, isError: true } : result;
   } catch {
     const receipt = { domainCompleted: true, deliveryError: { code: "result_delivery_failed",
-      message: "Operation returned, but result delivery failed. Do not repeat writes; inspect the receipt and verify remote state first." },
+      message: "Operation returned, but result delivery failed. Remote writes may already be applied; the receipt contains known outcomes." },
       summary: summarizeDelivery(toolName, data, requestedId) };
     return { isError: true, structuredContent: { result: receipt }, content: [{ type: "text" as const, text: JSON.stringify(receipt) }] };
   }

@@ -48,7 +48,7 @@ test("MCP 注册与调用仅使用新工具和 schema 参数，保留基础工�
   assert.equal(tools.some(({ name }) => name === "wp_structure_get"), false);
   const tool = tools.find(({ name }) => name === "wp_schema_query");
   assert.ok(tool);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties ?? {}).sort(), ["detail", "schema", "section"]);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties ?? {}).sort(), ["detail", "find", "schema", "section"]);
   assert.equal(tool.annotations?.readOnlyHint, true);
   assert.equal(tool.annotations?.openWorldHint, false);
   assert.match(client.getInstructions() ?? "", /wp_schema_query/);
@@ -59,6 +59,11 @@ test("MCP 注册与调用仅使用新工具和 schema 参数，保留基础工�
   assert.deepEqual(result.content, [{ type: "text", text: "Result is available in structuredContent.result.\n" }]);
   const directory = await client.callTool({ name: "wp_schema_query", arguments: {} });
   assert.deepEqual(directory.structuredContent, { result: queryWpSchema() });
+  const found = await client.callTool({ name: "wp_schema_query", arguments: { find: { text: "inquiry", context: 0 } } });
+  assert.equal(found.isError, undefined);
+  const matches = (found.structuredContent as { result: { total: number; matches: { snippet: string }[] } }).result;
+  assert.ok(matches.total > 0);
+  assert.ok(matches.matches.every((match) => match.snippet.toLowerCase() === "inquiry"));
   const invalid = await client.callTool({ name: "wp_schema_query", arguments: { schema: "missing" } });
   assert.equal(invalid.isError, true);
 });
@@ -101,7 +106,7 @@ test("媒体、软件包和询价仅注册收敛后的工具接口", async (t) =
 });
 
 
-test("Elementor 仅注册 Kit 与 JSON 传输工具，上传必须指定文件及目标", async (t) => {
+test("Elementor 注册 Kit、文档、缓存与设置工具，上传必须指定文件及目标", async (t) => {
   const server = createWpApiMcpServer({ toolGroups: ["elementor"] });
   const client = new Client({ name: "elementor-files-test", version: "1.0.0" });
   t.after(async () => { await client.close(); await server.close(); });
@@ -110,7 +115,7 @@ test("Elementor 仅注册 Kit 与 JSON 传输工具，上传必须指定文件�
   await client.connect(clientTransport);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.filter(({ name }) => name.startsWith("wp_elementor_")).map(({ name }) => name).sort(),
-    ["wp_elementor_kit_query", "wp_elementor_pull", "wp_elementor_push"]);
+    ["wp_elementor_cache_refresh", "wp_elementor_create", "wp_elementor_kit_query", "wp_elementor_pull", "wp_elementor_push", "wp_elementor_settings"]);
   const push = tools.find(({ name }) => name === "wp_elementor_push")!;
   assert.ok(push.inputSchema.required?.includes("file"));
   assert.ok(push.inputSchema.required?.includes("postId"));

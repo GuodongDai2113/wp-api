@@ -64,7 +64,7 @@ test("菜单列表和位置分别解包，菜单项删除保留 force=false", as
   const result = await listMenus(client, { includeLocations: true });
   assert.deepEqual(result.locations, { primary: { name: "主菜单" } });
   await deleteMenuItem(client, { id: 2, force: false });
-  assert.equal(requests[2].url.searchParams.get("force"), "false");
+  assert.equal(requests[3].url.searchParams.get("force"), "false");
 });
 
 test("询价保留插件 namespace 与响应包装", async () => {

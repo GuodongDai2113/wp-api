@@ -1,7 +1,8 @@
 import { toListResult, type Pagination } from "../support/response.js";
 import type { WordPressClient } from "../../core/index.js";
 import { isJsonObject, readJsonObjectArrayFile, type JsonObject } from "../support/files/json.js";
-import { projectResource, resolveProjection } from "../../mcp/support/projection.js";
+import { projectResource } from "../../mcp/support/projection.js";
+import { readMenuTree, type MenuTreeNode } from "./tree.js";
 import {
   executeWordPressBatch,
   normalizeWordPressBatchError,
@@ -24,22 +25,10 @@ export interface MenuListInput {
   includeLocations?: boolean;
 }
 
-/** 单个菜单读取输入。 */
+/** 单个菜单树读取输入。 */
 export interface MenuGetInput {
-  /** 指定菜单项 ID 时只读取该项并核验归属，不允许与分页或关闭项读取混用。 */
-  itemId?: number;
-  /** 菜单项详情级别，默认 summary；full 返回完整实体。 */
-  detail?: "summary" | "full";
   /** 菜单 term ID。 */
   id: number;
-  /** 是否读取菜单项，默认 true；false 时仅返回菜单。 */
-  includeItems?: boolean;
-  /** 是否聚合全部菜单项，默认 false。 */
-  allItems?: boolean;
-  /** 显式分页模式的页码，默认 1；不能与 allItems=true 同用。 */
-  page?: number;
-  /** 显式分页模式每页条数，默认 20，上限 100。 */
-  perPage?: number;
 }
 
 /** 菜单可写字段。 */
@@ -209,38 +198,20 @@ export interface MenuBatchResult {
 
 /** WordPress 菜单列表的组合返回结果。 */
 export interface MenuListResult {
-  /** 当前分页的菜单。 */
-  menus: unknown[];
+  /** 当前分页的菜单及其完整菜单树。 */
+  menus: MenuGetResult[];
   /** 菜单分页信息。 */
   pagination: Pagination;
   /** 当前主题注册的菜单位置及其已分配菜单 ID。 */
   locations?: unknown;
 }
 
-/** 单个菜单及可选菜单项的组合结果；分页信息仅在显式分页模式返回。 */
+/** 单个菜单树，始终包含完整层级，不返回原始菜单项实体。 */
 export interface MenuGetResult {
-  /** 菜单实体。 */
-  menu: unknown;
-  /** 按 menu_order 升序排列的菜单项；仅查询菜单时省略。 */
-  items?: unknown[];
-  /** 显式分页读取时的范围与完整性信息，不表示并发一致性快照。 */
-  pagination?: MenuItemPagination;
-}
-
-/** 菜单项单页范围，complete 表示本次响应包含当前所报告的全部菜单项。 */
-export interface MenuItemPagination extends Pagination {
-  /** 本次请求页码。 */
-  page: number;
-  /** 本次请求每页条数。 */
-  perPage: number;
-  /** 实际返回条数。 */
-  returned: number;
-  /** 当前页之后是否还有页面；末页也可能缺少前面的页面。 */
-  hasMore: boolean;
-  /** 下一页页码，末页为 null。 */
-  nextPage: number | null;
-  /** 只有从第一页返回全部条目时为 true。 */
-  complete: boolean;
+  /** 菜单定位信息，仅包含 ID、名称和主题位置。 */
+  menu: Record<string, unknown>;
+  /** 按同级顺序排列的完整菜单树。 */
+  items: MenuTreeNode[];
 }
 
 /** 拒绝非布尔开关，避免直接调用领域函数时把字符串 false 当作真值。 */
@@ -413,92 +384,35 @@ function summarizeMenuBatch(item: boolean, items: MenuBatchItemResult[]): MenuBa
     failed: items.filter((entry) => entry.success === false).length,
     unknown: items.filter((entry) => entry.state === "unknown").length,
     notExecuted: items.filter((entry) => entry.state === "not_executed").length,
-    ...(items.some((entry) => entry.state === "unknown") ? { recovery: "Verify unknown entries on the site before retrying; do not repeat the complete batch. not_executed entries were not sent." } : {}),
+    ...(items.some((entry) => entry.state === "unknown") ? { recovery: "Unknown entries may have been applied; repeating them can duplicate effects. not_executed entries were not sent." } : {}),
     items };
 }
 
-/** 读取菜单列表；默认并行获取主题位置，显式关闭时省略位置请求及字段。 */
+/** 读取一页菜单及各自完整树；只有显式请求时读取主题位置目录。 */
 export async function listMenus(client: WordPressClient, input: MenuListInput): Promise<MenuListResult> {
   assertMenuPagination(input);
   assertOptionalBoolean(input.includeLocations, "includeLocations");
-  const [menus, locations] = await Promise.all([
-    client.request<unknown[]>({
-      method: "GET",
-      path: "wp/v2/menus",
-      query: compactObject({ search: input.search, page: input.page, per_page: input.perPage })
-    }).then(toListResult),
-    input.includeLocations !== true ? undefined : client.request<Record<string, unknown>>({
-      method: "GET",
-      path: "wp/v2/menu-locations"
-    })
-  ]);
-  return { menus: menus.items, pagination: menus.pagination, ...(locations === undefined ? {} : { locations: locations.data }) };
+  const menus = await client.request<Record<string, unknown>[]>({
+    method: "GET", path: "wp/v2/menus",
+    query: compactObject({ search: input.search, page: input.page, per_page: input.perPage,
+      _fields: "id,name,locations" })
+  }).then(toListResult);
+  const trees: MenuGetResult[] = [];
+  for (const menu of menus.items) {
+    assertPositiveId(menu.id, "Menu id");
+    trees.push({ menu: projectResource(menu, ["id", "name", "locations"]), items: await readMenuTree(client, menu.id) });
+  }
+  const locations = input.includeLocations === true
+    ? await client.request<Record<string, unknown>>({ method: "GET", path: "wp/v2/menu-locations" }) : undefined;
+  return { menus: trees, pagination: menus.pagination, ...(locations === undefined ? {} : { locations: locations.data }) };
 }
 
-/** 读取菜单；默认只取一页菜单项，显式 allItems 才聚合全部，关闭菜单项时仅查询菜单。 */
+/** 读取单个菜单和全部菜单项，统一返回精简树，不受 detail 模式影响。 */
 export async function getMenu(client: WordPressClient, input: MenuGetInput): Promise<MenuGetResult> {
   assertPositiveId(input.id, "Menu id");
-  assertMenuPagination(input);
-  assertOptionalBoolean(input.includeItems, "includeItems");
-  assertOptionalBoolean(input.allItems, "allItems");
-  const hasPagination = input.page !== undefined || input.perPage !== undefined;
-  const fields = resolveProjection({ detail: input.detail }, ["id", "parent", "menu_order", "title", "url", "type", "object", "object_id", "status"], "summary");
-  if (input.itemId !== undefined) {
-    assertPositiveId(input.itemId, "Menu item id");
-    if (hasPagination || input.allItems !== undefined || input.includeItems === false) throw new TypeError("itemId cannot be combined with pagination, allItems or includeItems=false.");
-  }
-  if (input.includeItems === false && (hasPagination || input.allItems !== undefined)) {
-    throw new TypeError("includeItems=false cannot be combined with allItems, page or perPage.");
-  }
-  if (input.allItems === true && hasPagination) throw new TypeError("allItems=true cannot be combined with page or perPage.");
-  const allItems = input.allItems ?? false;
-  const menu = await client.request<unknown>({
-    method: "GET",
-    path: `wp/v2/menus/${input.id}`,
-    query: { context: "edit" }
-  }).then((response) => response.data);
-  if (input.includeItems === false) return { menu };
-  if (input.itemId !== undefined) {
-    const item = await client.request<Record<string, unknown>>({
-      method: "GET",
-      path: `wp/v2/menu-items/${input.itemId}`,
-      query: { context: "edit" }
-    }).then((response) => response.data);
-    const memberships = Array.isArray(item.menus) ? item.menus : [item.menus];
-    if (item.id !== input.itemId || !memberships.includes(input.id)) throw new Error("Menu item does not belong to the requested menu.");
-    return { menu, items: [projectResource(item, fields)] };
-  }
-  const items: unknown[] = [];
-  let page = allItems ? 1 : input.page ?? 1;
-  const perPage = allItems ? 100 : input.perPage ?? 20;
-  let totalPages = 1;
-  do {
-    const result = await client.request<Record<string, unknown>[]>({
-      method: "GET",
-      path: "wp/v2/menu-items",
-      query: {
-        menus: input.id,
-        context: "edit",
-        order: "asc",
-        orderby: "menu_order",
-        page,
-        per_page: perPage,
-        ...(fields ? { _fields: fields.join(",") } : {})
-      }
-    }).then(toListResult);
-    items.push(...result.items.map((item) => projectResource(item, fields)));
-    totalPages = result.pagination.totalPages;
-    if (!allItems) {
-      const hasMore = page < totalPages;
-      return { menu, items, pagination: {
-        ...result.pagination, page, perPage, returned: items.length, hasMore,
-        nextPage: hasMore ? page + 1 : null,
-        complete: page === 1 && !hasMore && items.length === result.pagination.total
-      } };
-    }
-    page += 1;
-  } while (page <= totalPages);
-  return { menu, items };
+  const menu = await client.request<Record<string, unknown>>({ method: "GET", path: `wp/v2/menus/${input.id}`,
+    query: { context: "edit", _fields: "id,name,locations" } }).then((response) => response.data);
+  return { menu: projectResource(menu, ["id", "name", "locations"]), items: await readMenuTree(client, input.id) };
 }
 
 /** 创建 WordPress 导航菜单。 */
@@ -574,15 +488,18 @@ export async function deleteMenuItem(client: WordPressClient, input: MenuItemDel
 
 /** 根据 operation 统一执行菜单列表或单条查询。 */
 export async function queryMenus(client: WordPressClient, input: MenuQueryInput): Promise<MenuListResult | MenuGetResult> {
+  for (const field of ["itemId", "includeItems", "allItems"]) {
+    if (Object.hasOwn(input, field)) throw new Error(`${field} is no longer supported; menu queries return complete trees.`);
+  }
   if (input.operation === "list") {
-    if (input.id !== undefined || input.itemId !== undefined || input.detail !== undefined || input.includeItems !== undefined || input.allItems !== undefined) {
+    if (input.id !== undefined) {
       throw new Error("Menu list does not accept get-only fields.");
     }
     return listMenus(client, input);
   }
   if (input.operation === "get") {
     if (input.id === undefined) throw new Error("Menu get requires id.");
-    if (input.search !== undefined || input.includeLocations !== undefined) throw new Error("Menu get does not accept search or includeLocations.");
+    if (input.search !== undefined || input.includeLocations !== undefined || input.page !== undefined || input.perPage !== undefined) throw new Error("Menu get does not accept search, includeLocations or pagination; it always returns a complete tree.");
     return getMenu(client, input as MenuGetInput);
   }
   throw new TypeError("operation must be list or get.");

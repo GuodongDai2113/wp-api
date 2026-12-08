@@ -981,6 +981,6 @@ function summarizeResourceBatch(target: ResourceTarget, items: ResourceBatchItem
     failed: items.filter((item) => item.success === false).length,
     unknown: items.filter((item) => item.state === "unknown").length,
     notExecuted: items.filter((item) => item.state === "not_executed").length,
-    ...(items.some((item) => item.state === "unknown") ? { recovery: "Verify unknown entries on the site before retrying; do not repeat the complete batch. not_executed entries were not sent." } : {}),
+    ...(items.some((item) => item.state === "unknown") ? { recovery: "Unknown entries may have been applied; repeating them can duplicate effects. not_executed entries were not sent." } : {}),
     items };
 }

@@ -1,4 +1,5 @@
 import { resolveProjection } from "./support/projection.js";
+import { queryFindSchema } from "./support/query-find.js";
 import { measureToolCall } from "./diagnostics.js";
 import { toToolResult } from "./result-presenter.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -104,10 +105,16 @@ export const WP_API_TOOL_ANNOTATIONS = {
   wp_media_upload: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   wp_media_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   wp_media_delete: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  /** 创建远端空文档，不可自动重试以免重复创建。 */
+  wp_elementor_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   wp_elementor_pull: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   /** 活动 Kit 设置查询只读取远端站点，不创建本地文件或修改数据。 */
   wp_elementor_kit_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_elementor_push: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  /** 全站缓存清理会删除可重新生成的缓存文件。 */
+  wp_elementor_cache_refresh: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  /** 设置工具包含写入操作，按可修改文档的工具声明。 */
+  wp_elementor_settings: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  wp_elementor_push: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   wp_packages_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_packages_install: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   wp_packages_activate: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
@@ -247,6 +254,8 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
             ...definition,
             inputSchema: {
               ...definition.inputSchema,
+              // 统一查询工具的响应内字符定位；远端 search 仍由各领域处理。
+              ...(name.endsWith("_query") ? { find: queryFindSchema.optional().describe("Find literal text in this response before overview trimming. Returns paths and snippets only. Does not search other pages; explicit fields still restrict data. Not available for count or exportOnly.") } : {}),
               /** 由 agent 选择概览或完整输出，不限制响应大小。 */
               detail: z.enum(["overview", "full"]).optional().describe("Choose overview (default) for concise fields or full for the complete requested result. No output byte or item caps. Explicit filters and upstream pagination still apply.")
             }
@@ -276,11 +285,11 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     "wp_schema_query",
     {
       title: "Query WordPress data schema",
-      description: "Read a small local usage guide for posts, pages, Jelly Catalog resources, media, SEO, and Elementor. Query the needed schema and section directly; use full only for exhaustive inspection.",
+      description: "Read local field definitions, constraints and examples for WordPress, Jelly and Elementor.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_schema_query,
       inputSchema: {
-        schema: z.enum(WP_SCHEMA_NAMES).optional().describe("Schema to inspect. Omit only when the available names are unknown."),
-        section: z.enum(WP_SCHEMA_SECTIONS).optional().describe("Smallest section needed: overview (default), write, response, example, or full.")
+        schema: z.enum(WP_SCHEMA_NAMES).optional().describe("Schema name; omitted returns the catalog."),
+        section: z.enum(WP_SCHEMA_SECTIONS).optional().describe("Section: overview (default), write, response, example, or full.")
       },
       outputSchema
     },
@@ -291,7 +300,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     "wp_api_route",
     {
       title: "Query public WordPress REST API metadata",
-      description: "Discover public WordPress REST APIs without credentials. Default overview reveals no definitions. Use search to find routes, or query a known apiPath directly. Select arguments/fields to list names, then names + detail=full for required definitions. Follow the returned next hint.",
+      description: "Read public WordPress REST metadata without credentials. Overview returns summaries; full returns definitions. Supports direct paths and name filters.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_api_route,
       inputSchema: {
         domain: restApiDomainSchema.describe("Required bare domain only, for example example.com. The tool always requests https://{domain}/... and never uses saved WordPress credentials."),
@@ -339,7 +348,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         /** taxonomy 查询是否隐藏空术语。 */
         hideEmpty: z.boolean().optional().describe("Taxonomy only. Hide terms with no assigned objects."),
         id: z.number().int().positive().optional().describe("Required only for operation=get."),
-        context: z.enum(["view", "edit"]).optional().describe("Get context. Use edit before updating content or dynamic meta; requires object edit permission."),
+        context: z.enum(["view", "edit"]).optional().describe("Get context. edit exposes raw content and edit-only meta; requires object edit permission."),
         page: z.number().int().positive().optional().describe("List page number."),
         perPage: z.number().int().refine(isValidPerPage, "Items per page must be between 1 and 100.").optional().describe("Count page-size basis or list page size, between 1 and 100."),
         outputFile: nonBlankStringSchema.optional().describe("List-only JSON output path. Exports [{id,data}] for direct reuse by batch update or create, independently of page and perPage."),
@@ -415,7 +424,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     "wp_menu_query",
     {
       title: "Query WordPress navigation menus",
-      description: "List classic menus or get one menu with editable items. Use itemId in get mode to select one child item.",
+      description: "Read compact classic menu trees. list returns one page of menus with complete item trees; get returns one complete tree. Nodes contain id, title, url and children; sibling order is array order. Full detail also returns only the tree.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_menu_query,
       inputSchema: {
         ...globalInputShape,
@@ -424,12 +433,10 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         id: z.number().int().positive().optional().describe("Get-only menu term ID."),
         search: z.string().optional().describe("List-only menu-name search."),
         includeLocations: z.boolean().optional().describe("List-only. Default false."),
-        includeItems: z.boolean().optional().describe("Get-only. False returns only the menu."),
-        itemId: z.number().int().positive().optional().describe("Get-only menu item ID; membership is verified."),
-
-        allItems: z.boolean().optional().describe("Get-only. Aggregate all items when true; default false."),
-        page: z.number().int().positive().optional().describe("List page or get item page."),
-        perPage: z.number().int().min(1).max(100).optional().describe("List menu count or get item count per page.")
+        /** 仅分页菜单目录，单个菜单树始终完整读取。 */
+        page: z.number().int().positive().optional().describe("List-only menu page."),
+        /** 每页菜单数量，不对树内节点分页。 */
+        perPage: z.number().int().min(1).max(100).optional().describe("List-only menus per page; each menu includes its complete tree.")
       },
       outputSchema
     },
@@ -733,7 +740,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     "wp_media_upload",
     {
       title: "Upload WordPress media",
-      description: "Upload one local media file with filePath or 1–100 files with items. Supports images, PDF, video, audio, Office documents, text and archives, including Chinese filenames. Only JPEG/PNG images within a 32 MiB local compression budget are optimized to WebP; larger images and other files are uploaded unchanged. Failed optimization falls back to the original file. File types and sizes are validated by WordPress; no local extension allowlist or upload size cap.",
+      description: "Upload one local file or 1-100 items. JPEG/PNG up to 32 MiB may be optimized to WebP; other files and failed optimizations retain the original. WordPress controls allowed types and sizes. Chinese filenames are supported.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_media_upload,
       inputSchema: {
         ...globalInputShape,
@@ -768,6 +775,48 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     { ...globalInputShape }
   );
 
+  registerElementorTool(server, context, "wp_elementor_cache_refresh", "Refresh Elementor cache",
+    "Clear site-wide Elementor generated CSS/files and element caches using the official DELETE elementor/v1/cache endpoint. Requires manage_options. Files regenerate on demand; does not verify Pro display conditions or clear CDN caches.",
+    { ...globalInputShape });
+
+  registerElementorTool(server, context, "wp_elementor_settings", "Read or update Elementor document settings",
+    "Read or update document settings using WordPress REST. Explicit conditions use Elementor Pro's built-in templates-conditions REST endpoint ([] clears); omitted conditions are preserved. No companion plugin required. pageSettings merges top-level keys; arrays replace. status/password control WordPress visibility; template controls layout. Verifies persistence then clears cache. Full Document::save is not run: some changes may require manually reapplying settings and saving once in Elementor. Frontend appearance is not verified.", {
+      ...globalInputShape,
+      /** 明确区分读取和更新，读取操作不接受写入字段。 */
+      operation: z.enum(["get", "update"]),
+      /** 目标页面或模板库对象的 ID。 */
+      postId: z.number().int().positive(),
+      /** 目标内容类型，默认普通页面。 */
+      postType: z.enum(["page", "elementor_library"]).optional(),
+      /** 页面设置按顶层字段合并，保留未指定字段。 */
+      pageSettings: z.record(z.unknown()).optional(),
+      /** 从现有页面设置删除指定键，用于恢复默认行为。 */
+      removePageSettings: z.array(nonBlankStringSchema).max(100).optional(),
+      /** 模板显示条件；省略保留，空数组清除。 */
+      conditions: z.array(z.string()).max(100).optional(),
+      /** 发布状态及私密可见性，只有显式提交 publish 才发布。 */
+      status: z.enum(["draft", "publish", "private", "pending"]).optional(),
+      /** WordPress 密码保护；空字符串清除，工具回执不输出密码。 */
+      password: z.string().optional(),
+      /** 原生模板字段映射 _wp_page_template，例如 default、elementor_canvas、elementor_header_footer。 */
+      template: nonBlankStringSchema.optional()
+    });
+
+  registerElementorTool(server, context, "wp_elementor_create", "Create empty Elementor document",
+    "Create an empty Elementor-enabled page or library document, draft by default. Returns post_id and readiness status. Library requires templateType.", {
+      ...globalInputShape,
+      /** 新文档标题。 */
+      title: nonBlankStringSchema,
+      /** 远端文章类型，默认普通页面。 */
+      postType: z.enum(["page", "elementor_library"]).optional(),
+      /** 模板库必填用途，例如 header、footer、page。 */
+      templateType: nonBlankStringSchema.optional(),
+      /** 默认草稿；只有显式指定时发布。 */
+      status: z.enum(["draft", "publish", "private", "pending"]).optional(),
+      /** 库显示条件，省略时不设置。 */
+      conditions: z.array(z.string()).max(100).optional()
+    });
+
   registerElementorTool(
     server,
     context,
@@ -792,7 +841,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     context,
     "wp_elementor_push",
     "Push Elementor content data",
-    "Upload a 0.4 template or decoded data-array JSON file to the explicit target. Templates also update title, page settings and template type. Verifies saved content and refreshes caches. Replaces remote content without a revision precondition; does not modify the input file.",
+    "Save an Elementor-enabled target from a 0.4 template or element-array JSON file using WordPress REST. Explicit conditions use Elementor Pro's built-in templates-conditions REST endpoint; omitted conditions are preserved. No companion plugin required. Full Document::save is not run: some changes may require manually reapplying settings and saving once in Elementor. Templates also replace title/page settings. templateType controls document type independently of JSON type. Verifies writes and refreshes caches; stage/recovery report partial outcomes. Input file is unchanged.",
     {
       ...globalInputShape,
       /** 要上传的 JSON 文件路径。 */
@@ -800,7 +849,11 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       /** 明确指定目标内容 ID。 */
       postId: z.number().int().positive(),
       /** 目标内容类型，默认普通页面。 */
-      postType: z.enum(["page", "elementor_library"]).optional()
+      postType: z.enum(["page", "elementor_library"]).optional(),
+      /** wp-api 指定的文档用途，省略时保留库对象已有类型。 */
+      templateType: nonBlankStringSchema.optional().describe("Document type such as header/footer; overrides JSON type. Omit to preserve existing library type."),
+      /** 显式替换显示条件，空数组清除；省略不修改。 */
+      conditions: z.array(z.string()).max(100).optional().describe("Library-only display conditions. [] clears through Pro REST; omitted preserves without calling Pro. Manual editor settings/save may still be needed; frontend appearance is not verified.")
     }
   );
 
