@@ -1,8 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseEnv } from "node:util";
-import type { EnvironmentSource } from "./environment.js";
+import { homedir } from "node:os";
 
 /** 从模块位置查找项目根目录，避免启动工作目录影响源码和构建产物的配置定位。 */
 export function resolveProjectRoot(): string {
@@ -36,18 +35,9 @@ export function readProjectPackageVersion(): string {
   return packageValue.version.trim();
 }
 
-/** 读取项目 .env 并以进程环境覆盖同名值；不修改全局环境，不输出配置内容。 */
-export function loadProjectEnvironment(filePath = join(resolveProjectRoot(), ".env"), overrides: EnvironmentSource = process.env): EnvironmentSource {
-  let values: Record<string, string | undefined> = {};
-  try {
-    values = parseEnv(readFileSync(resolve(filePath), "utf8"));
-  } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
-      throw new Error("Project .env configuration could not be loaded.", { cause: error });
-    }
-  }
-  for (const [name, value] of Object.entries(overrides)) {
-    if (value !== undefined) values[name] = value;
-  }
-  return Object.freeze(values);
+/** 返回本机账号存储目录，不读取旧配置或环境文件。 */
+export function resolveAccountDirectory(): string {
+  return process.platform === "win32"
+    ? join(process.env.APPDATA || homedir(), "wp-api")
+    : join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "wp-api");
 }

@@ -1,9 +1,11 @@
-import mysql, { type Pool, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
-import { loadProjectEnvironment } from "../config/project.js";
-import type { EnvironmentSource } from "../config/environment.js";
+import { mkdir, readFile, writeFile, rename, unlink, open } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { randomBytes, randomUUID, createCipheriv, createDecipheriv } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
+import { resolveAccountDirectory } from "../config/project.js";
 
-
-/** 保存在数据库中的完整 WordPress 连接凭据。 */
+/** 保存在内存中的完整 WordPress 连接凭据。 */
 export interface StoredClient {
   /** client 名称。 */
   name: string;
@@ -27,240 +29,180 @@ export interface PublicClient {
 
 /** ConfigStore 构造参数。 */
 export interface ConfigStoreOptions {
-  /** 覆盖统一项目环境快照，主要用于受控部署和测试。 */
-  environment?: EnvironmentSource;
+  /** 指定账号文件目录，默认使用系统用户配置目录。 */
+  directory?: string;
 }
 
-/** .env 中的 MySQL 参数校验后的连接配置。 */
-interface DatabaseConfig {
-  /** MySQL 服务地址。 */
-  host: string;
-  /** MySQL 服务端口。 */
-  port: number;
-  /** 保存 WordPress 连接的数据库名称。 */
-  database: string;
-  /** MySQL 登录用户。 */
-  user: string;
-  /** MySQL 登录密码。 */
-  password: string;
+/** 密码密文的严格结构；旧版明文值不能通过验证。 */
+const encryptedSchema = z.object({
+  /** 每次加密使用独立的 96 位随机数。 */
+  nonce: z.string().regex(/^[0-9a-f]{24}$/),
+  /** GCM 完整性认证标签。 */
+  tag: z.string().regex(/^[0-9a-f]{32}$/),
+  /** 非空密码的十六进制密文。 */
+  ciphertext: z.string().regex(/^(?:[0-9a-f]{2})+$/)
+}).strict();
+/** 新版账号文件结构，不接受旧数据库配置或明文账号格式。 */
+const documentSchema = z.object({
+  /** 文件格式版本。 */
+  version: z.literal(1),
+  /** 已保存的账号记录。 */
+  accounts: z.array(z.object({
+    /** 唯一账号名称。 */
+    name: z.string().trim().min(1).max(100),
+    /** WordPress 地址。 */
+    siteUrl: z.string().url(),
+    /** WordPress 登录名。 */
+    username: z.string().trim().min(1),
+    /** 已加密的应用密码。 */
+    app_password: encryptedSchema,
+    /** 已加密的 Chufan 密码。 */
+    chufan_password: encryptedSchema
+  }).strict())
+}).strict();
+/** 本地账号文件的已验证结构。 */
+type AccountDocument = z.infer<typeof documentSchema>;
+/** 单个密码的加密结果。 */
+type EncryptedPassword = z.infer<typeof encryptedSchema>;
+
+/** 判断文件系统错误码，避免把其他失败当作文件缺失。 */
+function hasCode(error: unknown, code: string): boolean {
+  return error instanceof Error && "code" in error && error.code === code;
 }
 
-/** MySQL users 表返回的单行数据。 */
-interface DatabaseClientRow extends RowDataPacket {
-  /** 连接名称。 */
-  name: string;
-  /** WordPress 站点地址。 */
-  domain: string;
-  /** WordPress 用户名。 */
-  wp_user: string;
-  /** WordPress 应用密码。 */
-  app_password: string;
-  /** Chufan 共享密码。 */
-  chufan_password: string;
+/** 使用 AES-256-GCM 加密，并将账号名称及字段绑定到认证数据。 */
+function encrypt(value: string, key: Buffer, identity: string): EncryptedPassword {
+  if (!value.trim()) throw new Error("密码不能为空。");
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, nonce);
+  cipher.setAAD(Buffer.from(identity));
+  return { nonce: nonce.toString("hex"), ciphertext: Buffer.concat([cipher.update(value, "utf8"), cipher.final()]).toString("hex"), tag: cipher.getAuthTag().toString("hex") };
 }
 
-/** 判断任意值是否是非数组对象。 */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+/** 验证密文完整性并解密；错误信息不包含密钥或密码。 */
+function decrypt(value: EncryptedPassword, key: Buffer, identity: string): string {
+  try {
+    const cipher = createDecipheriv("aes-256-gcm", key, Buffer.from(value.nonce, "hex"));
+    cipher.setAAD(Buffer.from(identity));
+    cipher.setAuthTag(Buffer.from(value.tag, "hex"));
+    return Buffer.concat([cipher.update(Buffer.from(value.ciphertext, "hex")), cipher.final()]).toString("utf8");
+  } catch { throw new Error("账号密码解密失败：密钥不匹配或文件已损坏。"); }
 }
 
-/** 读取非空数据库配置字符串，并在字段无效时提供明确错误。 */
-function requireDatabaseString(value: unknown, fieldName: string): string {
-  if (typeof value !== "string" || value.trim().length === 0) {
-    throw new Error(`Database configuration field "${fieldName}" must be a non-empty string.`);
-  }
-  return value.trim();
-}
-
-/** 校验并归一化 Chufan 共享密码，不接受空值或旧密码回退。 */
-function normalizeChufanPassword(value: unknown): string {
-  if (typeof value !== "string" || value.trim().length === 0) {
-    throw new Error("Chufan Password must be a non-empty string.");
-  }
-  return value.trim();
-}
-
-/** 校验项目环境变量并返回可传给 mysql2 的连接配置。 */
-function parseDatabaseConfig(value: unknown): DatabaseConfig {
-  if (!isRecord(value)) throw new Error("Database configuration must be a JSON object.");
-  const port = value.port;
-  if (!Number.isSafeInteger(port) || Number(port) < 1 || Number(port) > 65_535) {
-    throw new Error("Database configuration field \"port\" must be a valid TCP port.");
-  }
-  if (typeof value.password !== "string") {
-    throw new Error("Database configuration field \"password\" must be a string.");
-  }
-  return {
-    host: requireDatabaseString(value.host, "host"),
-    port: Number(port),
-    database: requireDatabaseString(value.database, "database"),
-    user: requireDatabaseString(value.user, "user"),
-    password: value.password
-  };
-}
-
-/** 把 MySQL users 表记录转换为内部连接结构。 */
-function databaseRowToStoredClient(row: DatabaseClientRow): StoredClient {
-  return {
-    name: row.name,
-    siteUrl: row.domain,
-    username: row.wp_user,
-    appPassword: row.app_password,
-    chufanPassword: normalizeChufanPassword(row.chufan_password)
-  };
-}
-
-/** 隐藏 client 中的用户名和应用密码，生成可安全展示的对象。 */
-function sanitizeClient(client: StoredClient): PublicClient {
-  return { name: client.name, siteUrl: client.siteUrl };
-}
-
-/** 仅通过 MySQL 保存 WordPress 站点连接；数据库不可用时直接报错。 */
+/** 以独立 JSON 文件存储账号；仅在内部取用账号时解密密码。 */
 export class ConfigStore {
-  /** 当前实例使用的项目环境配置快照。 */
-  private readonly environment: EnvironmentSource;
-  /** 首次访问时创建、由本实例负责关闭的连接池。 */
-  private databasePool?: Pool;
-  /** 并发首请求共用的数据库初始化任务。 */
-  private databaseReady?: Promise<void>;
+  /** 账号与密钥文件所在目录。 */
+  private readonly directory: string;
 
-  /** 使用显式环境快照或统一项目 .env 配置创建数据库存储器。 */
-  constructor({ environment }: ConfigStoreOptions = {}) {
-    this.environment = Object.freeze({ ...(environment ?? loadProjectEnvironment()) });
+  /** 创建文件存储器，不读取或迁移任何旧配置。 */
+  constructor({ directory = resolveAccountDirectory() }: ConfigStoreOptions = {}) {
+    this.directory = resolve(directory);
   }
 
-  /** 创建 MySQL 连接池并确保 users 表存在。 */
-  private async initializeDatabase(): Promise<void> {
-    const config = parseDatabaseConfig({
-      host: this.environment.WP_API_DB_HOST,
-      port: Number(this.environment.WP_API_DB_PORT ?? "3306"),
-      database: this.environment.WP_API_DB_NAME,
-      user: this.environment.WP_API_DB_USER,
-      password: this.environment.WP_API_DB_PASSWORD
-    });
-    const pool = mysql.createPool({
-      ...config,
-      waitForConnections: true,
-      connectionLimit: 5,
-      maxIdle: 5,
-      idleTimeout: 60_000,
-      enableKeepAlive: true,
-      charset: "utf8mb4"
-    });
-    this.databasePool = pool;
-    try {
-      await pool.query(`CREATE TABLE IF NOT EXISTS users (
-        name VARCHAR(100) NOT NULL PRIMARY KEY,
-        domain VARCHAR(2048) NOT NULL,
-        wp_user VARCHAR(191) NOT NULL,
-        app_password TEXT NOT NULL,
-        chufan_password TEXT NOT NULL
-      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
-    } catch (error) {
-      this.databasePool = undefined;
-      await pool.end().catch(() => undefined);
-      throw new Error("MySQL credential storage could not be initialized.", { cause: error });
-    }
-  }
-
-  /** 返回完成初始化的 MySQL 连接池，并让并发首请求共享同一初始化过程。 */
-  private async getDatabasePool(): Promise<Pool> {
-    if (!this.databaseReady) this.databaseReady = this.initializeDatabase();
-    await this.databaseReady;
-    if (!this.databasePool) throw new Error("MySQL credential storage is unavailable.");
-    return this.databasePool;
-  }
-
-  /** 从 MySQL 读取全部连接，并按名称稳定排序。 */
-  private async listDatabaseClients(): Promise<StoredClient[]> {
-    const pool = await this.getDatabasePool();
-    const [rows] = await pool.query<DatabaseClientRow[]>(
-      "SELECT name, domain, wp_user, app_password, chufan_password FROM users ORDER BY name ASC"
-    );
-    return rows.map(databaseRowToStoredClient);
-  }
-
-  /** 在 MySQL 中新增、更新或重命名连接，并保证重命名过程位于同一事务。 */
-  private async saveDatabaseClient(client: StoredClient, originalName: string): Promise<PublicClient> {
-    const pool = await this.getDatabasePool();
-    const normalizedClient = {
-      ...client,
-      chufanPassword: normalizeChufanPassword(client.chufanPassword)
-    };
-    const connection = await pool.getConnection();
-    try {
-      await connection.beginTransaction();
-      if (originalName !== normalizedClient.name) {
-        const [conflicts] = await connection.query<DatabaseClientRow[]>(
-          "SELECT name FROM users WHERE name = ? LIMIT 1 FOR UPDATE",
-          [normalizedClient.name]
-        );
-        if (conflicts.length > 0) throw new Error(`Client "${normalizedClient.name}" already exists.`);
-        const [deleteResult] = await connection.execute<ResultSetHeader>(
-          "DELETE FROM users WHERE name = ?",
-          [originalName]
-        );
-        if (deleteResult.affectedRows !== 1) {
-          throw new Error(`Client "${originalName}" not found.`);
-        }
+  /** 通过排他锁串行化跨进程读写；不自动抢占可能仍在使用的锁。 */
+  private async locked<T>(operation: () => Promise<T>): Promise<T> {
+    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    const lockFile = join(this.directory, "accounts.lock");
+    const deadline = Date.now() + 5000;
+    let lock;
+    while (!lock) {
+      try { lock = await open(lockFile, "wx", 0o600); }
+      catch (error) {
+        if (!hasCode(error, "EEXIST")) throw new Error("无法锁定账号文件，请检查目录权限。");
+        if (Date.now() >= deadline) throw new Error("账号文件正被占用。若进程异常退出，请确认所有 wp-api 进程已停止后移除 accounts.lock。");
+        await delay(25);
       }
-      await connection.execute(
-        `INSERT INTO users (name, domain, wp_user, app_password, chufan_password)
-         VALUES (?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE domain = VALUES(domain), wp_user = VALUES(wp_user),
-         app_password = VALUES(app_password), chufan_password = VALUES(chufan_password)`,
-        [normalizedClient.name, normalizedClient.siteUrl, normalizedClient.username, normalizedClient.appPassword, normalizedClient.chufanPassword]
-      );
-      await connection.commit();
-      return sanitizeClient(normalizedClient);
-    } catch (error) {
-      await connection.rollback().catch(() => undefined);
-      throw error;
-    } finally {
-      connection.release();
     }
+    try { return await operation(); }
+    finally { await lock.close(); await unlink(lockFile); }
   }
 
-  /** 关闭当前实例创建的 MySQL 连接池。 */
-  async close(): Promise<void> {
-    const pool = this.databasePool;
-    this.databasePool = undefined;
-    this.databaseReady = undefined;
-    if (pool) await pool.end();
+  /** 通过同目录临时文件原子替换，临时文件中只包含密文。 */
+  private async write(document: AccountDocument): Promise<void> {
+    const temporary = join(this.directory, `${randomUUID()}.tmp`);
+    try {
+      await writeFile(temporary, JSON.stringify(document, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+      await rename(temporary, join(this.directory, "accounts.json"));
+    } finally { await unlink(temporary).catch(() => undefined); }
   }
 
-  /** 返回按名称排序的安全摘要，不公开任何认证信息。 */
+  /** 在锁内读取并验证账号文件和密钥，首次使用时创建空文件。 */
+  private async read(): Promise<{ document: AccountDocument; key: Buffer }> {
+    let document: AccountDocument;
+    let fresh = false;
+    try {
+      document = documentSchema.parse(JSON.parse(await readFile(join(this.directory, "accounts.json"), "utf8")));
+      if (new Set(document.accounts.map((entry) => entry.name)).size !== document.accounts.length) throw new Error();
+    } catch (error) {
+      if (!hasCode(error, "ENOENT")) throw new Error("账号文件格式无效，未覆盖现有文件。");
+      document = { version: 1, accounts: [] }; fresh = true;
+    }
+    let key: Buffer;
+    try { key = await readFile(join(this.directory, "accounts.key")); }
+    catch (error) {
+      if (!hasCode(error, "ENOENT")) throw new Error("账号密钥无法读取。");
+      if (!fresh) throw new Error("账号密钥丢失，不能解密现有账号；请恢复原密钥。");
+      key = randomBytes(32);
+      await writeFile(join(this.directory, "accounts.key"), key, { flag: "wx", mode: 0o600 });
+    }
+    if (key.length !== 32) throw new Error("账号密钥格式无效，未覆盖原密钥。");
+    if (fresh) await this.write(document);
+    return { document, key };
+  }
+
+  /** 文件操作不持有长期句柄，关闭方法用于统一调用生命周期。 */
+  async close(): Promise<void> {}
+
+  /** 返回名称与地址，不解密密码。 */
   async listClients(): Promise<PublicClient[]> {
-    return (await this.listDatabaseClients()).map(sanitizeClient);
+    return this.locked(async () => (await this.read()).document.accounts.map(({ name, siteUrl }) => ({ name, siteUrl })).sort((a, b) => a.name.localeCompare(b.name)));
   }
 
-  /** 为本地配置页面返回用户名和密码设置状态，不返回密码本身。 */
+  /** 为前端返回账号及密码设置状态，不返回密文或明文密码。 */
   async listClientsForConfiguration(): Promise<ConfigurationClient[]> {
-    return (await this.listDatabaseClients()).map((client) => ({
-      ...sanitizeClient(client), username: client.username,
-      passwordSet: client.appPassword.length > 0, chufanPasswordSet: client.chufanPassword.length > 0
-    }));
+    return this.locked(async () => (await this.read()).document.accounts.map(({ name, siteUrl, username }) => ({ name, siteUrl, username, passwordSet: true, chufanPasswordSet: true })).sort((a, b) => a.name.localeCompare(b.name)));
   }
 
-  /** 在数据库中新增、更新或以事务重命名连接。 */
-  async saveClient(client: StoredClient, originalName: string = client.name): Promise<PublicClient> {
-    return this.saveDatabaseClient(client, originalName);
+  /** 新增账号或编辑指定原名称；重名和不存在的编辑目标均报错。 */
+  async saveClient(client: StoredClient, originalName?: string): Promise<PublicClient> {
+    return this.locked(async () => {
+      const { document, key } = await this.read();
+      const index = originalName === undefined ? -1 : document.accounts.findIndex((entry) => entry.name === originalName);
+      if (originalName !== undefined && index < 0) throw new Error("Client not found.");
+      if (document.accounts.some((entry, position) => entry.name === client.name && position !== index)) throw new Error("Client already exists.");
+      const entry = {
+        name: client.name, siteUrl: client.siteUrl, username: client.username,
+        app_password: encrypt(client.appPassword, key, `${client.name}:app_password`),
+        chufan_password: encrypt(client.chufanPassword, key, `${client.name}:chufan_password`)
+      };
+      if (index < 0) document.accounts.push(entry); else document.accounts[index] = entry;
+      if (!documentSchema.safeParse(document).success) throw new Error("账号字段格式无效。");
+      await this.write(document);
+      return { name: client.name, siteUrl: client.siteUrl };
+    });
   }
 
-  /** 按连接名称读取完整凭据，仅用于内部创建 core 客户端。 */
+  /** 内部取用账号时解密，不缓存明文密码。 */
   async getClient(name: string): Promise<StoredClient | null> {
-    const pool = await this.getDatabasePool();
-    const [rows] = await pool.query<DatabaseClientRow[]>(
-      "SELECT name, domain, wp_user, app_password, chufan_password FROM users WHERE name = ? LIMIT 1", [name]
-    );
-    return rows[0] ? databaseRowToStoredClient(rows[0]) : null;
+    return this.locked(async () => {
+      const { document, key } = await this.read();
+      const entry = document.accounts.find((entry) => entry.name === name);
+      if (!entry) return null;
+      return { name: entry.name, siteUrl: entry.siteUrl, username: entry.username,
+        appPassword: decrypt(entry.app_password, key, `${name}:app_password`),
+        chufanPassword: decrypt(entry.chufan_password, key, `${name}:chufan_password`) };
+    });
   }
 
-  /** 删除数据库中的指定连接，名称不存在时返回明确错误。 */
+  /** 删除指定账号，保留其他记录的密文。 */
   async removeClient(name: string): Promise<void> {
-    const pool = await this.getDatabasePool();
-    const [result] = await pool.execute<ResultSetHeader>("DELETE FROM users WHERE name = ?", [name]);
-    if (result.affectedRows === 0) throw new Error('Client "' + name + '" not found.');
+    return this.locked(async () => {
+      const { document } = await this.read();
+      const index = document.accounts.findIndex((entry) => entry.name === name);
+      if (index < 0) throw new Error("Client not found.");
+      document.accounts.splice(index, 1);
+      await this.write(document);
+    });
   }
 }
 

@@ -1,4 +1,3 @@
-import { loadProjectEnvironment } from "../config/project.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 /** 收集并输出 MCP 工具调用诊断信息。 */
 import { writeSync } from "node:fs";
@@ -40,18 +39,18 @@ export function recordDiagnostic(
 }
 
 /** 将脱敏后的统计写入 stderr，保持 STDIO 的 stdout 协议通道纯净。 */
-function writeDiagnostic(record: ToolDiagnostic): void {
+export function writeDiagnostic(record: ToolDiagnostic): void {
   writeSync(2, `${JSON.stringify(record)}\n`);
 }
 
 /**
  * 在显式启用时测量回调；日志接收器失败不能改变已执行操作的成功或错误语义。
- * 未设置 WP_API_DIAGNOSTICS=1 时不序列化结果，也不创建异步诊断上下文。
+ * 未提供诊断接收器时不序列化结果，也不创建异步诊断上下文。
  */
 export async function measureToolCall<T>(
   tool: string,
   callback: () => Promise<T>,
-  sink: ((record: ToolDiagnostic) => void) | undefined = loadProjectEnvironment().WP_API_DIAGNOSTICS === "1" ? writeDiagnostic : undefined
+  sink: ((record: ToolDiagnostic) => void) | undefined = undefined
 ): Promise<T> {
   if (!sink || activeDiagnostic.getStore()) return callback();
   const record: ToolDiagnostic = {

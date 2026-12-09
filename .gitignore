@@ -11,7 +11,11 @@ docs/
 config/config.json
 *.plaintext-backup
 
-# 项目本地环境配置包含数据库凭据。
+# 忽略历史环境文件，避免意外提交旧凭据。
 .env
 .env.*
-!.env.example
+
+# 本机账号与加密密钥不得提交。
+accounts.json
+accounts.key
+accounts.lock

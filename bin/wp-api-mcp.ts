@@ -1,49 +1,61 @@
 #!/usr/bin/env node
-import { loadProjectEnvironment } from "../src/config/project.js";
-import { delimiter } from "node:path";
+import { parseArgs } from "node:util";
+import { resolve } from "node:path";
 import { startStdioServer } from "../src/mcp/server.js";
 
-/** 当前进程使用的统一项目环境配置。 */
-const environment = loadProjectEnvironment();
-
-/** 从平台路径分隔符格式的环境变量中读取额外允许访问的 MCP 本地根目录。 */
-function readAllowedLocalRootsFromEnvironment(): string[] | undefined {
-  const configuredRoots = environment.WP_API_ALLOWED_LOCAL_ROOTS;
-  if (!configuredRoots) {
-    return undefined;
-  }
-
-  const roots = configuredRoots
-    .split(delimiter)
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-  return roots.length > 0 ? roots : undefined;
-}
-
-/** 从环境变量读取 Elementor data 正整数最大字节数。 */
-function readMaxElementorDataBytesFromEnvironment(): number | undefined {
-  const configuredBytes = environment.WP_API_MAX_ELEMENTOR_DATA_BYTES?.trim();
-  if (!configuredBytes) {
-    return undefined;
-  }
-  const bytes = Number(configuredBytes);
-  if (!Number.isSafeInteger(bytes) || bytes <= 0) {
-    throw new Error("WP_API_MAX_ELEMENTOR_DATA_BYTES must be a positive safe integer.");
-  }
-  return bytes;
+/** 校验可选整数参数，拒绝超出范围的运行参数。 */
+function integer(value: string | undefined, minimum: number): number | undefined {
+  if (value === undefined) return undefined;
+  const result = Number(value);
+  if (!Number.isSafeInteger(result) || result < minimum) throw new Error(`数值参数必须为不小于 ${minimum} 的整数。`);
+  return result;
 }
 
 try {
-  await startStdioServer({
-    environment,
-    // 公共结构缓存默认 30 秒；0 可禁用，写入约束变化后使用 refresh 刷新。
-    metadataTtlMs: environment.WP_API_METADATA_TTL_MS === undefined ? undefined : Number(environment.WP_API_METADATA_TTL_MS),
-    // 空字符串表示仅启用基础工具；未配置仍启用全部领域。
-    toolGroups: environment.WP_API_TOOL_GROUPS === undefined ? undefined : environment.WP_API_TOOL_GROUPS.split(",").map((group) => group.trim()).filter(Boolean),
-    allowedLocalRoots: readAllowedLocalRootsFromEnvironment(),
-    resultDirectory: environment.WP_API_RESULT_DIR?.trim() || undefined,
-    maxElementorDataBytes: readMaxElementorDataBytesFromEnvironment()
-  });
+  const { values } = parseArgs({ options: {
+    /** 文件操作使用的项目目录。 */
+    cwd: { type: "string" },
+    /** 账号目录，默认使用系统用户目录。 */
+    "account-directory": { type: "string" },
+    /** 额外允许访问的目录，可重复传入。 */
+    "allowed-root": { type: "string", multiple: true },
+    /** 逗号分隔的工具组，空字符串只启用基础工具。 */
+    "tool-groups": { type: "string" },
+    /** 元数据缓存有效期，单位毫秒。 */
+    "metadata-ttl-ms": { type: "string" },
+    /** 最大 Elementor 文件字节数。 */
+    "max-elementor-bytes": { type: "string" },
+    /** 请求超时时间，单位毫秒。 */
+    "request-timeout-ms": { type: "string" },
+    /** 读取请求重试次数。 */
+    "retry-attempts": { type: "string" },
+    /** 重试延迟，单位毫秒。 */
+    "retry-delay-ms": { type: "string" },
+    /** 输出脱敏工具调用统计。 */
+    diagnostics: { type: "boolean" },
+    /** 显示使用说明。 */
+    help: { type: "boolean" }
+  } });
+  if (values.help) {
+    process.stdout.write("wp-api [--cwd PATH] [--account-directory PATH] [--allowed-root PATH] [--tool-groups GROUPS] [--metadata-ttl-ms N] [--max-elementor-bytes N] [--request-timeout-ms N] [--retry-attempts N] [--retry-delay-ms N] [--diagnostics]\n");
+  } else {
+    const accountDirectory = values["account-directory"] ? resolve(values["account-directory"]) : undefined;
+    const allowedLocalRoots = values["allowed-root"]?.map((path) => resolve(path));
+    if (values.cwd) process.chdir(resolve(values.cwd));
+    await startStdioServer({
+      accountDirectory, allowedLocalRoots,
+      diagnostics: values.diagnostics,
+      toolGroups: values["tool-groups"]?.split(",").map((value) => value.trim()).filter(Boolean),
+      metadataTtlMs: integer(values["metadata-ttl-ms"], 0),
+      maxElementorDataBytes: integer(values["max-elementor-bytes"], 1),
+      environment: {
+        // 内部通信选项不从系统环境变量或文件读取。
+        WP_API_REQUEST_TIMEOUT_MS: integer(values["request-timeout-ms"], 1)?.toString(),
+        WP_API_RETRY_ATTEMPTS: integer(values["retry-attempts"], 0)?.toString(),
+        WP_API_RETRY_DELAY_MS: integer(values["retry-delay-ms"], 0)?.toString()
+      }
+    });
+  }
 } catch (error) {
   process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 1;

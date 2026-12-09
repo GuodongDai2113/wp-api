@@ -1,5 +1,5 @@
 import { resolveProjection } from "./support/projection.js";
-import { measureToolCall } from "./diagnostics.js";
+import { measureToolCall, writeDiagnostic } from "./diagnostics.js";
 import { toToolResult } from "./result-presenter.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -103,8 +103,6 @@ export const WP_API_TOOL_ANNOTATIONS = {
   wp_elementor_pull: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   /** 活动 Kit 设置查询只读取远端站点，不创建本地文件或修改数据。 */
   wp_elementor_kit_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_elementor_inspect: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  wp_elementor_edit: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   wp_elementor_push: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   wp_packages_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_packages_install: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -185,52 +183,6 @@ const menuItemDataSchema = z.object({
   meta: z.record(z.unknown()).optional().describe("Registered menu-item REST meta fields.")
 }).strict();
 
-/** Elementor settings 顶层更新操作 schema。 */
-const elementorUpdateSettingsOperationSchema = z.object({
-  op: z.literal("update_settings"),
-  elementId: nonBlankStringSchema,
-  settings: z.record(z.unknown()),
-  removeSettings: z.array(nonBlankStringSchema).optional()
-}).strict();
-
-/** Elementor 完整元素替换操作 schema。 */
-const elementorReplaceElementOperationSchema = z.object({
-  op: z.literal("replace_element"),
-  elementId: nonBlankStringSchema,
-  element: z.record(z.unknown())
-}).strict();
-
-/** Elementor 子元素插入操作 schema。 */
-const elementorInsertChildOperationSchema = z.object({
-  op: z.literal("insert_child"),
-  parentElementId: nonBlankStringSchema.optional(),
-  index: z.number().int().nonnegative().optional(),
-  element: z.record(z.unknown())
-}).strict();
-
-/** Elementor 元素删除操作 schema。 */
-const elementorRemoveElementOperationSchema = z.object({
-  op: z.literal("remove_element"),
-  elementId: nonBlankStringSchema
-}).strict();
-
-/** Elementor 元素移动操作 schema。 */
-const elementorMoveElementOperationSchema = z.object({
-  op: z.literal("move_element"),
-  elementId: nonBlankStringSchema,
-  parentElementId: nonBlankStringSchema.optional(),
-  index: z.number().int().nonnegative().optional()
-}).strict();
-
-/** Elementor 本地编辑支持的领域操作联合 schema。 */
-const elementorEditOperationSchema = z.discriminatedUnion("op", [
-  elementorUpdateSettingsOperationSchema,
-  elementorReplaceElementOperationSchema,
-  elementorInsertChildOperationSchema,
-  elementorRemoveElementOperationSchema,
-  elementorMoveElementOperationSchema
-]);
-
 /** 创建绑定具体工具名和上下文的 MCP 回调，并统一返回单份结构化结果。 */
 function createToolCallback(toolName: WpApiToolName, context: WpApiToolContext) {
   return async (input: WpApiToolInput) => measureToolCall(toolName, async () => {
@@ -245,7 +197,7 @@ function createToolCallback(toolName: WpApiToolName, context: WpApiToolContext) 
       const failure = toolError(error);
       return { isError: true, content: [{ type: "text" as const, text: JSON.stringify(failure) }] };
     }
-  });
+  }, context.diagnostics ? writeDiagnostic : undefined);
 }
 
 /** 注册一个 Elementor MCP 工具。 */
@@ -789,46 +741,17 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     context,
     "wp_elementor_pull",
     "Pull Elementor content data",
-    "Pull the complete Elementor data tree from a WordPress page or elementor_library item into a versioned local JSON file. Edit only the file's data field, then call wp_elementor_push.",
+    "Export Elementor JSON as a 0.4 template or a decoded data array. Returns file, bytes and sha256. Existing files are never overwritten.",
     {
       ...globalInputShape,
       /** 指定普通页面或 Elementor 模板库内容，默认保持 page 行为。 */
       postType: z.enum(["page", "elementor_library"]).optional().describe("WordPress content type; defaults to page."),
       /** 要拉取的 WordPress 内容 ID。 */
       postId: z.number().int().positive().describe("WordPress page or Elementor library item ID."),
-      outputFile: nonBlankStringSchema.optional().describe("Optional local JSON output path. A unique file in WP_API_RESULT_DIR is created when omitted."),
-      overwrite: z.boolean().optional().describe("Allow atomic replacement of an existing outputFile. Defaults to false.")
-    }
-  );
-
-  registerElementorTool(
-    server,
-    context,
-    "wp_elementor_inspect",
-    "Inspect local Elementor data",
-    "Inspect a versioned local Elementor file without contacting WordPress. Return file hashes and tree statistics, resolve one JSON Pointer, or find matching elements by ID, widget type, or text.",
-    {
-      dataFile: nonBlankStringSchema.describe("Versioned local JSON file created by wp_elementor_pull."),
-      jsonPointer: nonBlankStringSchema.optional().describe("RFC 6901 pointer from the file root, such as /data/0/settings/title. Cannot be combined with element filters."),
-      elementId: nonBlankStringSchema.optional().describe("Exact Elementor element ID filter."),
-      widgetType: nonBlankStringSchema.optional().describe("Exact Elementor widgetType filter."),
-      searchText: nonBlankStringSchema.optional().describe("Case-insensitive text search across each element's own fields, excluding descendants."),
-      includeSubtree: z.boolean().optional().describe("Include the complete descendant tree for an exact elementId match. Defaults to false and requires elementId when true."),
-      limit: z.number().int().min(1).optional().describe("Optional matched element count; omitted returns all matches.")
-    }
-  );
-
-  registerElementorTool(
-    server,
-    context,
-    "wp_elementor_edit",
-    "Edit local Elementor data",
-    "Atomically edit a versioned local Elementor file without contacting WordPress. Requires the latest file SHA-256 from pull, inspect, or a previous edit and validates the complete tree before replacing the file.",
-    {
-      dataFile: nonBlankStringSchema.describe("Versioned local JSON file created by wp_elementor_pull."),
-      expectedFileSha256: z.string().regex(/^[a-f0-9]{64}$/).describe("Current file SHA-256 returned by pull, inspect, or the previous edit."),
-      operations: z.array(elementorEditOperationSchema).min(1).max(100).optional().describe("Up to 100 ordered local tree operations. Do not provide together with operationsFile."),
-      operationsFile: nonBlankStringSchema.optional().describe("Local JSON file containing the operations array. Do not provide together with operations.")
+      /** 选择完整模板或元素数组。 */
+      format: z.enum(["template", "data"]).optional().describe("Export format; defaults to template."),
+      /** 可选的简单 JSON 文件名。 */
+      filename: nonBlankStringSchema.optional().describe("Simple .json filename in the exchange directory.")
     }
   );
 
@@ -837,10 +760,15 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     context,
     "wp_elementor_push",
     "Push Elementor content data",
-    "Validate and upload a versioned local Elementor JSON file. The embedded site, post type, content ID, and baseline revision prevent accidental or concurrent overwrites; successful pushes refresh Elementor caches and update the local baseline atomically.",
+    "Upload a 0.4 template or decoded data-array JSON file to the explicit target. Templates also update title, page settings and template type. Verifies saved content and refreshes caches. Replaces remote content without a revision precondition; does not modify the input file.",
     {
       ...globalInputShape,
-      dataFile: nonBlankStringSchema.describe("Versioned local JSON file created by wp_elementor_pull. Edit only its data field before pushing.")
+      /** 要上传的 JSON 文件路径。 */
+      file: nonBlankStringSchema.describe("JSON filename or absolute path directly inside the current project exchange directory (.agents/elementor-page when .agents exists, otherwise elementor-page)."),
+      /** 明确指定目标内容 ID。 */
+      postId: z.number().int().positive(),
+      /** 目标内容类型，默认普通页面。 */
+      postType: z.enum(["page", "elementor_library"]).optional()
     }
   );
 

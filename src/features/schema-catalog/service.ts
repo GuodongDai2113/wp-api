@@ -197,7 +197,7 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
       title: "WordPress page",
       description: "Standard hierarchical WordPress page. Elementor tools operate on this resource through page meta; Jelly Editor adds optional REST-visible custom layout meta for full-page HTML/CSS overrides.",
       remoteSchemaPath: "wp-json/wp/v2/pages",
-      mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_link_query", "wp_seo_link_replace", "wp_seo_query", "wp_seo_update", "wp_elementor_pull", "wp_elementor_inspect", "wp_elementor_edit", "wp_elementor_push"],
+      mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_link_query", "wp_seo_link_replace", "wp_seo_query", "wp_seo_update", "wp_elementor_pull", "wp_elementor_push"],
       writeShape: {
         target: "{type:\"post\",resource:\"pages\"}",
         id: "required positive integer for update/get/delete; omit for create",
@@ -564,30 +564,30 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
     "elementor-page": {
       name: "elementor-page",
       title: "Elementor content",
-      description: "Pull complete Elementor page or template-library data into a versioned local JSON file, inspect and edit it with bounded local tools, then safely push the full tree back.",
+      description: "Transfer Elementor pages and library templates through local JSON files.",
       remoteSchemaPath: "wp-json/wp/v2/pages or wp-json/wp/v2/elementor_library",
-      mcpTools: ["wp_elementor_kit_query", "wp_elementor_pull", "wp_elementor_inspect", "wp_elementor_edit", "wp_elementor_push"],
+      mcpTools: ["wp_elementor_kit_query", "wp_elementor_pull", "wp_elementor_push"],
       writeShape: {
-        pull: "postId:positive integer plus optional postType:page|elementor_library, outputFile:string, and overwrite:boolean",
-        inspect: "dataFile:string plus optional jsonPointer or elementId/widgetType/searchText filters",
-        edit: "dataFile:string, expectedFileSha256:string, and either operations or operationsFile; supports update_settings, replace_element, insert_child, remove_element, and move_element",
-        push: "dataFile:string; site, post type, content ID, and baseline revision are read from the file"
+        /** 导出参数。 */
+        pull: "postId, optional postType, format:template|data, filename",
+        /** 上传时必须明确指定站点目标。 */
+        push: "file, postId, optional postType"
       },
       responseShape: {
-        /** 活动 Kit 查询返回完整存储设置，不补充计算默认值。 */
-        kitQuery: "wp_elementor_kit_query({client}) returns kit_id and complete settings from meta._elementor_page_settings; requires REST exposure of this private meta",
-        pull: "pulled=true plus file path, hashes, source, revision, element count, and byte counts",
-        inspect: "file hashes, source, revisions, tree statistics, and bounded pointer or element matches",
-        edit: "edited=true plus applied operations, before/after hashes and data revisions, element count, and bytes",
-        push: "pushed=true plus remote_updated, cache_refreshed, match, revisions, and updated local file hashes"
+        /** 活动 Kit 的完整设置。 */
+        kitQuery: "kit_id and settings",
+        /** 导出文件摘要。 */
+        pull: "pulled, file, bytes, sha256, format and target details",
+        /** 已验证保存结果及输入文件摘要。 */
+        push: "pushed, file, bytes, sha256, match and cache_refreshed"
       },
       example: {
-        pull: { postId: 20, outputFile: "elementor-page-20.json" },
-        inspect: { dataFile: "elementor-page-20.json", searchText: "Old heading" },
-        edit: { dataFile: "elementor-page-20.json", expectedFileSha256: "<latest file hash>", operations: [{ op: "update_settings", elementId: "a1b2c3d4", settings: { title: "New heading" } }] },
-        push: { dataFile: "elementor-page-20.json" }
+        /** 导出完整模板。 */
+        pull: { postId: 20, format: "template", filename: "page-20.json" },
+        /** 上传模板或元素数组。 */
+        push: { postId: 20, file: "page-20.json" }
       },
-      notes: ["The pull file uses format wp-api.elementor-page version 1 and embeds normalized site URL, post type, content ID, and baseline revision; files created before post-type support default to page.", "Inspect and edit are pure local tools and do not require a client; edit requires the latest file hash and atomically validates the complete tree before replacement.", "Push rejects a changed remote revision unless the remote data already equals the local desired data during a safe retry.", "Successful writes verify persisted data, refresh the site-wide Elementor cache, and atomically update the local baseline.", "The default compact data limit is 100 MiB and can be changed with WP_API_MAX_ELEMENTOR_DATA_BYTES.", "The target site must expose _elementor_data through REST."]
+      notes: ["Template JSON contains title, type, version 0.4, page_settings and content. Data JSON is an element array, without double encoding.", "Pull never overwrites existing files. Read and write only JSON files directly in the project exchange directory: .agents/elementor-page when .agents exists, otherwise elementor-page. Rechecked on every operation; WP_API_RESULT_DIR does not override this rule.", "Push replaces the explicit target without a revision precondition and never modifies the input file. Templates also write title, page settings and template type; data arrays only write the tree and builder mode.", "REST must expose _elementor_data; template transfers also require _elementor_page_settings and template type. Successful pushes verify persistence and refresh Elementor caches.", "Default file limit is 10 MiB, configurable with WP_API_MAX_ELEMENTOR_DATA_BYTES."]
     }
   };
 }

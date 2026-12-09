@@ -39,6 +39,8 @@ export interface ConfigServerOptions {
   fetchImpl?: typeof fetch;
   /** 是否尝试自动打开系统浏览器。 */
   openBrowser?: boolean;
+  /** 指定账号目录，用于独立部署或隔离测试。 */
+  accountDirectory?: string;
 }
 
 /** 已启动配置服务对命令行入口公开的控制句柄。 */
@@ -208,7 +210,7 @@ function launchBrowser(url: string): void {
 
 /** 启动只监听 IPv4 回环地址的一次性凭据配置服务。 */
 export async function startConfigServer(options: ConfigServerOptions = {}): Promise<ConfigServerHandle> {
-  const store = new ConfigStore({ environment: options.environment });
+  const store = new ConfigStore({ directory: options.accountDirectory });
   const token = randomBytes(32).toString("base64url");
   let origin = "";
   let idleTimer: NodeJS.Timeout;
@@ -216,7 +218,7 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
   let resolveFinished: () => void = () => undefined;
   const finished = new Promise<void>((resolve) => { resolveFinished = resolve; });
 
-  /** 关闭 HTTP 监听器、数据库连接并完成 finished Promise。 */
+  /** 关闭 HTTP 监听器及账号存储器并完成 finished Promise。 */
   const closeServer = async (): Promise<void> => {
     if (closed) return;
     closed = true;
@@ -261,14 +263,15 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
       if ((request.method === "POST" || request.method === "PUT") && requestUrl.pathname === "/api/clients") {
         const form = parseClientForm(await readJsonBody(request), request.method === "PUT");
         let appPassword = form.appPassword?.trim() ?? "";
-        const chufanPassword = form.chufanPassword?.trim() || DEFAULT_CHUFAN_PASSWORD;
+        let chufanPassword = form.chufanPassword?.trim() || DEFAULT_CHUFAN_PASSWORD;
         const originalName = form.originalName ?? form.name;
-        if (request.method === "PUT" && appPassword.length === 0) {
+        if (request.method === "PUT" && (!appPassword || !form.chufanPassword?.trim())) {
           const existing = await store.getClient(originalName);
           if (!existing) throw new Error(`Client "${originalName}" not found.`);
           if (appPassword.length === 0) appPassword = existing.appPassword;
+          if (!form.chufanPassword?.trim()) chufanPassword = existing.chufanPassword;
         }
-        const saved = await store.saveClient({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword, chufanPassword }, originalName);
+        const saved = await store.saveClient({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword, chufanPassword }, request.method === "PUT" ? originalName : undefined);
         sendJson(response, 200, saved);
         return;
       }
@@ -294,10 +297,11 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
       if (request.method === "POST" && requestUrl.pathname === "/api/test") {
         const form = parseClientForm(await readJsonBody(request), true);
         let appPassword = form.appPassword?.trim() ?? "";
-        const chufanPassword = form.chufanPassword?.trim() || DEFAULT_CHUFAN_PASSWORD;
-        if (form.originalName && !appPassword) {
+        let chufanPassword = form.chufanPassword?.trim() || DEFAULT_CHUFAN_PASSWORD;
+        if (form.originalName && (!appPassword || !form.chufanPassword?.trim())) {
           const existing = await store.getClient(form.originalName);
           if (!appPassword) appPassword = existing?.appPassword ?? "";
+          if (!form.chufanPassword?.trim() && existing) chufanPassword = existing.chufanPassword;
         }
         if (!appPassword) throw new Error("Application Password must be provided for a connection test.");
         try {

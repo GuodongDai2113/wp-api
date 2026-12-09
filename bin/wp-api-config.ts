@@ -1,10 +1,15 @@
 #!/usr/bin/env node
-import { loadProjectEnvironment } from "../src/config/project.js";
 import { startConfigServer } from "../app/server.js";
+import { parseArgs } from "node:util";
+import { resolve } from "node:path";
 
 try {
+  const { values } = parseArgs({ options: {
+    /** 指定账号存储目录，默认使用系统用户目录。 */
+    "account-directory": { type: "string" }
+  } });
   const service = await startConfigServer({
-    environment: loadProjectEnvironment(),
+    accountDirectory: values["account-directory"] ? resolve(values["account-directory"]) : undefined,
     openBrowser: true
   });
   process.stdout.write(`wp-api configuration UI: ${service.url}\n`);

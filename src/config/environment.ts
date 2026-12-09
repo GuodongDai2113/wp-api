@@ -1,4 +1,3 @@
-import { loadProjectEnvironment } from "./project.js";
 import {
   DEFAULT_REQUEST_TIMEOUT_MS,
   DEFAULT_RETRY_ATTEMPTS,
@@ -61,7 +60,7 @@ function readBoolean(source: EnvironmentSource, name: string, fallback: boolean)
 }
 
 /** 从给定环境变量中读取并校验新架构的运行时配置。 */
-export function loadEnvironmentConfig(source: EnvironmentSource = loadProjectEnvironment()): EnvironmentConfig {
+export function loadEnvironmentConfig(source: EnvironmentSource = {}): EnvironmentConfig {
   return Object.freeze({
     requestTimeoutMs: readPositiveInteger(
       source,
@@ -85,7 +84,7 @@ export function loadEnvironmentConfig(source: EnvironmentSource = loadProjectEnv
 /** 合并环境配置覆盖值，并对最终配置执行与环境变量相同的数值校验。 */
 export function resolveEnvironmentConfig(
   overrides: Partial<EnvironmentConfig> = {},
-  source: EnvironmentSource = loadProjectEnvironment()
+  source: EnvironmentSource = {}
 ): EnvironmentConfig {
   const resolved = { ...loadEnvironmentConfig(source), ...overrides };
   if (!Number.isSafeInteger(resolved.requestTimeoutMs) || resolved.requestTimeoutMs <= 0) {

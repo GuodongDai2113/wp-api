@@ -1,143 +1,99 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import mysql, { type Pool } from "mysql2/promise";
+import { join } from "node:path";
 import { ConfigStore } from "../../connections/store.js";
-import { loadProjectEnvironment, readProjectPackageVersion, resolveProjectRoot } from "../../config/project.js";
-import { loadEnvironmentConfig } from "../../config/environment.js";
 import { resolveWordPressConnection } from "../../connections/registry.js";
+import { startConfigServer } from "../../../app/server.js";
 
-/** 完全隔离真实数据库的测试环境配置。 */
-const environment = Object.freeze({
-  WP_API_DB_HOST: "database.test", WP_API_DB_PORT: "3307", WP_API_DB_NAME: "test_connections",
-  WP_API_DB_USER: "tester", WP_API_DB_PASSWORD: "db-secret", WP_API_RETRY_ATTEMPTS: "0"
-});
+/** 测试用账号，所有网络请求均使用替身或回环地址。 */
+const account = {
+  /** 账号名称。 */
+  name: "demo",
+  /** 测试站点地址。 */
+  siteUrl: "https://example.test/site",
+  /** 测试登录名。 */
+  username: "tester",
+  /** 测试应用密码。 */
+  appPassword: "app-secret-中文",
+  /** 测试控制插件密码。 */
+  chufanPassword: "sign-secret"
+};
 
-/** 构造可观察 SQL 和事务生命周期的连接池替身，仅用于测试。 */
-function databaseFixture() {
-  const calls: string[] = [];
-  const row = { name: "demo", domain: "https://example.test/site", wp_user: "wp-user", app_password: "wp-secret", chufan_password: "sign-secret" };
-  const state = { conflict: false, failWrite: false, missing: false, renameSourceMissing: false, failInitialize: false };
-  const transaction = {
-    /** 记录事务启动。 */
-    async beginTransaction() { calls.push("begin"); },
-    /** 返回受锁保护的重命名冲突查询。 */
-    async query(sql: string) { calls.push(sql); return [state.conflict ? [{ name: "occupied" }] : [], []]; },
-    /** 记录写入并按测试条件模拟 SQL 失败。 */
-    async execute(sql: string) {
-      calls.push(sql);
-      if (state.failWrite) throw new Error("write failed");
-      return [{ affectedRows: sql.startsWith("DELETE") && state.renameSourceMissing ? 0 : 1 }, []];
-    },
-    /** 记录事务提交。 */
-    async commit() { calls.push("commit"); },
-    /** 记录事务回滚。 */
-    async rollback() { calls.push("rollback"); },
-    /** 记录连接归还。 */
-    release() { calls.push("release"); }
-  };
-  const implementation = {
-    /** 模拟建表与数据库列表、单条查询。 */
-    async query(sql: string) {
-      calls.push(sql);
-      if (sql.startsWith("CREATE")) {
-        if (state.failInitialize) throw new Error("database offline");
-        return [{}, []];
-      }
-      return [state.missing ? [] : [row], []];
-    },
-    /** 模拟参数化删除结果。 */
-    async execute(sql: string, values: unknown[]) { calls.push(sql); assert.equal(values[0], "demo"); return [{ affectedRows: state.missing ? 0 : 1 }, []]; },
-    /** 分配事务连接。 */
-    async getConnection() { return transaction; },
-    /** 记录连接池关闭。 */
-    async end() { calls.push("end"); }
-  };
-  return { pool: implementation as unknown as Pool, state, calls };
-}
-
-test("项目 .env 支持注释、带井号密码与进程覆盖，统一提供通信配置", async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), "wp-api-env-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const file = join(directory, ".env");
-  await writeFile(file, '# 配置\nWP_API_DB_PASSWORD="secret # value"\nWP_API_REQUEST_TIMEOUT_MS=4500\nWP_API_DEBUG=true\n');
-  const loaded = loadProjectEnvironment(file, { WP_API_REQUEST_TIMEOUT_MS: "1200", WP_API_DEBUG: undefined });
-  assert.equal(loaded.WP_API_DB_PASSWORD, "secret # value");
-  assert.equal(loadEnvironmentConfig(loaded).requestTimeoutMs, 1200);
-  assert.equal(loadEnvironmentConfig(loaded).debug, true);
-  assert.ok(Object.isFrozen(loaded));
-  assert.equal(resolveProjectRoot(), resolve("."));
-  assert.match(readProjectPackageVersion(), /^\d+\.\d+\.\d+(?:[-+].+)?$/);
-  assert.deepEqual(loadProjectEnvironment(join(directory, "missing.env"), { WP_API_DB_HOST: "env-only.test" }), { WP_API_DB_HOST: "env-only.test" });
-});
-
-test("数据库存储只初始化一次并返回不含密码的配置摘要", async (t) => {
-  const fixture = databaseFixture();
-  const factory = t.mock.method(mysql, "createPool", () => fixture.pool);
-  const store = new ConfigStore({ environment });
-  t.after(() => store.close());
-  const [list, detail] = await Promise.all([store.listClients(), store.getClient("demo")]);
-  assert.deepEqual(list, [{ name: "demo", siteUrl: "https://example.test/site" }]);
-  assert.equal(detail?.appPassword, "wp-secret");
-  const configured = await store.listClientsForConfiguration();
-  assert.deepEqual(configured, [{ ...list[0], username: "wp-user", passwordSet: true, chufanPasswordSet: true }]);
-  assert.equal(factory.mock.callCount(), 1);
-  assert.equal(fixture.calls.filter((sql) => sql.startsWith("CREATE")).length, 1);
-  assert.doesNotMatch(JSON.stringify(configured), /wp-secret|sign-secret/);
-});
-
-test("数据库重命名提交、冲突回滚和删除未命中行为保持稳定", async (t) => {
-  const fixture = databaseFixture();
-  t.mock.method(mysql, "createPool", () => fixture.pool);
-  const store = new ConfigStore({ environment });
-  t.after(() => store.close());
-  const client = { name: "renamed", siteUrl: "https://example.test", username: "user", appPassword: "app", chufanPassword: "sign" };
-  assert.deepEqual(await store.saveClient(client, "demo"), { name: "renamed", siteUrl: "https://example.test" });
-  assert.ok(fixture.calls.includes("commit"));
-  assert.equal(fixture.calls.at(-1), "release");
-  fixture.state.conflict = true;
-  await assert.rejects(store.saveClient(client, "demo"), /already exists/);
-  assert.deepEqual(fixture.calls.slice(-2), ["rollback", "release"]);
-  fixture.state.conflict = false;
-  fixture.state.renameSourceMissing = true;
-  await assert.rejects(store.saveClient(client, "missing"), /not found/);
-  assert.deepEqual(fixture.calls.slice(-2), ["rollback", "release"]);
-  fixture.state.renameSourceMissing = false;
-  fixture.state.failWrite = true;
-  await assert.rejects(store.saveClient(client), /write failed/);
-  assert.deepEqual(fixture.calls.slice(-2), ["rollback", "release"]);
-  await store.removeClient("demo");
-  fixture.state.missing = true;
+test("JSON 初始化、密文保存、重启解密、重名校验与并发新增", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "wp-json-store-"));
+  const store = new ConfigStore({ directory });
+  assert.deepEqual(await store.listClients(), []);
+  await store.saveClient(account);
+  const raw = await readFile(join(directory, "accounts.json"), "utf8");
+  assert.doesNotMatch(raw, /app-secret|sign-secret/);
+  const encrypted = JSON.parse(raw).accounts[0];
+  assert.notEqual(encrypted.app_password.nonce, encrypted.chufan_password.nonce);
+  assert.equal((await readFile(join(directory, "accounts.key"))).length, 32);
+  assert.deepEqual(await new ConfigStore({ directory }).getClient("demo"), account);
+  assert.doesNotMatch(JSON.stringify(await store.listClientsForConfiguration()), /secret|ciphertext/);
+  await assert.rejects(store.saveClient(account), /already exists/);
+  await Promise.all(Array.from({ length: 8 }, (_, index) => new ConfigStore({ directory }).saveClient({ ...account, name: `item-${index}` })));
+  assert.equal((await store.listClients()).length, 9);
+  await assert.rejects(store.saveClient({ ...account, name: "item-0" }, "demo"), /already exists/);
+  await store.saveClient({ ...account, name: "renamed" }, "demo");
   assert.equal(await store.getClient("demo"), null);
-  await assert.rejects(store.removeClient("demo"), /not found/);
+  assert.deepEqual(await store.getClient("renamed"), { ...account, name: "renamed" });
+  await store.removeClient("renamed");
+  await assert.rejects(store.removeClient("renamed"), /not found/);
 });
 
-test("数据库配置缺失或初始化失败时明确报错并释放连接池，不回退文件", async (t) => {
-  const fixture = databaseFixture();
-  const factory = t.mock.method(mysql, "createPool", () => fixture.pool);
-  await assert.rejects(new ConfigStore({ environment: {} }).listClients(), /configuration/);
-  assert.equal(factory.mock.callCount(), 0);
-  fixture.state.failInitialize = true;
-  const store = new ConfigStore({ environment });
-  await assert.rejects(store.listClients(), /could not be initialized/);
-  await store.close();
-  assert.equal(fixture.calls.filter((call) => call === "end").length, 1);
+test("密文篡改和字段互换无法解密，密钥丢失与损坏文件不自动覆盖", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "wp-json-integrity-"));
+  const store = new ConfigStore({ directory });
+  await store.saveClient(account);
+  const file = join(directory, "accounts.json");
+  const original = await readFile(file, "utf8");
+  const swapped = JSON.parse(original);
+  swapped.accounts[0].app_password = swapped.accounts[0].chufan_password;
+  await writeFile(file, JSON.stringify(swapped));
+  await assert.rejects(store.getClient("demo"), /解密失败/);
+  await writeFile(file, original);
+  await unlink(join(directory, "accounts.key"));
+  await assert.rejects(store.getClient("demo"), /密钥丢失/);
+  await assert.rejects(readFile(join(directory, "accounts.key")), { code: "ENOENT" });
+  assert.equal(await readFile(file, "utf8"), original);
+  await writeFile(file, '{"accounts":[{"app_password":"plaintext"}]}');
+  await assert.rejects(store.listClients(), /格式无效/);
+  assert.equal(await readFile(file, "utf8"), '{"accounts":[{"app_password":"plaintext"}]}');
 });
 
-test("顶层连接模块将数据库凭据交给 core 并关闭临时连接池", async (t) => {
-  const fixture = databaseFixture();
-  t.mock.method(mysql, "createPool", () => fixture.pool);
-  const connection = await resolveWordPressConnection({ client: "demo" }, { environment,
-    /** 检查生成的 core 请求，不接触真实 WordPress。 */
-    fetchImpl: async (url, init) => {
-      assert.equal(String(url), "https://example.test/site/wp-json/wp/v2/users/me");
-      assert.equal(new Headers(init?.headers).get("Authorization"), `Basic ${Buffer.from("wp-user:wp-secret").toString("base64")}`);
+test("仅内部连接解析获得解密后的 WordPress 与 Chufan 密码", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "wp-json-connection-"));
+  await new ConfigStore({ directory }).saveClient(account);
+  const connection = await resolveWordPressConnection({ client: "demo" }, {
+    accountDirectory: directory,
+    /** 验证认证头，不请求外部站点。 */
+    fetchImpl: async (_url, init) => {
+      assert.equal(new Headers(init?.headers).get("Authorization"), `Basic ${Buffer.from(`${account.username}:${account.appPassword}`).toString("base64")}`);
       return new Response('{"id":1}', { headers: { "Content-Type": "application/json" } });
     }
   });
-  assert.equal(fixture.calls.at(-1), "end");
-  assert.equal(connection.chufanPassword, "sign-secret");
+  assert.equal(connection.chufanPassword, account.chufanPassword);
   assert.deepEqual((await connection.client.request({ method: "GET", path: "wp/v2/users/me" })).data, { id: 1 });
+});
+
+test("配置页面直接管理账号，编辑留空保留两项密码，旧数据库接口不可用", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "wp-json-ui-"));
+  const server = await startConfigServer({ openBrowser: false, accountDirectory: directory });
+  t.after(() => server.close());
+  const headers = { Authorization: `Bearer ${new URL(server.url).hash.slice(7)}`, Origin: server.origin, "Content-Type": "application/json" };
+  assert.equal((await fetch(`${server.origin}/api/clients`)).status, 401);
+  assert.equal((await fetch(`${server.origin}/api/setup`, { headers })).status, 404);
+  assert.deepEqual(await (await fetch(`${server.origin}/api/clients`, { headers })).json(), { clients: [] });
+  assert.equal((await fetch(`${server.origin}/api/clients`, { method: "POST", headers, body: JSON.stringify(account) })).status, 200);
+  assert.equal((await fetch(`${server.origin}/api/clients`, { method: "POST", headers, body: JSON.stringify(account) })).status, 400);
+  assert.equal((await fetch(`${server.origin}/api/clients`, { method: "PUT", headers, body: JSON.stringify({ ...account, name: "edited", originalName: "demo", appPassword: "", chufanPassword: "" }) })).status, 200);
+  const store = new ConfigStore({ directory });
+  assert.deepEqual(await store.getClient("edited"), { ...account, name: "edited" });
+  const response = await (await fetch(`${server.origin}/api/clients`, { headers })).text();
+  assert.doesNotMatch(response, /app-secret|sign-secret|ciphertext/);
+  assert.equal((await fetch(`${server.origin}/api/clients/edited`, { method: "DELETE", headers })).status, 200);
+  assert.deepEqual(await store.listClients(), []);
 });

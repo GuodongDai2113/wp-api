@@ -6,6 +6,8 @@ import { WordPressClient, normalizeBaseUrl } from "../core/index.js";
 
 /** MCP client 工具和远端连接解析共用的运行上下文。 */
 export interface WordPressConnectionContext {
+  /** 可选账号目录，用于独立部署与隔离测试。 */
+  accountDirectory?: string;
   /** 覆盖项目环境配置，主要用于受控部署和测试。 */
   environment?: EnvironmentSource;
   /** 覆盖网络请求实现，主要用于测试或受控运行环境。 */
@@ -42,7 +44,7 @@ function requireNonEmptyString(value: unknown, fieldName: string): string {
 export async function listStoredClients(
   context: WordPressConnectionContext = {}
 ): Promise<PublicClient[]> {
-  const store = new ConfigStore({ environment: context.environment });
+  const store = new ConfigStore({ directory: context.accountDirectory });
   try {
     return await store.listClients();
   } finally {
@@ -55,9 +57,9 @@ export async function getStoredClient(
   name: string,
   context: WordPressConnectionContext = {}
 ): Promise<PublicClient> {
-  const store = new ConfigStore({ environment: context.environment });
+  const store = new ConfigStore({ directory: context.accountDirectory });
   const requestedName = requireNonEmptyString(name, "Client name");
-  const client = await store.getClient(requestedName).finally(() => store.close());
+  const client = (await store.listClients().finally(() => store.close())).find((entry) => entry.name === requestedName);
   if (!client) {
     throw new Error(`Client "${requestedName}" not found.`);
   }
@@ -90,7 +92,7 @@ export async function resolveWordPressConnection(
   context: WordPressConnectionContext = {}
 ): Promise<ResolvedWordPressConnection> {
   const requestedClient = requireNonEmptyString(input.client, "Client");
-  const store = new ConfigStore({ environment: context.environment });
+  const store = new ConfigStore({ directory: context.accountDirectory });
   const storedClient = await store.getClient(requestedClient).finally(() => store.close());
   if (!storedClient) {
     throw new Error(`Client "${requestedClient}" not found.`);

@@ -1,288 +1,48 @@
 import { normalizeConnectionSiteUrl } from "../../connections/registry.js";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
-
-import {
-  buildElementorMeta,
-  createElementorRevision,
-  readElementorDataFromEntity,
-  type ElementorElement
-} from "./document.js";
+import { stat, mkdir, realpath } from "node:fs/promises";
+import { resolve, dirname } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { buildElementorMeta, createElementorRevision, readElementorDataFromEntity, type ElementorElement } from "./document.js";
 import type { WordPressClient } from "../../core/index.js";
-import {
-  readBoundedJsonFile,
-  readBoundedJsonFileWithMetadata,
-  writeJsonFileAtomically,
-  type AtomicJsonFileResult,
-  type BoundedJsonFileResult
-} from "../support/files/json.js";
+import { readBoundedJsonFileWithMetadata, writeJsonFileAtomically } from "../support/files/json.js";
 
-/** Elementor data 默认允许占用的最大紧凑 JSON 字节数。 */
-export const DEFAULT_MAX_ELEMENTOR_DATA_BYTES = 100 * 1024 * 1024;
-
-/** Elementor 本地文件格式标识。 */
-export const ELEMENTOR_FILE_FORMAT = "wp-api.elementor-page";
-
-/** Elementor 本地文件格式版本。 */
-export const ELEMENTOR_FILE_VERSION = 1;
-
-/** Elementor MCP handler 支持的站点查询与本地文件工作流工具名称。 */
-export type ElementorToolName =
-  | "wp_elementor_kit_query"
-  | "wp_elementor_pull"
-  | "wp_elementor_inspect"
-  | "wp_elementor_edit"
-  | "wp_elementor_push";
-
-/** Elementor MCP handler 接收的 camelCase 输入对象。 */
+/** 单个交换文件默认限制为 10 MiB。 */
+export const DEFAULT_MAX_ELEMENTOR_DATA_BYTES = 10 * 1024 * 1024;
+/** 站点查询与 JSON 文件传输工具名称。 */
+export type ElementorToolName = "wp_elementor_kit_query" | "wp_elementor_pull" | "wp_elementor_push";
+/** 工具使用的驼峰命名输入参数。 */
 export type ElementorToolInput = Record<string, unknown>;
-
-/** Elementor 文件工作流运行选项。 */
+/** 文件传输运行上下文。 */
 export interface ElementorWorkflowOptions {
-  /** 远端操作所使用的规范化站点地址；本地编辑与检查无需提供。 */
+  /** 实际连接的站点地址。 */
   siteUrl?: string;
-  /** 未指定 outputFile 时保存拉取结果的目录。 */
-  resultDirectory?: string;
-  /** Elementor data 允许占用的最大紧凑 JSON 字节数。 */
+  /** 业务项目根目录；省略时使用进程启动工作目录。 */
+  projectDirectory?: string;
+  /** 文件及内容大小上限。 */
   maxDataBytes?: number;
 }
-
-/** Elementor 本地文件记录的远端来源。 */
-export interface ElementorFileSource {
-  /** 规范化后的 WordPress 站点根地址。 */
-  site_url: string;
-  /** WordPress 内容类型。 */
-  post_type: ElementorPostType;
-  /** WordPress 内容 ID。 */
-  post_id: number;
-  /** 拉取或最近一次成功同步时的远端 data revision。 */
-  revision: string;
+/** 完整 Elementor 0.4 模板。 */
+interface ElementorTemplate {
+  /** 模板标题。 */
+  title: string;
+  /** 模板类型。 */
+  type: string;
+  /** 固定的模板格式版本。 */
+  version: "0.4";
+  /** 页面级原始设置。 */
+  page_settings: Record<string, unknown> | [];
+  /** 根元素数组。 */
+  content: ElementorElement[];
 }
-
-/** 可由本地编辑器修改的版本化 Elementor 文件。 */
-export interface ElementorDataFile {
-  /** 固定文件格式标识。 */
-  format: typeof ELEMENTOR_FILE_FORMAT;
-  /** 固定文件格式版本。 */
-  version: typeof ELEMENTOR_FILE_VERSION;
-  /** 用于站点、页面和并发保护的来源信息。 */
-  source: ElementorFileSource;
-  /** 完整 Elementor 元素树；本地修改应只编辑该字段。 */
-  data: ElementorElement[];
-}
-
-/** Elementor 拉取结果。 */
-export interface ElementorPullPayload {
-  /** 表示页面 data 已成功拉取到本地文件。 */
-  pulled: true;
-  /** 已生成文件的绝对路径。 */
-  file_path: string;
-  /** 规范化后的来源站点地址。 */
-  site_url: string;
-  /** 来源 WordPress 内容类型。 */
-  post_type: ElementorPostType;
-  /** 来源内容 ID。 */
-  post_id: number;
-  /** 元素树中的递归元素数量。 */
-  elements_count: number;
-  /** 紧凑 data JSON 的 UTF-8 字节数。 */
-  data_bytes: number;
-  /** 当前远端 data revision。 */
-  revision: string;
-  /** 本地封装文件字节数。 */
-  file_bytes: number;
-  /** 本地封装文件内容的 SHA-256。 */
-  file_sha256: string;
-}
-
-/** Elementor 上传结果。 */
-export interface ElementorPushPayload {
-  /** 表示本地文件已经与远端安全同步。 */
-  pushed: true;
-  /** 表示本次调用实际执行了页面写入。 */
-  remote_updated: boolean;
-  /** 表示本次调用是否执行了 Elementor 缓存刷新。 */
-  cache_refreshed: boolean;
-  /** 已同步并更新基线的本地文件绝对路径。 */
-  file_path: string;
-  /** 规范化后的目标站点地址。 */
-  site_url: string;
-  /** 目标 WordPress 内容类型。 */
-  post_type: ElementorPostType;
-  /** 目标内容 ID。 */
-  post_id: number;
-  /** 元素树中的递归元素数量。 */
-  elements_count: number;
-  /** 紧凑 data JSON 的 UTF-8 字节数。 */
-  data_bytes: number;
-  /** 本次同步开始时读取到的远端 revision。 */
-  revision_before: string;
-  /** 同步完成后的远端和本地基线 revision。 */
-  revision_after: string;
-  /** 表示远端持久化 data 与本地 data 完全一致。 */
-  match: true;
-  /** 更新基线后的本地文件字节数。 */
-  file_bytes: number;
-  /** 更新基线后的本地文件内容 SHA-256。 */
-  file_sha256: string;
-}
-
-/** Elementor inspect 返回的单个元素定位结果。 */
-export interface ElementorInspectMatch {
-  /** 元素 ID。 */
-  element_id: string;
-  /** 元素类型。 */
-  element_type: string;
-  /** 可选 widget 类型。 */
-  widget_type?: string | null;
-  /** 从文件根开始定位元素的 JSON Pointer。 */
-  pointer: string;
-  /** 直接父元素 ID；根元素为 null。 */
-  parent_id: string | null;
-  /** 直接子元素数量。 */
-  children_count: number;
-  /** 不含后代树的完整元素字段，或显式请求的完整子树。 */
-  element: Record<string, unknown>;
-}
-
-/** Elementor 本地文件检查结果。 */
-export interface ElementorInspectPayload {
-  /** 表示本地文件已经成功解析和校验。 */
-  inspected: true;
-  /** 已检查文件的绝对路径。 */
-  file_path: string;
-  /** 原始文件字节数。 */
-  file_bytes: number;
-  /** 原始文件内容 SHA-256。 */
-  file_sha256: string;
-  /** 文件中的来源站点地址。 */
-  site_url: string;
-  /** 文件中的来源 WordPress 内容类型。 */
-  post_type: ElementorPostType;
-  /** 文件中的来源内容 ID。 */
-  post_id: number;
-  /** 文件保存的远端基线 revision。 */
-  baseline_revision: string;
-  /** 当前本地 data 计算出的 revision。 */
-  data_revision: string;
-  /** 完整树递归元素数量。 */
-  elements_count: number;
-  /** 紧凑 data JSON 字节数。 */
-  data_bytes: number;
-  /** JSON Pointer 查询返回的值。 */
-  pointer_result?: { pointer: string; value: unknown };
-  /** 元素筛选命中的结果。 */
-  matches?: ElementorInspectMatch[];
-  /** 元素筛选在截断前的命中总数。 */
-  total_matches?: number;
-  /** 表示匹配结果是否受 limit 截断。 */
-  truncated?: boolean;
-}
-
-/** Elementor settings 更新操作。 */
-export interface ElementorUpdateSettingsOperation {
-  /** 操作类型。 */
-  op: "update_settings";
-  /** 目标元素 ID。 */
-  elementId: string;
-  /** 新增或覆盖的顶层 settings 字段。 */
-  settings: Record<string, unknown>;
-  /** 需要从 settings 中删除的顶层字段。 */
-  removeSettings?: string[];
-}
-
-/** Elementor 元素替换操作。 */
-export interface ElementorReplaceElementOperation {
-  /** 操作类型。 */
-  op: "replace_element";
-  /** 目标元素 ID；替换元素必须保持相同 ID。 */
-  elementId: string;
-  /** 替换后的完整元素和子树。 */
-  element: ElementorElement;
-}
-
-/** Elementor 子元素插入操作。 */
-export interface ElementorInsertChildOperation {
-  /** 操作类型。 */
-  op: "insert_child";
-  /** 目标父元素 ID；省略时插入 data 根数组。 */
-  parentElementId?: string;
-  /** 插入位置；省略时追加到目标数组末尾。 */
-  index?: number;
-  /** 要插入的完整元素和子树。 */
-  element: ElementorElement;
-}
-
-/** Elementor 元素删除操作。 */
-export interface ElementorRemoveElementOperation {
-  /** 操作类型。 */
-  op: "remove_element";
-  /** 要删除的元素 ID。 */
-  elementId: string;
-}
-
-/** Elementor 元素移动操作。 */
-export interface ElementorMoveElementOperation {
-  /** 操作类型。 */
-  op: "move_element";
-  /** 要移动的元素 ID。 */
-  elementId: string;
-  /** 新父元素 ID；省略时移动到 data 根数组。 */
-  parentElementId?: string;
-  /** 在新父数组中的位置；省略时追加。 */
-  index?: number;
-}
-
-/** Elementor 本地编辑支持的领域操作。 */
-export type ElementorEditOperation =
-  | ElementorUpdateSettingsOperation
-  | ElementorReplaceElementOperation
-  | ElementorInsertChildOperation
-  | ElementorRemoveElementOperation
-  | ElementorMoveElementOperation;
-
-/** Elementor 本地编辑的单项结果摘要。 */
-export interface ElementorAppliedEdit {
-  /** 操作在输入数组中的零基索引。 */
-  index: number;
-  /** 已执行的操作类型。 */
-  op: ElementorEditOperation["op"];
-  /** 操作涉及的主要元素 ID。 */
-  element_id: string;
-}
-
-/** Elementor 本地文件编辑结果。 */
-export interface ElementorEditPayload {
-  /** 表示全部操作已成功原子写回本地文件。 */
-  edited: true;
-  /** 被修改文件的绝对路径。 */
-  file_path: string;
-  /** 修改前的文件 SHA-256。 */
-  file_sha256_before: string;
-  /** 修改后的文件 SHA-256。 */
-  file_sha256_after: string;
-  /** 修改后的文件字节数。 */
-  file_bytes: number;
-  /** 修改前的本地 data revision。 */
-  data_revision_before: string;
-  /** 修改后的本地 data revision。 */
-  data_revision_after: string;
-  /** 修改后完整树的递归元素数量。 */
-  elements_count: number;
-  /** 修改后紧凑 data JSON 字节数。 */
-  data_bytes: number;
-  /** 按输入顺序执行的操作摘要。 */
-  operations: ElementorAppliedEdit[];
-}
-
-/** Elementor MCP handler 可能返回的业务 payload。 */
-export type ElementorToolPayload =
-  | ElementorKitPayload
-  | ElementorPullPayload
-  | ElementorInspectPayload
-  | ElementorEditPayload
-  | ElementorPushPayload;
-
+/** 页面最多允许的元素数量。 */
+const MAX_ELEMENTOR_ELEMENT_COUNT = 10000;
+/** 根节点计为一层，最多允许 64 层后代。 */
+const MAX_ELEMENTOR_TREE_DEPTH = 65;
+/** JSON 最大嵌套深度。 */
+const MAX_ELEMENTOR_JSON_DEPTH = 160;
+/** REST 转义外壳的额外容量。 */
+const ELEMENTOR_ENVELOPE_OVERHEAD_BYTES = 1024 * 1024;
 /** 当前站点活动 Kit 的原始存储设置，不补充 Elementor 默认值。 */
 export interface ElementorKitPayload {
   /** 活动 Kit 对应的模板库文章 ID。 */
@@ -342,21 +102,6 @@ const ELEMENTOR_POST_TYPE_ROUTES: Readonly<Record<ElementorPostType, string>> = 
 /** Elementor Core 提供的全站缓存清理 REST 路径。 */
 const ELEMENTOR_CACHE_API_PATH = "elementor/v1/cache";
 
-/** 单次 Elementor 读写允许处理的最大元素数量。 */
-const MAX_ELEMENTOR_ELEMENT_COUNT = 100_000;
-
-/** Elementor 元素树允许的最大父子层级深度。 */
-const MAX_ELEMENTOR_TREE_DEPTH = 100;
-
-/** Elementor 任意 settings 或扩展字段允许的最大 JSON 嵌套深度。 */
-const MAX_ELEMENTOR_JSON_DEPTH = 256;
-
-/** Elementor REST 外层 JSON 和本地缩进格式允许使用的固定额外字节数。 */
-const ELEMENTOR_ENVELOPE_OVERHEAD_BYTES = 1024 * 1024;
-
-/** 单次本地 edit 允许执行的最大操作数量。 */
-const MAX_ELEMENTOR_EDIT_OPERATIONS = 100;
-
 /** 待校验 Elementor 元素及其所在树深度。 */
 interface PendingElementValidation {
   /** 尚未校验的元素节点。 */
@@ -381,30 +126,6 @@ interface ValidatedElementorTree {
   elementsCount: number;
   /** 紧凑 JSON UTF-8 字节数。 */
   dataBytes: number;
-}
-
-/** 元素在完整 Elementor 树中的可变定位信息。 */
-interface ElementorElementLocation {
-  /** 当前元素对象。 */
-  element: ElementorElement;
-  /** 包含当前元素的根数组或父元素 children 数组。 */
-  siblings: ElementorElement[];
-  /** 当前元素在 siblings 中的索引。 */
-  index: number;
-  /** 直接父元素；根元素为 null。 */
-  parent: ElementorElement | null;
-  /** 从版本化文件根开始的 JSON Pointer。 */
-  pointer: string;
-}
-
-/** 已读取并完成领域校验的 Elementor 本地文件。 */
-interface LoadedElementorDataFile {
-  /** 规范化后的版本化文件内容。 */
-  envelope: ElementorDataFile;
-  /** 完整树统计。 */
-  validated: ValidatedElementorTree;
-  /** 原始文件摘要。 */
-  file: BoundedJsonFileResult;
 }
 
 /** 判断未知值是否为非数组对象。 */
@@ -433,7 +154,7 @@ function calculateEnvelopeLimit(maxDataBytes: number): number {
 /** 从工具输入读取正整数内容 ID。 */
 function readPostId(input: ElementorToolInput): number {
   const postId = input.postId;
-  if (typeof postId !== "number" || !Number.isInteger(postId) || postId <= 0) {
+  if (typeof postId !== "number" || !Number.isSafeInteger(postId) || postId <= 0) {
     throw new Error("postId must be a positive integer.");
   }
   return postId;
@@ -461,13 +182,6 @@ function requireElementorClient(client: WordPressClient | undefined, toolName: E
   return client;
 }
 
-/** 拒绝纯本地 Elementor 工具收到远端连接字段。 */
-function assertLocalElementorInput(input: ElementorToolInput, toolName: ElementorToolName): void {
-  if (input.client !== undefined || input.siteUrl !== undefined) {
-    throw new Error(`${toolName} is a local tool and does not accept client or siteUrl.`);
-  }
-}
-
 /** 从工具输入读取必填非空字符串。 */
 function readRequiredString(input: ElementorToolInput, fieldName: string): string {
   const value = input[fieldName];
@@ -485,18 +199,6 @@ function readOptionalString(input: ElementorToolInput, fieldName: string): strin
   }
   if (typeof value !== "string" || value.trim() === "") {
     throw new Error(`${fieldName} must be a non-blank string when provided.`);
-  }
-  return value;
-}
-
-/** 从工具输入读取可选布尔值。 */
-function readOptionalBoolean(input: ElementorToolInput, fieldName: string, fallback: boolean): boolean {
-  const value = input[fieldName];
-  if (value === undefined) {
-    return fallback;
-  }
-  if (typeof value !== "boolean") {
-    throw new Error(`${fieldName} must be a boolean when provided.`);
   }
   return value;
 }
@@ -527,6 +229,9 @@ function assertBoundedJsonValue(value: unknown, label: string, maxDataBytes: num
       throw new Error(`${label} must not contain cyclic or shared object references.`);
     }
     visited.add(candidate);
+    if (Object.keys(candidate).some((key) => ["__proto__", "prototype", "constructor"].includes(key))) {
+      throw new Error(`${label} contains an unsafe JSON key.`);
+    }
     const entries = Array.isArray(candidate)
       ? candidate
       : Object.values(candidate as Record<string, unknown>);
@@ -603,671 +308,160 @@ function validateElementorTree(data: unknown, maxDataBytes: number): ValidatedEl
   };
 }
 
-/** 校验并解析版本化 Elementor 本地文件。 */
-function validateElementorDataFile(value: unknown, maxDataBytes: number): ElementorDataFile {
-  if (!isRecord(value) || value.format !== ELEMENTOR_FILE_FORMAT || value.version !== ELEMENTOR_FILE_VERSION) {
-    throw new Error(`Elementor data file must use format ${ELEMENTOR_FILE_FORMAT} version ${ELEMENTOR_FILE_VERSION}.`);
-  }
-  if (!isRecord(value.source)) {
-    throw new Error("Elementor data file source must be an object.");
-  }
-  const siteUrl = value.source.site_url;
-  const postId = value.source.post_id;
-  const postType = value.source.post_type;
-  const revision = value.source.revision;
-  if (typeof siteUrl !== "string" || siteUrl.trim() === "") {
-    throw new Error("Elementor data file source.site_url must be a non-blank string.");
-  }
-  if (typeof postId !== "number" || !Number.isInteger(postId) || postId <= 0) {
-    throw new Error("Elementor data file source.post_id must be a positive integer.");
-  }
-  if (postType !== "page" && postType !== "elementor_library") {
-    throw new Error("Elementor data file source.post_type must be page or elementor_library.");
-  }
-  if (typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision)) {
-    throw new Error("Elementor data file source.revision must be a lowercase SHA-256 value.");
-  }
-  const validated = validateElementorTree(value.data, maxDataBytes);
-  return {
-    format: ELEMENTOR_FILE_FORMAT,
-    version: ELEMENTOR_FILE_VERSION,
-    source: {
-      site_url: normalizeConnectionSiteUrl(siteUrl),
-      post_type: postType,
-      post_id: postId,
-      revision
-    },
-    data: validated.data
-  };
+
+/** 校验页面设置，保留官方空数组表达。 */
+function readPageSettings(value: unknown): Record<string, unknown> | [] {
+  if (isRecord(value) || (Array.isArray(value) && value.length === 0)) return value as Record<string, unknown> | [];
+  throw new Error("Elementor page_settings must be an object or an empty array; expose _elementor_page_settings through REST.");
 }
 
-/** 读取并校验版本化 Elementor 本地文件，同时保留原始文件摘要。 */
-async function loadElementorDataFile(
-  dataFile: string,
-  maxDataBytes: number
-): Promise<LoadedElementorDataFile> {
-  const file = await readBoundedJsonFileWithMetadata(dataFile, {
-    maxBytes: calculateEnvelopeLimit(maxDataBytes),
-    label: "Elementor data file"
-  });
-  const envelope = validateElementorDataFile(file.value, maxDataBytes);
-  return {
-    envelope,
-    validated: validateElementorTree(envelope.data, maxDataBytes),
-    file
-  };
+/** 校验完整模板，保留未知扩展字段且拒绝旧的私有文件封装。 */
+function validateTemplate(value: unknown, maxBytes: number): ElementorTemplate {
+  assertBoundedJsonValue(value, "Elementor template", maxBytes);
+  if (!isRecord(value) || value.version !== "0.4" || typeof value.title !== "string" || !value.title.length
+    || typeof value.type !== "string" || !value.type.length) throw new Error("Expected an Elementor 0.4 template with title, type, version, page_settings and content.");
+  readPageSettings(value.page_settings);
+  validateElementorTree(value.content, maxBytes);
+  return value as unknown as ElementorTemplate;
 }
 
-/** 把 JSON Pointer 路径片段编码为 RFC 6901 形式。 */
-function encodeJsonPointerToken(value: string): string {
-  return value.replace(/~/g, "~0").replace(/\//g, "~1");
-}
-
-/** 解码并严格校验 RFC 6901 JSON Pointer 路径片段。 */
-function decodeJsonPointerToken(value: string): string {
-  if (/~(?:[^01]|$)/.test(value)) {
-    throw new Error(`Invalid JSON Pointer escape sequence in token: ${value}`);
-  }
-  return value.replace(/~1/g, "/").replace(/~0/g, "~");
-}
-
-/** 从版本化 Elementor 文件根解析 JSON Pointer。 */
-function resolveJsonPointer(root: ElementorDataFile, pointer: string): unknown {
-  if (pointer === "") {
-    return root;
-  }
-  if (!pointer.startsWith("/")) {
-    throw new Error("jsonPointer must be empty or start with '/'.");
-  }
-  let current: unknown = root;
-  for (const encodedToken of pointer.slice(1).split("/")) {
-    const token = decodeJsonPointerToken(encodedToken);
-    if (Array.isArray(current)) {
-      if (!/^(?:0|[1-9]\d*)$/.test(token)) {
-        throw new Error(`JSON Pointer array token must be a non-negative integer: ${token}`);
-      }
-      const index = Number(token);
-      if (!Number.isSafeInteger(index) || index >= current.length) {
-        throw new Error(`JSON Pointer array index is out of range: ${token}`);
-      }
-      current = current[index];
-      continue;
-    }
-    if (!isRecord(current) || !Object.prototype.hasOwnProperty.call(current, token)) {
-      throw new Error(`JSON Pointer path does not exist: ${pointer}`);
-    }
-    current = current[token];
-  }
-  return current;
-}
-
-/** 按文档顺序收集完整元素树的定位信息。 */
-function collectElementLocations(tree: ElementorElement[]): ElementorElementLocation[] {
-  const result: ElementorElementLocation[] = [];
-  const pending: ElementorElementLocation[] = [];
-  for (let index = tree.length - 1; index >= 0; index -= 1) {
-    pending.push({ element: tree[index], siblings: tree, index, parent: null, pointer: `/data/${index}` });
-  }
-  while (pending.length > 0) {
-    const location = pending.pop() as ElementorElementLocation;
-    result.push(location);
-    for (let index = location.element.elements.length - 1; index >= 0; index -= 1) {
-      pending.push({
-        element: location.element.elements[index],
-        siblings: location.element.elements,
-        index,
-        parent: location.element,
-        pointer: `${location.pointer}/elements/${index}`
-      });
-    }
-  }
-  return result;
-}
-
-/** 按唯一元素 ID 查找可变定位信息。 */
-function findElementLocation(tree: ElementorElement[], elementId: string): ElementorElementLocation {
-  const location = collectElementLocations(tree).find((candidate) => candidate.element.id === elementId);
-  if (!location) {
-    throw new Error(`Elementor element not found: ${elementId}`);
-  }
-  return location;
-}
-
-/** 判断一个元素子树是否包含指定元素 ID。 */
-function subtreeContainsElementId(element: ElementorElement, elementId: string): boolean {
-  const pending = [element];
-  while (pending.length > 0) {
-    const current = pending.pop() as ElementorElement;
-    if (current.id === elementId) {
-      return true;
-    }
-    pending.push(...current.elements);
-  }
-  return false;
-}
-
-/** 读取 inspect 的结果数量上限。 */
-function readInspectLimit(input: ElementorToolInput): number {
-  const value = input.limit ?? Number.MAX_SAFE_INTEGER;
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
-    throw new Error("limit must be a positive safe integer.");
-  }
-  return value;
-}
-
-/** 读取并校验 edit 操作数组。 */
-async function readEditOperations(
-  input: ElementorToolInput,
-  maxDataBytes: number
-): Promise<ElementorEditOperation[]> {
-  if (input.operations !== undefined && input.operationsFile !== undefined) {
-    throw new Error("Provide either operations or operationsFile, not both.");
-  }
-  const rawOperations = input.operationsFile === undefined
-    ? input.operations
-    : await readBoundedJsonFile(readRequiredString(input, "operationsFile"), {
-      maxBytes: calculateEnvelopeLimit(maxDataBytes),
-      label: "Elementor operations file"
-    });
-  if (!Array.isArray(rawOperations) || rawOperations.length === 0) {
-    throw new Error("operations must be a non-empty array.");
-  }
-  if (rawOperations.length > MAX_ELEMENTOR_EDIT_OPERATIONS) {
-    throw new Error(`operations cannot contain more than ${MAX_ELEMENTOR_EDIT_OPERATIONS} items.`);
-  }
-  assertBoundedJsonValue(rawOperations, "Elementor edit operations", maxDataBytes);
-
-  return rawOperations.map((rawOperation, index) => {
-    if (!isRecord(rawOperation) || typeof rawOperation.op !== "string") {
-      throw new Error(`operations[${index}] must be an object with an op string.`);
-    }
-    const elementId = rawOperation.elementId;
-    if (rawOperation.op !== "insert_child" && (typeof elementId !== "string" || elementId.length === 0)) {
-      throw new Error(`operations[${index}].elementId must be a non-empty string.`);
-    }
-    /** 读取当前操作的可选父元素 ID。 */
-    const readParentElementId = (): string | undefined => {
-      const parentElementId = rawOperation.parentElementId;
-      if (parentElementId !== undefined && (typeof parentElementId !== "string" || parentElementId.length === 0)) {
-        throw new Error(`operations[${index}].parentElementId must be a non-empty string when provided.`);
-      }
-      return parentElementId as string | undefined;
-    };
-    /** 读取当前操作的可选插入位置。 */
-    const readIndex = (): number | undefined => {
-      const operationIndex = rawOperation.index;
-      if (operationIndex !== undefined && (
-        typeof operationIndex !== "number"
-        || !Number.isSafeInteger(operationIndex)
-        || operationIndex < 0
-      )) {
-        throw new Error(`operations[${index}].index must be a non-negative safe integer when provided.`);
-      }
-      return operationIndex as number | undefined;
-    };
-
-    switch (rawOperation.op) {
-      case "update_settings": {
-        if (!isRecord(rawOperation.settings)) {
-          throw new Error(`operations[${index}].settings must be an object.`);
-        }
-        const removeSettings = rawOperation.removeSettings;
-        if (removeSettings !== undefined && (
-          !Array.isArray(removeSettings)
-          || removeSettings.some((key) => typeof key !== "string" || key.length === 0)
-        )) {
-          throw new Error(`operations[${index}].removeSettings must contain non-empty strings.`);
-        }
-        if (Object.keys(rawOperation.settings).length === 0 && (removeSettings?.length ?? 0) === 0) {
-          throw new Error(`operations[${index}] must update or remove at least one setting.`);
-        }
-        return {
-          op: rawOperation.op,
-          elementId: elementId as string,
-          settings: rawOperation.settings,
-          removeSettings: removeSettings as string[] | undefined
-        };
-      }
-      case "replace_element":
-        if (!isRecord(rawOperation.element)) {
-          throw new Error(`operations[${index}].element must be an object.`);
-        }
-        return { op: rawOperation.op, elementId: elementId as string, element: rawOperation.element as unknown as ElementorElement };
-      case "insert_child":
-        if (!isRecord(rawOperation.element)) {
-          throw new Error(`operations[${index}].element must be an object.`);
-        }
-        return {
-          op: rawOperation.op,
-          parentElementId: readParentElementId(),
-          index: readIndex(),
-          element: rawOperation.element as unknown as ElementorElement
-        };
-      case "remove_element":
-        return { op: rawOperation.op, elementId: elementId as string };
-      case "move_element":
-        return {
-          op: rawOperation.op,
-          elementId: elementId as string,
-          parentElementId: readParentElementId(),
-          index: readIndex()
-        };
-      default:
-        throw new Error(`operations[${index}].op is not supported: ${rawOperation.op}`);
-    }
-  });
-}
-
-/** 把元素插入根数组或指定父元素的 children 数组。 */
-function insertElement(
-  tree: ElementorElement[],
-  element: ElementorElement,
-  parentElementId: string | undefined,
-  index: number | undefined
-): void {
-  const target = parentElementId === undefined
-    ? tree
-    : findElementLocation(tree, parentElementId).element.elements;
-  const insertionIndex = index ?? target.length;
-  if (insertionIndex > target.length) {
-    throw new Error(`Elementor insertion index ${insertionIndex} exceeds target length ${target.length}.`);
-  }
-  target.splice(insertionIndex, 0, element);
-}
-
-/** 按顺序把领域化 edit 操作应用到内存中的 Elementor 树。 */
-function applyEditOperations(
-  tree: ElementorElement[],
-  operations: ElementorEditOperation[]
-): ElementorAppliedEdit[] {
-  return operations.map((operation, index) => {
-    switch (operation.op) {
-      case "update_settings": {
-        const location = findElementLocation(tree, operation.elementId);
-        const settings = isRecord(location.element.settings) ? { ...location.element.settings } : {};
-        Object.assign(settings, structuredClone(operation.settings));
-        for (const key of operation.removeSettings ?? []) {
-          delete settings[key];
-        }
-        location.element.settings = settings;
-        return { index, op: operation.op, element_id: operation.elementId };
-      }
-      case "replace_element": {
-        if (operation.element.id !== operation.elementId) {
-          throw new Error(`Replacement element ID must remain ${operation.elementId}.`);
-        }
-        const location = findElementLocation(tree, operation.elementId);
-        location.siblings[location.index] = structuredClone(operation.element);
-        return { index, op: operation.op, element_id: operation.elementId };
-      }
-      case "insert_child": {
-        const element = structuredClone(operation.element);
-        insertElement(tree, element, operation.parentElementId, operation.index);
-        return { index, op: operation.op, element_id: element.id };
-      }
-      case "remove_element": {
-        const location = findElementLocation(tree, operation.elementId);
-        location.siblings.splice(location.index, 1);
-        return { index, op: operation.op, element_id: operation.elementId };
-      }
-      case "move_element": {
-        const location = findElementLocation(tree, operation.elementId);
-        if (
-          operation.parentElementId !== undefined
-          && subtreeContainsElementId(location.element, operation.parentElementId)
-        ) {
-          throw new Error(`Cannot move Elementor element ${operation.elementId} into its own subtree.`);
-        }
-        const [element] = location.siblings.splice(location.index, 1);
-        insertElement(tree, element, operation.parentElementId, operation.index);
-        return { index, op: operation.op, element_id: operation.elementId };
-      }
-    }
-  });
-}
-
-/** 使用 edit 上下文读取并校验远端 Elementor 元素树。 */
-async function readElementorTree(
-  client: WordPressClient,
-  postType: ElementorPostType,
-  postId: number,
-  maxDataBytes: number
-): Promise<ValidatedElementorTree> {
+/** 读取编辑上下文中的完整远端实体，保留标题和页面设置。 */
+async function readEntity(client: WordPressClient, postType: ElementorPostType, postId: number, maxBytes: number) {
   const result = await client.request<unknown>({
+    /** 对应内容类型的原生 REST 路由。 */
+    path: `wp/v2/${getElementorPostRoute(postType)}/${postId}`,
+    /** 只读请求。 */
     method: "GET",
-    path: `wp/v2/${getElementorPostRoute(postType)}/${postId}`,
-    query: { context: "edit", _fields: "id,meta._elementor_data" },
-    maxResponseBytes: calculateEnvelopeLimit(maxDataBytes)
+    /** 获取原始标题与 Elementor 元数据。 */
+    query: { context: "edit", _fields: "id,title,meta" },
+    /** 为 REST 转义预留额外空间。 */
+    maxResponseBytes: calculateEnvelopeLimit(maxBytes)
   });
-  return validateElementorTree(readElementorDataFromEntity(result.data), maxDataBytes);
+  if (!isRecord(result.data)) throw new Error("Invalid WordPress entity.");
+  return result.data;
 }
 
-/** 把完整 Elementor 元素树写回对应内容类型的 REST route，并校验保存响应。 */
-async function saveElementorTree(
-  client: WordPressClient,
-  postType: ElementorPostType,
-  postId: number,
-  data: ElementorElement[],
-  maxDataBytes: number
-): Promise<string> {
-  const requestedRevision = createElementorRevision(data);
-  const result = await client.request<unknown>({
-    path: `wp/v2/${getElementorPostRoute(postType)}/${postId}`,
-    method: "POST",
-    query: { context: "edit", _fields: "id,meta._elementor_data" },
-    body: buildElementorMeta(data, postType === "page" ? { templateType: "wp-page" } : {}),
-    maxResponseBytes: calculateEnvelopeLimit(maxDataBytes)
-  });
-  const savedData = validateElementorTree(readElementorDataFromEntity(result.data), maxDataBytes).data;
-  const persistedRevision = createElementorRevision(savedData);
-  if (persistedRevision !== requestedRevision) {
-    throw new Error("WordPress did not persist the requested Elementor content data.");
-  }
-  return persistedRevision;
-}
-
-/** 在页面数据成功落盘后清理 Elementor 全站缓存。 */
-async function refreshElementorCacheAfterSave(client: WordPressClient): Promise<void> {
+/** 使用项目已有的 .agents 目录，否则使用项目根目录，按需选择交换目录。 */
+export async function exchangeDirectory(projectDirectory = process.cwd()): Promise<string> {
+  const agents = resolve(projectDirectory, ".agents");
   try {
-    await client.request<unknown>({
-      path: ELEMENTOR_CACHE_API_PATH,
-      method: "DELETE"
-    });
+    if ((await stat(agents)).isDirectory()) return resolve(agents, "elementor-page");
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Elementor content data was saved, but cache refresh failed: ${message}`);
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
+  return resolve(projectDirectory, "elementor-page");
 }
 
-/** 构造新的版本化 Elementor 本地文件。 */
-function createElementorDataFile(
-  siteUrl: string,
-  postType: ElementorPostType,
-  postId: number,
-  revision: string,
-  data: ElementorElement[]
-): ElementorDataFile {
-  return {
-    format: ELEMENTOR_FILE_FORMAT,
-    version: ELEMENTOR_FILE_VERSION,
-    source: {
-      site_url: siteUrl,
-      post_type: postType,
-      post_id: postId,
-      revision
-    },
-    data
-  };
+/** 解析当前交换目录中的 JSON 文件，拒绝目录穿越、子目录和文件链接逃逸。 */
+async function resolveExchangeFile(file: string, projectDirectory: string | undefined, existing: boolean): Promise<string> {
+  const directory = await exchangeDirectory(projectDirectory);
+  await mkdir(directory, { recursive: true });
+  const root = await realpath(directory);
+  const candidate = resolve(directory, file);
+  if (await realpath(dirname(candidate)) !== root || !candidate.toLowerCase().endsWith(".json")) {
+    throw new Error("Elementor file must be a JSON file directly inside the current elementor-page exchange directory.");
+  }
+  const target = existing ? await realpath(candidate) : resolve(root, file);
+  if (dirname(target) !== root) throw new Error("Elementor file must stay inside the current exchange directory.");
+  return target;
 }
 
-/** 将本地文件写入结果转换为 MCP 统一文件摘要字段。 */
-function toFileSummary(file: AtomicJsonFileResult): Pick<ElementorPullPayload, "file_path" | "file_bytes" | "file_sha256"> {
-  return {
-    file_path: file.filePath,
-    file_bytes: file.bytes,
-    file_sha256: file.sha256
-  };
-}
-
-/** 拉取完整 Elementor data 并原子保存为可编辑本地文件。 */
-export async function pullElementorPage(
-  client: WordPressClient,
-  input: ElementorToolInput,
-  options: ElementorWorkflowOptions = {}
-): Promise<ElementorPullPayload> {
+/** 将远端页面导出为完整模板或未二次编码的元素数组，默认排他创建文件。 */
+export async function pullElementorPage(client: WordPressClient, input: ElementorToolInput, options: ElementorWorkflowOptions = {}) {
   const siteUrl = requireWorkflowSiteUrl(options);
   const postType = readPostType(input);
   const postId = readPostId(input);
-  const overwrite = readOptionalBoolean(input, "overwrite", false);
-  const maxDataBytes = normalizeMaxDataBytes(options.maxDataBytes);
-  const tree = await readElementorTree(client, postType, postId, maxDataBytes);
-  const revision = createElementorRevision(tree.data);
-  const outputFile = readOptionalString(input, "outputFile") ?? resolve(
-    options.resultDirectory ?? resolve(process.cwd(), ".wp-api-results"),
-    `wp_elementor_pull-${postId}-${Date.now()}-${randomUUID()}.json`
-  );
-  const file = await writeJsonFileAtomically({
-    outputFile,
-    value: createElementorDataFile(siteUrl, postType, postId, revision, tree.data),
-    overwrite,
-    label: "Elementor pull"
-  });
-  return {
-    pulled: true,
-    ...toFileSummary(file),
-    site_url: siteUrl,
-    post_type: postType,
-    post_id: postId,
-    elements_count: tree.elementsCount,
-    data_bytes: tree.dataBytes,
-    revision
-  };
+  const maxBytes = normalizeMaxDataBytes(options.maxDataBytes);
+  const format = input.format ?? "template";
+  if (format !== "template" && format !== "data") throw new Error("format must be template or data.");
+  const filename = readOptionalString(input, "filename") ?? `elementor-${postId}-${randomUUID()}.json`;
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*\.json$/.test(filename)) throw new Error("filename must be a simple .json filename.");
+  if (input.outputFile !== undefined || input.overwrite !== undefined) throw new Error("Use filename to export into the project elementor-page exchange directory; outputFile and overwrite are not supported.");
+  const outputFile = await resolveExchangeFile(filename, options.projectDirectory, false);
+  if (!outputFile.toLowerCase().endsWith(".json")) throw new Error("outputFile must be a .json file.");
+  const entity = await readEntity(client, postType, postId, maxBytes);
+  const tree = validateElementorTree(readElementorDataFromEntity(entity), maxBytes);
+  const meta = isRecord(entity.meta) ? entity.meta : {};
+  const title = isRecord(entity.title) ? entity.title.raw ?? entity.title.rendered : entity.title;
+  const value = format === "data" ? tree.data : validateTemplate({
+    /** 优先使用未经 HTML 渲染的标题。 */
+    title: typeof title === "string" && title.length ? title : "Untitled",
+    /** 普通页面使用 page，模板库保留其类型。 */
+    type: postType === "page" ? "page" : meta._elementor_template_type || "page",
+    /** 官方模板 JSON 版本。 */
+    version: "0.4",
+    /** 缺少设置时拒绝完整模板导出，避免静默丢失数据。 */
+    page_settings: readPageSettings(meta._elementor_page_settings),
+    /** 完整元素树。 */
+    content: tree.data
+  }, maxBytes);
+  if (Buffer.byteLength(JSON.stringify(value, null, 2) + "\n") > maxBytes) throw new Error("Formatted Elementor JSON exceeds the maximum size.");
+  const saved = await writeJsonFileAtomically({ outputFile, value, label: "Elementor pull" });
+  return { pulled: true, file: saved.filePath, bytes: saved.bytes, sha256: saved.sha256, format,
+    site_url: siteUrl, post_type: postType, post_id: postId, elements_count: tree.elementsCount };
 }
 
-/** 检查本地 Elementor 文件，并按 JSON Pointer 或元素条件返回有界结果。 */
-export async function inspectElementorPage(
-  input: ElementorToolInput,
-  options: ElementorWorkflowOptions = {}
-): Promise<ElementorInspectPayload> {
-  assertLocalElementorInput(input, "wp_elementor_inspect");
-  const dataFile = readRequiredString(input, "dataFile");
-  const maxDataBytes = normalizeMaxDataBytes(options.maxDataBytes);
-  const loaded = await loadElementorDataFile(dataFile, maxDataBytes);
-  const jsonPointer = readOptionalString(input, "jsonPointer");
-  const elementId = readOptionalString(input, "elementId");
-  const widgetType = readOptionalString(input, "widgetType");
-  const searchText = readOptionalString(input, "searchText");
-  const includeSubtree = readOptionalBoolean(input, "includeSubtree", false);
-  const hasElementFilter = elementId !== undefined || widgetType !== undefined || searchText !== undefined;
-  if (jsonPointer !== undefined && hasElementFilter) {
-    throw new Error("jsonPointer cannot be combined with elementId, widgetType, or searchText.");
-  }
-  if (includeSubtree && elementId === undefined) {
-    throw new Error("includeSubtree requires an exact elementId filter.");
-  }
-
-  const base: ElementorInspectPayload = {
-    inspected: true,
-    file_path: resolve(dataFile),
-    file_bytes: loaded.file.bytes,
-    file_sha256: loaded.file.sha256,
-    site_url: loaded.envelope.source.site_url,
-    post_type: loaded.envelope.source.post_type,
-    post_id: loaded.envelope.source.post_id,
-    baseline_revision: loaded.envelope.source.revision,
-    data_revision: createElementorRevision(loaded.envelope.data),
-    elements_count: loaded.validated.elementsCount,
-    data_bytes: loaded.validated.dataBytes
-  };
-  if (jsonPointer !== undefined) {
-    return {
-      ...base,
-      pointer_result: {
-        pointer: jsonPointer,
-        value: resolveJsonPointer(loaded.envelope, jsonPointer)
-      }
-    };
-  }
-  if (!hasElementFilter) {
-    return base;
-  }
-
-  const normalizedSearch = searchText?.toLowerCase();
-  const locations = collectElementLocations(loaded.envelope.data).filter((location) => {
-    if (elementId !== undefined && location.element.id !== elementId) {
-      return false;
-    }
-    if (widgetType !== undefined && location.element.widgetType !== widgetType) {
-      return false;
-    }
-    if (normalizedSearch !== undefined) {
-      const searchableElement = Object.fromEntries(
-        Object.entries(location.element).filter(([key]) => key !== "elements")
-      );
-      if (!JSON.stringify(searchableElement).toLowerCase().includes(normalizedSearch)) {
-        return false;
-      }
-    }
-    return true;
-  });
-  const limit = readInspectLimit(input);
-  const matches = locations.slice(0, limit).map((location): ElementorInspectMatch => {
-    const element = includeSubtree
-      ? structuredClone(location.element) as unknown as Record<string, unknown>
-      : Object.fromEntries(Object.entries(location.element).filter(([key]) => key !== "elements"));
-    return {
-      element_id: location.element.id,
-      element_type: location.element.elType,
-      ...(location.element.widgetType !== undefined ? { widget_type: location.element.widgetType } : {}),
-      pointer: location.pointer,
-      parent_id: location.parent?.id ?? null,
-      children_count: location.element.elements.length,
-      element
-    };
-  });
-  return {
-    ...base,
-    matches,
-    total_matches: locations.length,
-    truncated: locations.length > matches.length
-  };
-}
-
-/** 使用领域化操作原子修改本地 Elementor 文件，不接触远端 WordPress。 */
-export async function editElementorPage(
-  input: ElementorToolInput,
-  options: ElementorWorkflowOptions = {}
-): Promise<ElementorEditPayload> {
-  assertLocalElementorInput(input, "wp_elementor_edit");
-  const dataFile = readRequiredString(input, "dataFile");
-  const expectedFileSha256 = readRequiredString(input, "expectedFileSha256");
-  if (!/^[a-f0-9]{64}$/.test(expectedFileSha256)) {
-    throw new Error("expectedFileSha256 must be a lowercase SHA-256 value.");
-  }
-  const maxDataBytes = normalizeMaxDataBytes(options.maxDataBytes);
-  const loaded = await loadElementorDataFile(dataFile, maxDataBytes);
-  if (loaded.file.sha256 !== expectedFileSha256) {
-    throw new Error("Elementor data file changed after it was inspected. Inspect it again before editing.");
-  }
-  const operations = await readEditOperations(input, maxDataBytes);
-  const dataRevisionBefore = createElementorRevision(loaded.envelope.data);
-  const editableData = structuredClone(loaded.envelope.data);
-  const applied = applyEditOperations(editableData, operations);
-  const validated = validateElementorTree(editableData, maxDataBytes);
-  loaded.envelope.data = validated.data;
-  const dataRevisionAfter = createElementorRevision(validated.data);
-  const file = await writeJsonFileAtomically({
-    outputFile: dataFile,
-    value: loaded.envelope,
-    overwrite: true,
-    label: "Elementor data",
-    expectedExistingSha256: loaded.file.sha256
-  });
-  return {
-    edited: true,
-    file_path: file.filePath,
-    file_sha256_before: loaded.file.sha256,
-    file_sha256_after: file.sha256,
-    file_bytes: file.bytes,
-    data_revision_before: dataRevisionBefore,
-    data_revision_after: dataRevisionAfter,
-    elements_count: validated.elementsCount,
-    data_bytes: validated.dataBytes,
-    operations: applied
-  };
-}
-
-/** 从本地 Elementor 文件上传完整 data，并在成功后原子更新文件基线。 */
-export async function pushElementorPage(
-  client: WordPressClient,
-  input: ElementorToolInput,
-  options: ElementorWorkflowOptions = {}
-): Promise<ElementorPushPayload> {
+/** 上传 JSON 文件到明确指定的页面；模板同步标题、类型和页面设置，数组仅同步元素树，不改写输入文件。 */
+export async function pushElementorPage(client: WordPressClient, input: ElementorToolInput, options: ElementorWorkflowOptions = {}) {
   const siteUrl = requireWorkflowSiteUrl(options);
-  const dataFile = readRequiredString(input, "dataFile");
-  const maxDataBytes = normalizeMaxDataBytes(options.maxDataBytes);
-  const loaded = await loadElementorDataFile(dataFile, maxDataBytes);
-  const envelope = loaded.envelope;
-  const postType = envelope.source.post_type;
-  if (envelope.source.site_url !== siteUrl) {
-    throw new Error(
-      `Elementor data file belongs to ${envelope.source.site_url}, not the selected site ${siteUrl}.`
-    );
+  const postType = readPostType(input);
+  const postId = readPostId(input);
+  const file = await resolveExchangeFile(readRequiredString(input, "file"), options.projectDirectory, true);
+  if (!file.toLowerCase().endsWith(".json")) throw new Error("file must be a .json file.");
+  const maxBytes = normalizeMaxDataBytes(options.maxDataBytes);
+  const loaded = await readBoundedJsonFileWithMetadata(file, { maxBytes, label: "Elementor JSON" });
+  const template = Array.isArray(loaded.value) ? undefined : validateTemplate(loaded.value, maxBytes);
+  const tree = validateElementorTree(template ? template.content : loaded.value, maxBytes);
+  const body: { meta: Record<string, unknown>; title?: string } = buildElementorMeta(tree.data,
+    postType === "page" ? { templateType: "wp-page" } : template ? { templateType: template.type } : {});
+  if (template) {
+    body.title = template.title;
+    body.meta._elementor_page_settings = template.page_settings;
   }
-
-  const validated = validateElementorTree(envelope.data, maxDataBytes);
-  const desiredRevision = createElementorRevision(validated.data);
-  const current = await readElementorTree(client, postType, envelope.source.post_id, maxDataBytes);
-  const currentRevision = createElementorRevision(current.data);
-  let remoteUpdated = false;
-  let cacheRefreshed = false;
-
-  if (currentRevision !== desiredRevision) {
-    if (currentRevision !== envelope.source.revision) {
-      throw new Error("Elementor content changed after it was pulled. Pull it again before pushing local data.");
-    }
-    await saveElementorTree(client, postType, envelope.source.post_id, validated.data, maxDataBytes);
-    remoteUpdated = true;
-    await refreshElementorCacheAfterSave(client);
-    cacheRefreshed = true;
-  } else if (envelope.source.revision !== desiredRevision) {
-    await refreshElementorCacheAfterSave(client);
-    cacheRefreshed = true;
-  }
-
-  envelope.source.revision = desiredRevision;
-  const file = await writeJsonFileAtomically({
-    outputFile: dataFile,
-    value: envelope,
-    overwrite: true,
-    label: "Elementor data",
-    expectedExistingSha256: loaded.file.sha256
-  }).catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Elementor content data was saved, but the local revision update failed: ${message}`);
+  const current = await readEntity(client, postType, postId, maxBytes);
+  const before = createElementorRevision(validateElementorTree(readElementorDataFromEntity(current), maxBytes).data);
+  const desired = createElementorRevision(tree.data);
+  await client.request<unknown>({
+    /** 将全部内容写入所选页面或模板库。 */
+    path: `wp/v2/${getElementorPostRoute(postType)}/${postId}`,
+    /** 原生 REST 更新。 */
+    method: "POST",
+    /** 包含树和模板的页面级字段。 */
+    body,
+    /** 限制保存响应体积。 */
+    maxResponseBytes: calculateEnvelopeLimit(maxBytes)
   });
-
-  return {
-    pushed: true,
-    remote_updated: remoteUpdated,
-    cache_refreshed: cacheRefreshed,
-    ...toFileSummary(file),
-    site_url: siteUrl,
-    post_type: postType,
-    post_id: envelope.source.post_id,
-    elements_count: validated.elementsCount,
-    data_bytes: validated.dataBytes,
-    revision_before: currentRevision,
-    revision_after: desiredRevision,
-    match: true
-  };
-}
-
-/** 将 Elementor MCP 工具分派到站点查询或本地文件工作流处理函数。 */
-export async function executeElementorTool(
-  toolName: ElementorToolName,
-  client: WordPressClient | undefined,
-  input: ElementorToolInput,
-  options: ElementorWorkflowOptions = {}
-): Promise<ElementorToolPayload> {
-  switch (toolName) {
-    case "wp_elementor_kit_query":
-      return queryElementorKit(requireElementorClient(client, toolName));
-    case "wp_elementor_pull":
-      return pullElementorPage(requireElementorClient(client, toolName), input, options);
-    case "wp_elementor_inspect":
-      return inspectElementorPage(input, options);
-    case "wp_elementor_edit":
-      return editElementorPage(input, options);
-    case "wp_elementor_push":
-      return pushElementorPage(requireElementorClient(client, toolName), input, options);
-    default: {
-      const exhaustiveCheck: never = toolName;
-      throw new Error(`Unknown Elementor MCP tool: ${String(exhaustiveCheck)}`);
+  const persisted = await readEntity(client, postType, postId, maxBytes);
+  if (createElementorRevision(readElementorDataFromEntity(persisted)) !== desired) throw new Error("WordPress did not persist the requested Elementor content data.");
+  if (template) {
+    const meta = isRecord(persisted.meta) ? persisted.meta : {};
+    const title = isRecord(persisted.title) ? persisted.title.raw : persisted.title;
+    const settings = readPageSettings(meta._elementor_page_settings);
+    if (!isDeepStrictEqual(Array.isArray(settings) ? {} : settings, Array.isArray(template.page_settings) ? {} : template.page_settings)
+      || title !== template.title || meta._elementor_template_type !== body.meta._elementor_template_type) {
+      throw new Error("WordPress did not persist the requested Elementor template settings, title or type.");
     }
   }
+  try {
+    await client.request({ path: ELEMENTOR_CACHE_API_PATH, method: "DELETE" });
+  } catch (error) {
+    throw new Error(`Elementor content was saved, but cache refresh failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return { pushed: true, remote_updated: true, cache_refreshed: true, file, bytes: loaded.bytes, sha256: loaded.sha256,
+    site_url: siteUrl, post_type: postType, post_id: postId, elements_count: tree.elementsCount,
+    revision_before: before, revision_after: desired, match: true };
 }
 
+/** 将已注册的 Elementor 工具分派到站点操作。 */
+export async function executeElementorTool(toolName: ElementorToolName, client: WordPressClient | undefined, input: ElementorToolInput, options: ElementorWorkflowOptions = {}) {
+  const remote = requireElementorClient(client, toolName);
+  switch (toolName) {
+    case "wp_elementor_kit_query": return queryElementorKit(remote);
+    case "wp_elementor_pull": return pullElementorPage(remote, input, options);
+    case "wp_elementor_push": return pushElementorPage(remote, input, options);
+    default: throw new Error(`Unknown Elementor MCP tool: ${String(toolName)}`);
+  }
+}
 /** 远端文档操作必须显式提供实际连接站点，避免跨站推送。 */
 function requireWorkflowSiteUrl(options: ElementorWorkflowOptions): string {
   if (!options.siteUrl) throw new Error("Elementor remote operations require a connection site URL.");

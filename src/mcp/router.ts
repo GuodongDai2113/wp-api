@@ -99,8 +99,6 @@ export const WP_API_TOOL_NAMES = [
   "wp_media_delete",
   "wp_elementor_pull",
   "wp_elementor_kit_query",
-  "wp_elementor_inspect",
-  "wp_elementor_edit",
   "wp_elementor_push",
   "wp_packages_query",
   "wp_packages_install",
@@ -123,6 +121,8 @@ export type ResolveWordPressConnectionImpl = (
 
 /** 执行 MCP 工具时允许注入的运行上下文。 */
 export interface WpApiToolContext extends WordPressConnectionContext {
+  /** 是否向标准错误输出脱敏的调用统计。 */
+  diagnostics?: boolean;
   /** 公共 REST 元数据缓存有效期，默认 30 秒，0 关闭；不用于认证读取或写入校验。 */
   metadataTtlMs?: number;
   /** 启动时启用的领域组；省略保留全部，空数组仅保留基础工具。 */
@@ -131,7 +131,7 @@ export interface WpApiToolContext extends WordPressConnectionContext {
   allowedLocalRoots?: string[];
   /** Elementor 工作文件保存目录；默认使用当前工作目录下的 .wp-api-results。 */
   resultDirectory?: string;
-  /** Elementor data 的最大紧凑 JSON 字节数；默认 100 MiB。 */
+  /** Elementor JSON 文件的最大字节数；默认 10 MiB。 */
   maxElementorDataBytes?: number;
   /** 覆盖 WordPress 连接解析函数，主要用于不访问真实配置与网络的测试。 */
   resolveConnectionImpl?: ResolveWordPressConnectionImpl;
@@ -311,7 +311,7 @@ async function validateToolLocalPaths(
   context: WpApiToolContext
 ): Promise<WpApiToolInput> {
   const validatedInput = { ...input };
-  const pathFields: Array<"contentFile" | "metaFile" | "filePath" | "file" | "dataFile" | "operationsFile" | "jsonFile"> = [];
+  const pathFields: Array<"contentFile" | "metaFile" | "filePath" | "file" | "jsonFile"> = [];
 
   if ((toolName === "wp_resource_create" || toolName === "wp_resource_update")
     && typeof input.data === "object" && input.data !== null && !Array.isArray(input.data)) {
@@ -344,15 +344,6 @@ async function validateToolLocalPaths(
     pathFields.push("filePath");
   } else if (toolName === "wp_packages_install") {
     pathFields.push("file");
-  } else if (
-    toolName === "wp_elementor_inspect"
-    || toolName === "wp_elementor_edit"
-    || toolName === "wp_elementor_push"
-  ) {
-    pathFields.push("dataFile");
-    if (toolName === "wp_elementor_edit" && input.operationsFile !== undefined) {
-      pathFields.push("operationsFile");
-    }
   }
 
   if (pathFields.length > 0) {
@@ -366,8 +357,7 @@ async function validateToolLocalPaths(
 
   if (
     ((toolName === "wp_seo_query" && input.operation === "list")
-      || (toolName === "wp_resource_query" && input.operation === "list")
-      || toolName === "wp_elementor_pull")
+      || (toolName === "wp_resource_query" && input.operation === "list"))
     && input.outputFile !== undefined
   ) {
     const allowedRoots = await resolveAllowedLocalRoots(context);
@@ -408,7 +398,6 @@ async function executeRemoteTool(
   if (isElementorToolName(toolName)) {
     return executeElementorTool(toolName, client, input, {
       siteUrl: connection.siteUrl,
-      resultDirectory: context.resultDirectory,
       maxDataBytes: context.maxElementorDataBytes
     });
   }
@@ -510,12 +499,6 @@ export async function executeWpApiTool(
       });
       return getApiRoute(publicClient, validatedInput as unknown as ApiRouteInput, getMetadataCache(context));
     }
-    case "wp_elementor_inspect":
-    case "wp_elementor_edit":
-      return executeElementorTool(toolName, undefined, validatedInput, {
-        resultDirectory: context.resultDirectory,
-        maxDataBytes: context.maxElementorDataBytes
-      });
     default: {
       const resolver = context.resolveConnectionImpl ?? resolveWordPressConnection;
       const connection = await resolver(readConnectionInput(validatedInput), context);
