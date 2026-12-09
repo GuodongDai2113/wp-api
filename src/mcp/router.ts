@@ -1,4 +1,6 @@
 import { getQueryOverviewFields } from "./support/query-projection.js";
+import { findQueryText, queryFindSchema } from "./support/query-find.js";
+import { querySettings, updateSettings, type SettingsUpdateInput } from "../features/settings/service.js";
 import { resolveProjection } from "./support/projection.js";
 import { loadEnvironmentConfig } from "../config/environment.js";
 import { createDiagnosticFetch } from "../connections/diagnostic-fetch.js";
@@ -90,6 +92,8 @@ export const WP_API_TOOL_NAMES = [
   "wp_menu_update",
   "wp_menu_delete",
   "wp_seo_query",
+  "wp_settings_query",
+  "wp_settings_update",
   "wp_seo_update",
   "wp_seo_link_query",
   "wp_seo_link_replace",
@@ -97,8 +101,11 @@ export const WP_API_TOOL_NAMES = [
   "wp_media_upload",
   "wp_media_update",
   "wp_media_delete",
+  "wp_elementor_create",
   "wp_elementor_pull",
   "wp_elementor_kit_query",
+  "wp_elementor_cache_refresh",
+  "wp_elementor_settings",
   "wp_elementor_push",
   "wp_packages_query",
   "wp_packages_install",
@@ -121,7 +128,7 @@ export type ResolveWordPressConnectionImpl = (
 
 /** 执行 MCP 工具时允许注入的运行上下文。 */
 export interface WpApiToolContext extends WordPressConnectionContext {
-  /** 是否向标准错误输出脱敏的调用统计。 */
+  /** 是否向标准错误输出脱敏的工具调用统计。 */
   diagnostics?: boolean;
   /** 公共 REST 元数据缓存有效期，默认 30 秒，0 关闭；不用于认证读取或写入校验。 */
   metadataTtlMs?: number;
@@ -129,7 +136,7 @@ export interface WpApiToolContext extends WordPressConnectionContext {
   toolGroups?: string[];
   /** 在默认工作目录之外，额外允许 MCP 工具读取或写入的本地目录。 */
   allowedLocalRoots?: string[];
-  /** Elementor 工作文件保存目录；默认使用当前工作目录下的 .wp-api-results。 */
+  /** 通用结果文件保存目录；Elementor 使用独立的项目交换目录。 */
   resultDirectory?: string;
   /** Elementor JSON 文件的最大字节数；默认 10 MiB。 */
   maxElementorDataBytes?: number;
@@ -329,7 +336,9 @@ async function validateToolLocalPaths(
     pathFields.push("jsonFile");
   } else if (toolName === "wp_media_upload") {
     if (input.items !== undefined) {
-      if (input.filePath !== undefined) throw new Error("Provide either filePath or items, not both.");
+      if (["filePath", "post", "title", "altText", "caption", "description"].some((key) => input[key] !== undefined)) {
+        throw new Error("Provide either single-file fields or items, not both. Put each file's metadata inside its items entry.");
+      }
       const batch = input as unknown as MediaBatchImportInput;
       validateMediaBatchImport(batch);
       const allowedRoots = await resolveAllowedLocalRoots(context);
@@ -398,6 +407,7 @@ async function executeRemoteTool(
   if (isElementorToolName(toolName)) {
     return executeElementorTool(toolName, client, input, {
       siteUrl: connection.siteUrl,
+      projectDirectory: (context.environment ?? process.env).WP_API_PROJECT_DIR,
       maxDataBytes: context.maxElementorDataBytes
     });
   }
@@ -421,6 +431,10 @@ async function executeRemoteTool(
       return deleteMenus(client, input as unknown as MenuDeleteToolInput);
     case "wp_seo_query":
       return queryResourceSeo(client, input as unknown as ResourceSeoQueryInput);
+    case "wp_settings_query":
+      return querySettings(client);
+    case "wp_settings_update":
+      return updateSettings(client, input as unknown as SettingsUpdateInput);
     case "wp_seo_update":
       return updateResourceSeo(client, input as unknown as ResourceSeoUpdateInput);
     case "wp_seo_link_query":
@@ -458,6 +472,16 @@ export async function executeWpApiTool(
   input: WpApiToolInput = {},
   context: WpApiToolContext = {}
 ): Promise<unknown> {
+  if (input.find !== undefined) {
+    if (!isWpApiToolName(toolName) || !toolName.endsWith("_query") || input.operation === "count" || input.exportOnly === true) {
+      throw new TypeError("find requires a query tool with an inline, non-count result.");
+    }
+    const find = queryFindSchema.parse(input.find);
+    const { find: ignored, ...readInput } = input;
+    // 查找前读取完整业务响应，避免概览省略正文；显式 fields 和远端分页仍然有效。
+    const data = await executeWpApiTool(toolName, { ...readInput, detail: "full" }, context);
+    return findQueryText(data, find);
+  }
   if (!isWpApiToolName(toolName)) {
     throw new Error(`Unknown MCP tool: ${String(toolName)}`);
   }
@@ -476,9 +500,9 @@ export async function executeWpApiTool(
   const { detail, ...domainInput } = input;
   const overviewFields = getQueryOverviewFields(toolName, input);
   if (overviewFields) domainInput.fields = overviewFields;
-  const projectionTools = ["wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_menu_query", "wp_media_upload", "wp_inquiry_query"];
+  const projectionTools = ["wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_media_upload", "wp_inquiry_query"];
   if (toolName === "wp_api_route") domainInput.detail = detail;
-  else if (projectionTools.includes(toolName) && input.jsonFile === undefined && (toolName !== "wp_menu_query" || input.operation === "get")) domainInput.detail = detail === "full" ? "full" : "summary";
+  else if (projectionTools.includes(toolName) && input.jsonFile === undefined) domainInput.detail = detail === "full" ? "full" : "summary";
   if (toolName === "wp_schema_query") domainInput.detail = detail;
   const validatedInput = await validateToolLocalPaths(toolName, domainInput, context);
   switch (toolName) {

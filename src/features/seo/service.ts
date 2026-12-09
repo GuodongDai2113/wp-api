@@ -347,7 +347,7 @@ async function batchUpdateResourceSeo(client: WordPressClient, resource: Resourc
     failed: results.filter((item) => item.success === false).length,
     unknown: results.filter((item) => item.state === "unknown").length,
     notExecuted: results.filter((item) => item.state === "not_executed").length,
-    ...(results.some((item) => item.state === "unknown") ? { recovery: "Verify unknown entries on the site before retrying; do not repeat the complete batch. not_executed entries were not sent." } : {}),
+    ...(results.some((item) => item.state === "unknown") ? { recovery: "Unknown entries may have been applied; repeating them can duplicate effects. not_executed entries were not sent." } : {}),
     items: results };
 }
 

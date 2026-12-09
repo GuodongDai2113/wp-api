@@ -2,12 +2,13 @@
 export const WP_SCHEMA_NAMES = [
   "post",
   "page",
+  "elementor-library",
   "product",
   "category",
   "product-category",
   "menu",
+  "settings",
   "media",
-  "media-category",
   "inquiry",
   "seo-meta",
   "elementor-page"
@@ -68,8 +69,6 @@ export interface SchemaSummary {
 export interface SchemaOverview extends SchemaSummary {
   /** 模式用途和适用边界。 */
   description: string;
-  /** 使用该模式时必须注意的少量关键约束。 */
-  notes: string[];
 }
 
 /** 单个按需模式片段的稳定包装。 */
@@ -112,7 +111,7 @@ function createContentDataShape(): Record<string, unknown> {
     gutenberg: "boolean; convert resolved HTML to Gutenberg block markup",
     featuredMedia: "non-negative integer; 0 clears the featured image",
     meta: "object; only fields registered with show_in_rest are writable; do not combine with metaFile",
-    metaFile: "string; local JSON file containing the complete meta object; use instead of large inline meta"
+    metaFile: "string; local JSON meta object; mutually exclusive with meta"
   };
 }
 
@@ -159,7 +158,7 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
     post: {
       name: "post",
       title: "WordPress post",
-      description: "Standard WordPress post resource, including body content, post categories, featured media, and registered meta.",
+      description: "WordPress posts with categories and registered meta.",
       remoteSchemaPath: "wp-json/wp/v2/posts",
       mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_link_query", "wp_seo_link_replace", "wp_seo_query", "wp_seo_update"],
       writeShape: {
@@ -188,14 +187,13 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         }
       },
       notes: [
-        "Use context=edit permissions to receive raw title/content/excerpt fields from WordPress.",
-        "Use wp_api_route with a domain and apiPath wp-json/wp/v2/posts to inspect fields added by active plugins."
+        "Raw title/content/excerpt require context=edit and edit permission. Plugin fields vary by site."
       ]
     },
     page: {
       name: "page",
       title: "WordPress page",
-      description: "Standard hierarchical WordPress page. Elementor tools operate on this resource through page meta; Jelly Editor adds optional REST-visible custom layout meta for full-page HTML/CSS overrides.",
+      description: "WordPress pages with optional Jelly Editor layout meta.",
       remoteSchemaPath: "wp-json/wp/v2/pages",
       mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_link_query", "wp_seo_link_replace", "wp_seo_query", "wp_seo_update", "wp_elementor_pull", "wp_elementor_push"],
       writeShape: {
@@ -233,15 +231,75 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         }
       },
       notes: [
-        "Use the Elementor-specific schemas before writing _elementor_data.",
-        "Jelly Editor registers custom_layout_enabled, custom_layout_html, and custom_layout_css as REST-visible page meta with edit_post authorization; send them under data.meta.",
-        "The current resource tool intentionally exposes a safe common subset; query the live route for parent, template, menu_order, author, and plugin fields."
+        "Jelly Editor layout meta requires edit_post permission.",
+        "Resource writes support the listed fields; parent, template, menu_order and author are not exposed as write parameters."
+      ]
+    },
+    /** 根据本机 Elementor 4.3.1 与 Elementor Pro 4.4.1 源码说明模板库及其 meta；远端约束以实时 REST schema 为准。 */
+    "elementor-library": {
+      name: "elementor-library",
+      title: "Elementor template library",
+      description: "Elementor templates and Kits; element content is stored in meta._elementor_data.",
+      remoteSchemaPath: "wp-json/wp/v2/elementor_library",
+      mcpTools: ["wp_api_route", "wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_elementor_pull", "wp_elementor_push", "wp_elementor_kit_query"],
+      writeShape: {
+        target: '{type:"post",resource:"elementor_library"}',
+        id: "required positive integer for get/update/delete; omit for create",
+        jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
+        /** 模板库只列出本机文章类型支持且资源工具可提交的通用字段。 */
+        data: {
+          /** WordPress 模板标题，不是模板 JSON 中的元素内容。 */
+          title: "string; 模板标题",
+          /** 模板的 WordPress 别名。 */
+          slug: "string; WordPress slug",
+          /** 草稿或发布状态仍受 WordPress 权限约束。 */
+          status: "string; 通常为 draft 或 publish；发布并不自动配置显示条件",
+          /** 模板预览特色图的附件 ID。 */
+          featuredMedia: "non-negative integer; 特色图附件 ID，0 清空",
+          /** 与内联 meta 互斥的本地文件，内容是 meta 对象而不是完整 Elementor 模板文件。 */
+          metaFile: "string; 本地 JSON meta 对象文件，与 meta 互斥；不是 {title,type,version,page_settings,content} 模板文件",
+          /** 本机 wp-rest 模块注册的核心字段；内部辅助字段见 notes，不承诺通用 REST 可写。 */
+          meta: {
+            /** Elementor 编辑器启用标记。 */
+            _elementor_edit_mode: 'string enum "" | "builder"; 使用 Elementor 编辑时设为 builder',
+            /** 模板类型枚举来自当前站点已注册的文档类。 */
+            _elementor_template_type: "string; site-registered type or empty string, e.g. page, section, kit, header, footer, popup",
+            /** REST 接口接收字符串，字符串内才是元素对象数组。 */
+            _elementor_data: "string; element array JSON-encoded once, e.g. \"[]\"; elements contain id/elType/settings/elements and widgetType for widgets; not a template object",
+            /** 文档级设置保留对象结构，与元素自身 settings 不同。 */
+            _elementor_page_settings: "object; document settings, replaced as a whole; keys depend on site/document type; Kits contain global colors and typography",
+            /** Pro 条件使用斜线分隔的字符串数组，实际 REST 注册仍需现场确认。 */
+            _elementor_conditions: "string[]; Pro conditions, e.g. [\"include/general\"] or [\"exclude/singular/post/42\"]; [] clears, not site-wide; REST availability varies"
+          }
+        }
+      },
+      responseShape: {
+        ...contentResponse,
+        /** WordPress 类型与 Elementor 模板类型是不同字段。 */
+        type: "elementor_library; 具体模板类型读取 meta._elementor_template_type",
+        /** 核心 meta 仅在编辑上下文暴露；未请求编辑上下文不能推断字段不存在。 */
+        meta: "object; core Elementor meta requires context=edit; list overview omits meta; detail=full does not change context"
+      },
+      example: {
+        target: { type: "post", resource: "elementor_library" },
+        data: {
+          title: "Reusable section", status: "draft",
+          meta: { _elementor_edit_mode: "builder", _elementor_template_type: "section", _elementor_data: "[]", _elementor_page_settings: {} }
+        }
+      },
+      notes: [
+        "REST availability and document types depend on site configuration. The inspected endpoint requires manage_options and document edit permission; HTML sanitization depends on unfiltered_html.",
+        "categories is unsupported. content/excerpt do not carry the element tree. force=true permanently deletes; otherwise deletion uses trash.",
+        "Generic resource writes do not validate elements, synchronize type taxonomies or refresh Elementor/Pro caches. Elementor push verifies writes and refreshes Elementor caches; Pro display-cache behavior is unverified.",
+        "Omitted meta keys remain unchanged; page_settings and conditions replace whole values. Media, template and global-style references are site-specific.",
+        "Popup trigger/timing and theme subtype/location meta are not guaranteed REST-writable. Version and cache fields are Elementor-managed.",
+        "Changing a kit does not activate it."
       ]
     },
     product: {
       name: "product",
       title: "Jelly Catalog product",
-      description: "Jelly Catalog product content with product categories, site-defined dynamic fields, gallery, attributes, FAQ, video, download attachment meta, and optional custom HTML/CSS layout.",
+      description: "Jelly Catalog products with media, attributes and site-defined meta.",
       remoteSchemaPath: "wp-json/wp/v2/product",
       mcpTools: ["wp_api_route", "wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_link_query", "wp_seo_link_replace", "wp_seo_query", "wp_seo_update"],
       writeShape: {
@@ -261,7 +319,7 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
             _product_image_gallery: "comma-separated positive attachment IDs; empty string clears it",
             _product_attributes: "{name:string,value:string}[]",
             _product_faqs: "{name:string,value:string}[]; name is question and value is answer",
-            "_jc_dynamic_<field_key>": "site-defined Jelly Catalog dynamic field; the exact type, enum, and nested item schema come from the live product OPTIONS schema"
+            "_jc_dynamic_<field_key>": "site-defined type and constraints; product OPTIONS schema"
           }
         }
       },
@@ -285,10 +343,10 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
           }
         }
       },
-      notes: ["Jelly Catalog dynamic fields are registered as native REST post meta with keys prefixed _jc_dynamic_; their keys, types, enums, and nested repeater schemas vary per site, so query the live product OPTIONS schema before writing.",
-        "Jelly Catalog also registers the non-hierarchical product_tag taxonomy and exposes product_tag IDs on REST product responses, but MCP resource tools intentionally do not create, update, or assign product tags.",
-        "Upload media first and use returned attachment IDs for featuredMedia, product_file, and gallery fields.",
-        "Jelly Catalog is not WooCommerce; do not send WooCommerce price or inventory fields unless another plugin explicitly registers them."
+      notes: [
+        "Dynamic _jc_dynamic_* field types and constraints are site-specific.",
+        "product_tag is readable but cannot be created, updated or assigned by resource tools.",
+        "Media fields reference existing attachment IDs. WooCommerce price/inventory fields are not part of Jelly Catalog."
       ]
     },
     category: {
@@ -300,12 +358,14 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
       writeShape: createTaxonomyWriteShape("categories"),
       responseShape: taxonomyResponse,
       example: { target: { type: "taxonomy", resource: "categories" }, data: { name: "Guides", slug: "guides", parent: 0 } },
-      notes: ["Deletion requires force=true.", "Only meta registered for the category taxonomy can be sent in meta."]
+      notes: [
+        "Deletion requires force=true; meta must be registered for this taxonomy."
+      ]
     },
     "product-category": {
       name: "product-category",
       title: "Jelly Catalog product category (product_cat)",
-      description: "Hierarchical Jelly Catalog product_cat taxonomy with category marketing content, site-defined dynamic fields, media meta, and optional custom HTML/CSS layout.",
+      description: "Jelly Catalog product_cat taxonomy with marketing, media and layout meta.",
       remoteSchemaPath: "wp-json/wp/v2/product_cat",
       mcpTools: ["wp_api_route", "wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_query", "wp_seo_update"],
       writeShape: {
@@ -334,7 +394,7 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
             category_buying_guide: "string; safe HTML",
             category_faq_title: "string",
             product_cat_faqs: "{name:string,value:string}[]",
-            "_jc_dynamic_<field_key>": "site-defined Jelly Catalog dynamic field; the exact type, enum, and nested item schema come from the live product_cat OPTIONS schema"
+            "_jc_dynamic_<field_key>": "site-defined type and constraints; product_cat OPTIONS schema"
           }
         }
       },
@@ -355,10 +415,33 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
           }
         }
       },
-      notes: ["Jelly Catalog dynamic fields for product categories are registered as native REST term meta with keys prefixed _jc_dynamic_; their schemas vary per site, so query the live product_cat OPTIONS schema before writing.",
-        "Category content is read from the current category only; parent content inheritance is not supported.",
-        "Deletion requires force=true.",
-        "Use empty strings, empty arrays, 0, or string 0 according to each field's declared clearing value."
+      notes: [
+        "Dynamic _jc_dynamic_* field types and constraints are site-specific.",
+        "Category content has no parent inheritance. Deletion requires force=true.",
+        "Clearing values depend on the field type: empty string, [], 0 or string 0."
+      ]
+    },
+    settings: {
+      /** 设置模式的固定标识。 */
+      name: "settings",
+      /** 模式展示标题。 */
+      title: "WordPress site settings",
+      /** 原生设置接口支持的操作范围。 */
+      description: "Read and partially update settings exposed by /wp/v2/settings.",
+      /** 用于查询目标站点实时字段的路径。 */
+      remoteSchemaPath: "/wp/v2/settings",
+      /** 对应的设置工具。 */
+      mcpTools: ["wp_settings_query", "wp_settings_update"],
+      /** 更新时使用原生字段名称，仅提交需要修改的字段。 */
+      writeShape: { data: "required non-empty object; native REST setting names such as title, description, timezone, posts_per_page, show_on_front, page_on_front, site_logo, site_icon; plugin fields are accepted" },
+      /** 返回 WordPress 实际响应，不从输入合成结果。 */
+      responseShape: { "[setting]": "value returned by WordPress; available fields and types depend on the site's REST schema" },
+      /** 修改站点标题与每页数量的示例。 */
+      example: { client: "example", data: { title: "My site", posts_per_page: 10 } },
+      /** 权限、字段暴露和更新语义约束。 */
+      notes: [
+        "Requires settings-management permission. Only REST-exposed settings are supported.",
+        "Omitted settings remain unchanged; WordPress validates and sanitizes submitted values."
       ]
     },
     menu: {
@@ -400,9 +483,9 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         }
       },
       responseShape: {
-        menu: "{id,name,slug,description,locations:string[],auto_add:boolean}",
+        menu: "{id,name,locations:string[]}",
         locations: "object keyed by active-theme location name; each value contains name, description, and assigned menu ID",
-        items: "ordered array of {id,title,status,url,type,object,object_id,parent,menu_order,target,classes,xfn,menus,meta}"
+        items: "complete ordered tree of {id,title:string,url,children}; non-published items also include status"
       },
       example: {
         createMenu: { data: { name: "Primary navigation", locations: ["primary"] } },
@@ -410,26 +493,24 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         createProductCategoryItem: { item: true, data: { menuId: 12, title: "Pumps", type: "taxonomy", object: "product_cat", objectId: 8, parent: 0 } }
       },
       notes: [
-        "Call wp_menu_query with operation=list first to discover menu IDs and valid theme location names, then operation=get before changing hierarchy or order.",
-        "Set includeLocations=false in list mode to skip locations. Get mode supports includeItems=false, or page/perPage or allItems=false for one full-field item page. Check pagination.complete; a last page is not the complete tree.",
-        "Updating locations replaces every location assigned to that menu; omitted locations are preserved.",
-        "Deleting a menu requires force=true because menus do not support trash; menu items use trash unless force=true."
+        "list paginates menus; each tree is complete. get returns one complete tree. detail=full retains the compact tree.",
+        "Sibling order is array order; node IDs identify menu items. includeLocations=true adds theme locations to list.",
+        "locations replaces all assignments; omission preserves them. Menus require force=true for deletion; items support trash."
       ]
     },
     media: {
       name: "media",
       title: "WordPress media attachment",
-      description: "WordPress media attachment uploaded from a local bitmap; JPEG and PNG sources are converted to WebP before upload. Jelly Editor adds a hierarchical media_category taxonomy for organizing attachments when active.",
+      description: "WordPress attachments and local file uploads.",
       remoteSchemaPath: "wp-json/wp/v2/media",
       mcpTools: ["wp_media_query", "wp_media_upload", "wp_media_update", "wp_media_delete", "wp_api_route"],
       writeShape: {
-        filePath: "required string; local .avif, .gif, .jpeg, .jpg, .png, or .webp path; JPEG/PNG upload as WebP",
+        filePath: "required string; local media path; JPEG/PNG are optimized as WebP when possible",
         post: "optional non-negative safe integer for upload and each batch item; parent post ID in initial upload, 0 leaves unattached",
         mediaId: "positive attachment ID for query get, single update, or single delete",
         mediaIds: "wp_media_delete batch mode: 1-100 unique positive attachment IDs",
         items: "wp_media_upload: 1-100 upload objects; wp_media_update: 1-100 {mediaId,data} objects",
-        data: "wp_media_update single mode: non-empty object with title, altText, caption, description, slug, post, categories; empty strings clear text; post=0 detaches parent",
-        categories: "Jelly Editor media category IDs; upload assigns them, update replaces all ([] clears), list matches any; REST field media_category",
+        data: "wp_media_update single mode: non-empty object with title, altText, caption, description, slug, post; empty strings clear text; post=0 detaches parent",
         force: "wp_media_delete: required literal true; permanently deletes attachment and files",
         title: "string",
         altText: "string; mapped to REST alt_text; empty string clears it when updating",
@@ -450,53 +531,17 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         mime_type: "string",
         media_details: "object; dimensions, sizes, and file metadata",
         source_url: "string; uploaded file URL",
-        media_category: "integer[]; assigned Jelly Editor media category IDs, requires its REST-enabled taxonomy"
       },
       example: { filePath: "C:/content/product.jpg", title: "Product front view", altText: "Product front view" },
-      notes: ["JPEG and PNG are converted in memory to quality-85 WebP before any network request.", "GIF, AVIF, and existing WebP remain unchanged.", "The MCP upload tool intentionally rejects SVG and non-bitmap files.", "Use wp_media_update with altText, including an empty string, to edit or clear attachment alt text.", "Manage media_category terms through wp_resource_* with target {type:'taxonomy',resource:'media-categories'}.", "Upload first, then reuse the returned id in content or taxonomy writes."]
-    },
-    "media-category": {
-      name: "media-category",
-      title: "Jelly Editor media category (media_category)",
-      description: "Hierarchical Jelly Editor media_category taxonomy for organizing WordPress media library attachments. The taxonomy is registered for attachments, is not publicly queryable, and is exposed through the media_category REST base.",
-      remoteSchemaPath: "wp-json/wp/v2/media_category",
-      mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_media_query", "wp_media_upload", "wp_media_update", "wp_api_route"],
-      writeShape: {
-        target: "literal {type:'taxonomy',resource:'media-categories'} for every wp_resource_* operation",
-        id: "required positive term ID for get/update/delete",
-        data: {
-          name: "string; required when creating and must not be blank",
-          slug: "string",
-          description: "string; empty string clears it",
-          parent: "non-negative integer; 0 makes the category top-level"
-        },
-        force: "delete only; must be true because taxonomy terms have no trash"
-      },
-      responseShape: {
-        id: "integer; term ID",
-        count: "integer; assigned attachment count",
-        description: "string",
-        name: "string",
-        slug: "string",
-        taxonomy: "literal media_category",
-        parent: "integer; parent term ID, 0 for a top-level category",
-        meta: "object; registered term meta fields"
-      },
-      example: {
-        list: { operation: "list", target: { type: "taxonomy", resource: "media-categories" }, page: 1, perPage: 20 },
-        create: { target: { type: "taxonomy", resource: "media-categories" }, data: { name: "Product photos", slug: "product-photos", parent: 0 } },
-        assign: { mediaId: 42, data: { categories: [7] } }
-      },
       notes: [
-        "Requires Jelly Editor to be active; the taxonomy is registered only for attachments and is not public.",
-        "Deleting a media category permanently removes the term and its attachment relationships; attachment files are not deleted.",
-        "Assign terms through wp_media_upload or wp_media_update using categories[]; list media with wp_media_query operation=list and categories[] to match any assigned term."
+        "JPEG/PNG up to 32 MiB may be optimized to WebP; other files and failed optimizations retain the original.",
+        "WordPress controls allowed types and sizes. Unknown extensions use application/octet-stream."
       ]
     },
     inquiry: {
       name: "inquiry",
       title: "Jelly Inquiry submission",
-      description: "Read-only Jelly Inquiry records stored in the jelly_form_submission table and exposed through jelly-inquiry/v1. The REST controller and MCP tools hide submissions marked as spam.",
+      description: "Read-only, non-spam Jelly Inquiry submissions.",
       remoteSchemaPath: "wp-json/jelly-inquiry/v1/inquiries",
       mcpTools: ["wp_inquiry_query"],
       writeShape: {
@@ -531,17 +576,15 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         get: { id: 9 }
       },
       notes: [
-        "Requires Jelly Inquiry to be active and the Application Password user to have manage_options.",
-        "Returned records are filtered to is_spam=0; spam and confirmed-spam submissions require the WordPress admin screens.",
-        "The built-in form submits name, email, company, phone, message, trigger_heading, and trigger_button; additional sanitized form_fields keys are preserved in content.",
-        "The REST response does not expose user_ip, user_agent, origin, spam_score, spam_status, spam_details, or manual spam review fields.",
-        "Inquiries contain personal data; request only the records needed and avoid unnecessary export."
+        "Requires active Jelly Inquiry and manage_options permission.",
+        "Only is_spam=0 records are returned. Sanitized custom form fields remain in content.",
+        "IP, user agent, origin and spam-review fields are not exposed."
       ]
     },
     "seo-meta": {
       name: "seo-meta",
       title: "Rank Math SEO meta",
-      description: "Stable Rank Math SEO subset supported by unified query, JSON export, and single or JSON-batch update.",
+      description: "Rank Math title, description and focus keyword.",
       remoteSchemaPath: null,
       mcpTools: ["wp_seo_query", "wp_seo_update"],
       writeShape: {
@@ -559,27 +602,35 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         rank_math_focus_keyword: "string"
       },
       example: { resource: "pages", id: 20, title: "SEO title", description: "SEO description", focusKeyword: "primary keyword" },
-      notes: ["Jelly SEO or an equivalent plugin must register these string meta keys with show_in_rest and authenticated write access for the selected resource.", "wp_seo_query can export every match to JSON while keeping its inline result paginated.", "The exported [{id,title,description,focusKeyword}] array can be passed directly to wp_seo_update as jsonFile.", "At least one SEO field must be supplied per update object; empty strings explicitly clear values."]
+      notes: [
+        "Requires REST-writable Rank Math string meta registered by Jelly SEO or an equivalent plugin.",
+        "Export format: [{id,title,description,focusKeyword}], compatible with update jsonFile. Export covers all matches; inline results remain paginated.",
+        "Each update requires at least one SEO field; empty strings clear values."
+      ]
     },
     "elementor-page": {
       name: "elementor-page",
       title: "Elementor content",
       description: "Transfer Elementor pages and library templates through local JSON files.",
       remoteSchemaPath: "wp-json/wp/v2/pages or wp-json/wp/v2/elementor_library",
-      mcpTools: ["wp_elementor_kit_query", "wp_elementor_pull", "wp_elementor_push"],
+      mcpTools: ["wp_elementor_create", "wp_elementor_kit_query", "wp_elementor_pull", "wp_elementor_push"],
       writeShape: {
+        /** 创建空的已启用 Elementor 的页面或库文档，库文档必须指定用途。 */
+        create: "title, optional postType, templateType (required for library), status (default draft), conditions",
         /** 导出参数。 */
         pull: "postId, optional postType, format:template|data, filename",
         /** 上传时必须明确指定站点目标。 */
-        push: "file, postId, optional postType"
+        push: "file, postId, optional postType, templateType, conditions; JSON type is not used to configure the target"
       },
       responseShape: {
+        /** 已创建文档及其初始化验证状态，失败时保留已知 ID。 */
+        create: "post_id, post_type, template_type, created, ready, stage, log_file",
         /** 活动 Kit 的完整设置。 */
         kitQuery: "kit_id and settings",
         /** 导出文件摘要。 */
-        pull: "pulled, file, bytes, sha256, format and target details",
+        pull: "pulled, file, bytes, sha256, format, template_type, conditions, log_file and target details",
         /** 已验证保存结果及输入文件摘要。 */
-        push: "pushed, file, bytes, sha256, match and cache_refreshed"
+        push: "pushed, file, bytes, sha256, match, cache_refreshed, stage, recovery, log_file"
       },
       example: {
         /** 导出完整模板。 */
@@ -587,7 +638,14 @@ function createSchemaCatalog(): Record<WpSchemaName, SchemaDefinition> {
         /** 上传模板或元素数组。 */
         push: { postId: 20, file: "page-20.json" }
       },
-      notes: ["Template JSON contains title, type, version 0.4, page_settings and content. Data JSON is an element array, without double encoding.", "Pull never overwrites existing files. Read and write only JSON files directly in the project exchange directory: .agents/elementor-page when .agents exists, otherwise elementor-page. Rechecked on every operation; WP_API_RESULT_DIR does not override this rule.", "Push replaces the explicit target without a revision precondition and never modifies the input file. Templates also write title, page settings and template type; data arrays only write the tree and builder mode.", "REST must expose _elementor_data; template transfers also require _elementor_page_settings and template type. Successful pushes verify persistence and refresh Elementor caches.", "Default file limit is 10 MiB, configurable with WP_API_MAX_ELEMENTOR_DATA_BYTES."]
+      notes: [
+        "Template: {title,type,version:0.4,page_settings,content}; version is the string 0.4. Data: decoded element array.",
+        "JSON files reside directly in .agents/elementor-page when .agents exists, otherwise elementor-page, under WP_API_PROJECT_DIR. Receipts reside in elementor-log. Pull never overwrites files.",
+        "Push requires an Elementor-enabled target and REST-exposed meta. It replaces content without a revision precondition; templates also replace title/page settings. Input files remain unchanged.",
+        "templateType and conditions control the target independently of JSON type. Empty conditions clear them; omission preserves them. Pro display-cache behavior is unverified.",
+        "Push verifies writes and refreshes caches after changes; unchanged data skips both. stage/recovery describe partial or unknown outcomes. Pull preserves unknown types; push accepts classic/e-* Atomic shapes without widget-registry validation.",
+        "Default file limit: 10 MiB (WP_API_MAX_ELEMENTOR_DATA_BYTES)."
+      ]
     }
   };
 }
@@ -638,8 +696,7 @@ export function queryWpSchema(
       name: definition.name,
       title: definition.title,
       description: definition.description,
-      remoteSchemaPath: definition.remoteSchemaPath,
-      notes: ["Read section=write before constructing unfamiliar updates; use example for workflows and full for all detailed notes. Live constraints are available through wp_api_route."]
+      remoteSchemaPath: definition.remoteSchemaPath
     };
   }
 

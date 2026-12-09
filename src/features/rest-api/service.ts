@@ -340,14 +340,7 @@ export async function getApiRoute(
     schema: selected ? selectNestedDefinitions(selectApiDefinitions(response.data, input), input.propertyPath)
       : input.section === "routes" ? describeApiOverview(response.data, input, requestPath)
       : detail === "overview" ? describeApiOverview(response.data, input, requestPath)
-      : response.data,
-    ...(detail === "overview" || selected ? {
-      next: selected
-        ? "Use names + detail=full for exact definitions (including nested constraints); use offset/limit for more entries."
-        : requestPath === ""
-          ? "Use search or section=routes with offset/limit to find routes; if the path is known, query apiPath directly. Replace route regex placeholders with concrete values."
-          : "Use section=arguments + httpMethod, or section=fields, to list names; add names + detail=full for exact definitions."
-    } : {})
+      : response.data
   };
 }
 

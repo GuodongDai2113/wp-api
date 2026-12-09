@@ -48,7 +48,7 @@ export async function uploadPackageFile(client: WordPressClient, file: string, k
     bodyFormat: "raw",
     headers
   })).data;
-  if (!Number.isSafeInteger(media?.id) || media.id <= 0) throw new Error("ZIP upload returned no attachment ID; verify media before retrying.");
+  if (!Number.isSafeInteger(media?.id) || media.id <= 0) throw new Error("ZIP upload returned no attachment ID; an attachment may already exist.");
   try {
     if (!media.source_url) throw new Error("ZIP upload did not return a source URL.");
     const path = "chufan/v1/plugins/update";

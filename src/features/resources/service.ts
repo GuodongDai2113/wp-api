@@ -447,7 +447,7 @@ function assertResourceBodyFields(target: ResourceTarget, input: AnyResourceBody
     : findProvidedFields(input, ["name", "description", "parent"]);
 
   if (config.type === "post") {
-    if (target.resource === "pages" && input.categories !== undefined) {
+    if (target.resource !== "posts" && target.resource !== "products" && input.categories !== undefined) {
       unsupportedFields.push("categories");
     }
   }
@@ -528,7 +528,7 @@ function createResourceTransferItem(entity: WordPressResourceEntity, target: Res
       featuredMedia: typeof entity.featured_media === "number" ? entity.featured_media : undefined,
       categories: target.resource === "products"
         ? (Array.isArray(entity.product_cat) ? entity.product_cat : undefined)
-        : (Array.isArray(entity.categories) ? entity.categories : undefined),
+        : (target.resource === "posts" && Array.isArray(entity.categories) ? entity.categories : undefined),
       meta: exportResourceMeta(target, entity.meta)
     })
     : compactObject({
@@ -981,6 +981,6 @@ function summarizeResourceBatch(target: ResourceTarget, items: ResourceBatchItem
     failed: items.filter((item) => item.success === false).length,
     unknown: items.filter((item) => item.state === "unknown").length,
     notExecuted: items.filter((item) => item.state === "not_executed").length,
-    ...(items.some((item) => item.state === "unknown") ? { recovery: "Verify unknown entries on the site before retrying; do not repeat the complete batch. not_executed entries were not sent." } : {}),
+    ...(items.some((item) => item.state === "unknown") ? { recovery: "Unknown entries may have been applied; repeating them can duplicate effects. not_executed entries were not sent." } : {}),
     items };
 }

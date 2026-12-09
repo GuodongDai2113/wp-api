@@ -46,7 +46,8 @@ export function parseElementorData(value: unknown): ElementorElement[] {
   if (Array.isArray(value)) {
     return value as ElementorElement[];
   }
-  if (typeof value !== "string" || value.trim() === "") {
+  if (typeof value !== "string") throw new Error("Elementor _elementor_data must be a JSON string or array.");
+  if (value.trim() === "") {
     return [];
   }
   const parsed = JSON.parse(value) as unknown;
@@ -64,7 +65,7 @@ export function readElementorDataFromEntity(entity: unknown): ElementorElement[]
     || !Object.prototype.hasOwnProperty.call(entity.meta, "_elementor_data")
   ) {
     throw new Error(
-      "Elementor _elementor_data is not exposed by the WordPress REST response; register this private meta with show_in_rest before using Elementor tools."
+      "Elementor _elementor_data is not exposed. Check Elementor activation, post-type support and REST edit permissions; older versions may require explicit meta registration."
     );
   }
   return parseElementorData(entity.meta._elementor_data);

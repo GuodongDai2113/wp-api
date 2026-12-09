@@ -42,6 +42,8 @@ export interface WriteJsonFileAtomicallyOptions {
   label?: string;
   /** 原子替换前要求目标文件仍具有的 SHA-256，用于防止覆盖并发本地修改。 */
   expectedExistingSha256?: string;
+  /** 是否使用紧凑 JSON，避免深层嵌套数据的缩进导致文件体积膨胀。 */
+  compact?: boolean;
 }
 
 /** 原子 JSON 文件写入结果。 */
@@ -209,7 +211,7 @@ export async function readBoundedJsonFileWithMetadata(
 }
 
 /**
- * 使用同目录临时文件原子写入两空格缩进的 UTF-8 JSON。
+ * 使用同目录临时文件原子写入 UTF-8 JSON；默认两空格缩进，支持紧凑格式。
  * 默认以排他方式发布，只有明确设置 overwrite 时才替换已有文件。
  */
 export async function writeJsonFileAtomically({
@@ -217,7 +219,8 @@ export async function writeJsonFileAtomically({
   value,
   overwrite = false,
   label = "JSON",
-  expectedExistingSha256
+  expectedExistingSha256,
+  compact = false
 }: WriteJsonFileAtomicallyOptions): Promise<AtomicJsonFileResult> {
   const resolvedOutputFile = resolve(outputFile);
   await mkdir(dirname(resolvedOutputFile), { recursive: true });
@@ -231,7 +234,7 @@ export async function writeJsonFileAtomically({
     dirname(resolvedOutputFile),
     `.${basename(resolvedOutputFile)}.${randomUUID()}.tmp`
   );
-  const serialized = JSON.stringify(value, null, 2);
+  const serialized = JSON.stringify(value, null, compact ? undefined : 2);
   if (serialized === undefined) {
     throw new Error(`${label} value cannot be serialized as JSON.`);
   }

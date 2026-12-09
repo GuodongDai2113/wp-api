@@ -64,7 +64,7 @@ test("菜单列表和位置分别解包，菜单项删除保留 force=false", as
   const result = await listMenus(client, { includeLocations: true });
   assert.deepEqual(result.locations, { primary: { name: "主菜单" } });
   await deleteMenuItem(client, { id: 2, force: false });
-  assert.equal(requests[2].url.searchParams.get("force"), "false");
+  assert.equal(requests[3].url.searchParams.get("force"), "false");
 });
 
 test("询价保留插件 namespace 与响应包装", async () => {
@@ -77,15 +77,15 @@ test("询价保留插件 namespace 与响应包装", async () => {
   assert.equal(requests[2].url.pathname, "/site/wp-json/jelly-inquiry/v1/inquiries/1");
 });
 
-test("附件替代文本允许清空，媒体分类通过通用资源分页", async () => {
+test("附件替代文本允许清空，文章分类通过通用资源分页", async () => {
   const { client, requests } = mockClient((_, index) => index === 0 ? jsonResponse({ id: 4, alt_text: "" }) : jsonResponse([], 200, [0, 0]));
   assert.deepEqual(await updateMedia(client, { mediaId: 4, data: { altText: "" } }), { id: 4, alt_text: "" });
   assert.deepEqual(requestBody(requests[0]), { alt_text: "" });
-  const mediaCategories = { type: "taxonomy", resource: "media-categories" } as const;
-  const categoryResult = await listResource(client, { target: mediaCategories, parent: 0, hideEmpty: false });
+  const categories = { type: "taxonomy", resource: "categories" } as const;
+  const categoryResult = await listResource(client, { target: categories, parent: 0, hideEmpty: false });
   assert.ok("items" in categoryResult);
   assert.deepEqual(categoryResult.items, []);
-  assert.equal(requests[1].url.pathname, "/site/wp-json/wp/v2/media_category");
+  assert.equal(requests[1].url.pathname, "/site/wp-json/wp/v2/categories");
   assert.equal(requests[1].url.searchParams.get("parent"), "0");
   assert.equal(requests[1].url.searchParams.get("hide_empty"), "false");
 });
