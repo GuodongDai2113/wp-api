@@ -1,4 +1,4 @@
-import type { EnvironmentSource } from "../src/config/environment.js";
+import type { CommunicationOptions } from "../src/core/index.js";
 import { timingSafeEqual, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -6,16 +6,14 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ConfigStore } from "../src/connections/store.js";
+import { ConfigStore } from "../src/core/accounts/store.js";
 import { HttpError } from "../src/core/index.js";
-import { createWordPressConnection, normalizeConnectionSiteUrl } from "../src/connections/registry.js";
+import { createWordPressClient, normalizeClientSiteUrl } from "../src/core/accounts/registry.js";
 
 /** 配置请求体允许占用的最大字节数。 */
 const MAX_REQUEST_BYTES = 64 * 1024;
 /** 配置服务默认空闲退出时间。 */
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
-/** 表单未填写 Chufan 共享密码时使用的默认值。 */
-const DEFAULT_CHUFAN_PASSWORD = "chufan-network";
 /** Vite 构建后的配置页面静态资源目录。 */
 const CONFIG_UI_DIRECTORY = fileURLToPath(new URL("./ui/", import.meta.url));
 /** 配置页面静态资源允许返回的 MIME 类型。 */
@@ -31,8 +29,8 @@ const STATIC_CONTENT_TYPES: Readonly<Record<string, string>> = Object.freeze({
 
 /** 启动本地配置服务时可覆盖的运行参数。 */
 export interface ConfigServerOptions {
-  /** 覆盖项目环境配置，主要用于受控部署和测试。 */
-  environment?: EnvironmentSource;
+  /** 直接覆盖连接测试的 core 超时和重试策略。 */
+  communication?: Partial<CommunicationOptions>;
   /** 覆盖空闲自动退出时间，便于受控运行环境调整生命周期。 */
   idleTimeoutMs?: number;
   /** 覆盖连接测试使用的 fetch 实现。 */
@@ -65,8 +63,6 @@ interface ClientFormInput {
   username: string;
   /** 新应用密码；编辑时允许省略以保留旧值。 */
   appPassword?: string;
-  /** Chufan 共享密码；省略或留空时使用默认值。 */
-  chufanPassword?: string;
   /** 编辑前的连接名称。 */
   originalName?: string;
 }
@@ -86,18 +82,15 @@ function requireString(value: unknown, fieldName: string): string {
 function parseClientForm(value: unknown, allowMissingPassword: boolean): ClientFormInput {
   if (!isRecord(value)) throw new Error("Request body must be a JSON object.");
   const password = value.appPassword;
-  const chufanPassword = value.chufanPassword;
   if (!allowMissingPassword && (typeof password !== "string" || password.trim().length === 0)) {
     throw new Error("Application Password must be a non-empty string.");
   }
   if (password !== undefined && typeof password !== "string") throw new Error("Application Password must be a string.");
-  if (chufanPassword !== undefined && typeof chufanPassword !== "string") throw new Error("Chufan Password must be a string.");
   return {
     name: requireString(value.name, "Client name"),
-    siteUrl: normalizeConnectionSiteUrl(requireString(value.siteUrl, "Site URL")),
+    siteUrl: normalizeClientSiteUrl(requireString(value.siteUrl, "Site URL")),
     username: requireString(value.username, "Username"),
     appPassword: password,
-    chufanPassword,
     originalName: typeof value.originalName === "string" ? value.originalName : undefined
   };
 }
@@ -224,7 +217,6 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
     closed = true;
     clearTimeout(idleTimer);
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await store.close();
     resolveFinished();
   };
 
@@ -263,15 +255,13 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
       if ((request.method === "POST" || request.method === "PUT") && requestUrl.pathname === "/api/clients") {
         const form = parseClientForm(await readJsonBody(request), request.method === "PUT");
         let appPassword = form.appPassword?.trim() ?? "";
-        let chufanPassword = form.chufanPassword?.trim() || DEFAULT_CHUFAN_PASSWORD;
         const originalName = form.originalName ?? form.name;
-        if (request.method === "PUT" && (!appPassword || !form.chufanPassword?.trim())) {
+        if (request.method === "PUT" && !appPassword) {
           const existing = await store.getClient(originalName);
           if (!existing) throw new Error(`Client "${originalName}" not found.`);
           if (appPassword.length === 0) appPassword = existing.appPassword;
-          if (!form.chufanPassword?.trim()) chufanPassword = existing.chufanPassword;
         }
-        const saved = await store.saveClient({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword, chufanPassword }, request.method === "PUT" ? originalName : undefined);
+        const saved = await store.saveClient({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword }, request.method === "PUT" ? originalName : undefined);
         sendJson(response, 200, saved);
         return;
       }
@@ -281,7 +271,7 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
         const client = await store.getClient(decodeURIComponent(clientRoute[1]));
         if (!client) throw new Error("Client not found.");
         try {
-          await createWordPressConnection(client, undefined, { fetchImpl: options.fetchImpl, environment: options.environment }).client.request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
+          await createWordPressClient(client, undefined, { fetchImpl: options.fetchImpl, communication: options.communication }).request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
         } catch (error) {
           sendJson(response, 400, { error: safeErrorMessage(error, true) });
           return;
@@ -297,15 +287,13 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
       if (request.method === "POST" && requestUrl.pathname === "/api/test") {
         const form = parseClientForm(await readJsonBody(request), true);
         let appPassword = form.appPassword?.trim() ?? "";
-        let chufanPassword = form.chufanPassword?.trim() || DEFAULT_CHUFAN_PASSWORD;
-        if (form.originalName && (!appPassword || !form.chufanPassword?.trim())) {
+        if (form.originalName && !appPassword) {
           const existing = await store.getClient(form.originalName);
           if (!appPassword) appPassword = existing?.appPassword ?? "";
-          if (!form.chufanPassword?.trim() && existing) chufanPassword = existing.chufanPassword;
         }
         if (!appPassword) throw new Error("Application Password must be provided for a connection test.");
         try {
-          await createWordPressConnection({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword, chufanPassword }, undefined, { fetchImpl: options.fetchImpl, environment: options.environment }).client.request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
+          await createWordPressClient({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword }, undefined, { fetchImpl: options.fetchImpl, communication: options.communication }).request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
         } catch (error) {
           sendJson(response, 400, { error: safeErrorMessage(error, true) });
           return;

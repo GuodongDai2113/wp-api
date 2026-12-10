@@ -19,10 +19,8 @@ try {
     "account-directory": { type: "string" },
     /** 额外允许访问的目录，可重复传入。 */
     "allowed-root": { type: "string", multiple: true },
-    /** 逗号分隔的工具组，空字符串只启用基础工具。 */
-    "tool-groups": { type: "string" },
-    /** 元数据缓存有效期，单位毫秒。 */
-    "metadata-ttl-ms": { type: "string" },
+    /** 逗号分隔的启用拓展（seo、elementor、inquiries、packages、product、editor）；空字符串关闭拓展，base 始终启用。 */
+    "extensions": { type: "string" },
     /** 最大 Elementor 文件字节数。 */
     "max-elementor-bytes": { type: "string" },
     /** 请求超时时间，单位毫秒。 */
@@ -37,7 +35,7 @@ try {
     help: { type: "boolean" }
   } });
   if (values.help) {
-    process.stdout.write("wp-api [--cwd PATH] [--account-directory PATH] [--allowed-root PATH] [--tool-groups GROUPS] [--metadata-ttl-ms N] [--max-elementor-bytes N] [--request-timeout-ms N] [--retry-attempts N] [--retry-delay-ms N] [--diagnostics]\n");
+    process.stdout.write("wp-api [--cwd PATH] [--account-directory PATH] [--allowed-root PATH] [--extensions NAMES] [--max-elementor-bytes N] [--request-timeout-ms N] [--retry-attempts N] [--retry-delay-ms N] [--diagnostics]\n");
   } else {
     const accountDirectory = values["account-directory"] ? resolve(values["account-directory"]) : undefined;
     const allowedLocalRoots = values["allowed-root"]?.map((path) => resolve(path));
@@ -45,15 +43,14 @@ try {
     await startStdioServer({
       accountDirectory, allowedLocalRoots,
       diagnostics: values.diagnostics,
-      toolGroups: values["tool-groups"]?.split(",").map((value) => value.trim()).filter(Boolean),
-      metadataTtlMs: integer(values["metadata-ttl-ms"], 0),
+      extensions: values["extensions"]?.split(",").map((value) => value.trim()).filter(Boolean),
       maxElementorDataBytes: integer(values["max-elementor-bytes"], 1),
-      environment: {
-        // 内部通信选项不从系统环境变量或文件读取。
-        WP_API_REQUEST_TIMEOUT_MS: integer(values["request-timeout-ms"], 1)?.toString(),
-        WP_API_RETRY_ATTEMPTS: integer(values["retry-attempts"], 0)?.toString(),
-        WP_API_RETRY_DELAY_MS: integer(values["retry-delay-ms"], 0)?.toString()
-      }
+      // 仅传入显式数值覆盖项，缺省值由 core 的基础常量统一提供。
+      communication: Object.fromEntries(Object.entries({
+        requestTimeoutMs: integer(values["request-timeout-ms"], 1),
+        retryAttempts: integer(values["retry-attempts"], 0),
+        retryDelayMs: integer(values["retry-delay-ms"], 0)
+      }).filter(([, value]) => value !== undefined))
     });
   }
 } catch (error) {

@@ -1,3 +1,5 @@
+import { withExtensionScope } from "../features/support/extension-scope.js";
+import { getResourceNames } from "../features/base/resources/definitions.js";
 import { resolveProjection } from "./support/projection.js";
 import { queryFindSchema } from "./support/query-find.js";
 import { measureToolCall, writeDiagnostic } from "./diagnostics.js";
@@ -6,15 +8,14 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { readProjectPackageVersion } from "../config/project.js";
+import { readProjectPackageVersion } from "../project.js";
 
 import { executeWpApiTool, type WpApiToolContext, type WpApiToolInput, type WpApiToolName } from "./router.js";
-import { normalizeRestApiDomain } from "../features/rest-api/service.js";
-import { WP_SCHEMA_NAMES, WP_SCHEMA_SECTIONS } from "../features/schema-catalog/service.js";
+import { normalizeRestApiDomain } from "../features/base/router/service.js";
+import { getSchemaNames, WP_SCHEMA_SECTIONS } from "../features/base/schema/service.js";
 import { WP_API_SERVER_INSTRUCTIONS } from "./instructions.js";
-import { isToolEnabled, validateToolGroups } from "./groups.js";
+import { isToolEnabled, validateExtensions } from "./extensions.js";
 import { toolError } from "./support/tool-error.js";
-import { getMetadataCache } from "../features/rest-api/cache/metadata-cache.js";
 
 /** 判断站点地址是否是适合作为 WordPress 根地址的 HTTP(S) URL。 */
 function isSafeSiteUrl(value: string): boolean {
@@ -41,7 +42,7 @@ const siteUrlSchema = z.string().url().refine(
   "WordPress site URL must use HTTP or HTTPS and cannot contain credentials, a query, or a fragment."
 );
 
-/** `wp_api_route` 使用的裸域名 schema，固定由服务端拼接 HTTPS 和 REST 路径。 */
+/** `wp_route_query` 使用的裸域名 schema，固定由服务端拼接 HTTPS 和 REST 路径。 */
 const restApiDomainSchema = z.string().refine(
   (value) => {
     try {
@@ -53,27 +54,6 @@ const restApiDomainSchema = z.string().refine(
   },
   "Domain must be a bare hostname such as example.com, without https://, a port, credentials, path, query, or fragment."
 );
-
-/** WordPress 原生 REST 资源名称的 MCP 校验 schema。 */
-const resourceSchema = z.enum(["posts", "pages", "products", "categories", "product-categories"]);
-
-/** WordPress post 类型资源名称 schema。 */
-const postResourceSchema = z.enum(["posts", "pages", "products"]);
-
-/** WordPress taxonomy 类型资源名称 schema。 */
-const taxonomyResourceSchema = z.enum(["categories", "product-categories"]);
-
-/** 使用 type 判别 post 与 taxonomy 的资源目标 schema。 */
-const resourceTargetSchema = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("post"),
-    resource: postResourceSchema.or(z.literal("elementor_library"))
-  }).strict(),
-  z.object({
-    type: z.literal("taxonomy"),
-    resource: taxonomyResourceSchema
-  }).strict()
-]);
 
 /** MCP 工具统一返回结构的 schema。 */
 const outputSchema = {
@@ -88,7 +68,7 @@ export const WP_API_TOOL_ANNOTATIONS = {
   wp_settings_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   wp_client_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   wp_schema_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  wp_api_route: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  wp_route_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_resource_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_resource_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   wp_resource_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
@@ -99,8 +79,8 @@ export const WP_API_TOOL_ANNOTATIONS = {
   wp_menu_delete: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   wp_seo_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_seo_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-  wp_seo_link_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  wp_seo_link_replace: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  wp_link_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  wp_link_replace: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   wp_media_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   wp_media_upload: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   wp_media_update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
@@ -116,6 +96,7 @@ export const WP_API_TOOL_ANNOTATIONS = {
   wp_elementor_settings: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   wp_elementor_push: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   wp_packages_query: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  /** ZIP 安装可能覆盖现有插件或主题，不允许假设可安全重放。 */
   wp_packages_install: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   wp_packages_activate: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   wp_packages_deactivate: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
@@ -136,16 +117,16 @@ const globalInputShape = {
 
 /** Post 类型资源 create/update 使用的输入字段。 */
 const postResourceBodyShape = {
-  title: z.string().optional().describe("Post, page, or product title."),
+  title: z.string().optional().describe("Content resource title."),
   slug: z.string().optional().describe("Resource slug."),
-  status: z.string().optional().describe("Post, page, or product status."),
-  excerpt: z.string().optional().describe("Post, page, or product excerpt."),
-  content: z.string().optional().describe("Post, page, or product body content."),
+  status: z.string().optional().describe("Content resource status."),
+  excerpt: z.string().optional().describe("Content resource excerpt."),
+  content: z.string().optional().describe("Content resource body content."),
   contentFile: z.string().optional().describe("Local content file path readable by the MCP server process."),
   // 是否在上传前把解析出的 HTML 正文转换为 Gutenberg 区块标记。
   gutenberg: z.boolean().optional().describe("Convert resolved HTML content to WordPress Gutenberg block markup before upload."),
   featuredMedia: z.number().int().nonnegative().optional().describe("Featured media attachment ID; use 0 to clear the current featured image."),
-  categories: z.array(z.number().int().positive()).optional().describe("Category IDs. Maps to categories for posts and product_cat for products; use an empty array to clear assignments. Not supported by pages or elementor_library."),
+  categories: z.array(z.number().int().positive()).optional().describe("Category IDs mapped by the registered resource configuration; an empty array clears assignments. Only supported when a category field is registered."),
   meta: z.record(z.unknown()).optional().describe("Registered REST meta: changed keys only; null deletes, arrays replace, omitted keys stay."),
   metaFile: nonBlankStringSchema.optional().describe("Local JSON file containing the complete registered WordPress REST meta object. Do not provide together with meta.")
 };
@@ -155,7 +136,7 @@ const taxonomyResourceBodyShape = {
   name: z.string().optional().describe("Taxonomy term name."),
   slug: z.string().optional().describe("Taxonomy term slug."),
   description: z.string().optional().describe("Taxonomy term description."),
-  parent: z.number().int().nonnegative().optional().describe("Parent ID for hierarchical categories and product categories; use 0 to remove the parent. Not supported by product tags."),
+  parent: z.number().int().nonnegative().optional().describe("Parent ID for hierarchical taxonomies; use 0 to remove the parent."),
   meta: z.record(z.unknown()).optional().describe("Registered term meta: changed keys only; null deletes, arrays replace, omitted keys stay."),
   metaFile: nonBlankStringSchema.optional().describe("Local JSON file containing the complete registered WordPress REST term meta object. Do not provide together with meta.")
 };
@@ -181,7 +162,7 @@ const menuItemDataSchema = z.object({
   title: z.string().optional().describe("Menu item title. Required for custom items."),
   type: z.enum(["custom", "post_type", "taxonomy", "post_type_archive"]).optional().describe("Source type; defaults to custom when creating."),
   url: z.string().optional().describe("Destination URL. Required for custom items."),
-  object: nonBlankStringSchema.optional().describe("Source object type, such as page, post, product, category, or product_cat."),
+  object: nonBlankStringSchema.optional().describe("Source object type, such as page, post, or category."),
   objectId: z.number().int().positive().optional().describe("Source post or term ID. Required for post_type and taxonomy items."),
   parent: z.number().int().nonnegative().optional().describe("Parent menu item ID; use 0 for a top-level item."),
   menuOrder: z.number().int().positive().optional().describe("One-based position within the menu."),
@@ -234,11 +215,31 @@ function registerElementorTool(
 }
 
 /** 在 MCP server 上注册 wp-api 的全部工具。 */
-export function registerWpApiTools(server: McpServer, context: WpApiToolContext = {}): void {
-  // 每次注册获得独立上下文，避免不同服务器共享元数据缓存。
+function registerScopedTools(server: McpServer, context: WpApiToolContext = {}): void {
+  /** WordPress 原生 REST 资源名称的 MCP 校验 schema。 */
+  const resourceSchema = z.enum(getResourceNames() as [string, ...string[]]);
+
+  /** WordPress post 类型资源名称 schema。 */
+  const postResourceSchema = z.enum(getResourceNames("post") as [string, ...string[]]);
+
+  /** WordPress taxonomy 类型资源名称 schema。 */
+  const taxonomyResourceSchema = z.enum(getResourceNames("taxonomy") as [string, ...string[]]);
+
+  /** 使用 type 判别 post 与 taxonomy 的资源目标 schema。 */
+  const resourceTargetSchema = z.discriminatedUnion("type", [
+    z.object({
+      type: z.literal("post"),
+      resource: postResourceSchema
+    }).strict(),
+    z.object({
+      type: z.literal("taxonomy"),
+      resource: taxonomyResourceSchema
+    }).strict()
+  ]);
+
+
   context = { ...context };
-  validateToolGroups(context.toolGroups);
-  getMetadataCache(context);
+  validateExtensions(context.extensions);
   const originalServer = server;
   /** 本项目注册入口使用 Zod 字段映射，保留 SDK 回调及配置的静态类型。 */
   const registerTool = originalServer.registerTool<z.ZodRawShape, z.ZodRawShape>;
@@ -249,7 +250,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       if (property !== "registerTool") return Reflect.get(target, property, receiver);
       /** 只过滤工具名称，不改变回调输入或绑定。 */
       return (...[name, definition, callback]: Parameters<typeof registerTool>) => {
-        if (isToolEnabled(name, context.toolGroups)) {
+        if (isToolEnabled(name, context.extensions)) {
           return registerTool.call(originalServer, name, {
             ...definition,
             inputSchema: {
@@ -288,7 +289,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       description: "Read local field definitions, constraints and examples for WordPress, Jelly and Elementor.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_schema_query,
       inputSchema: {
-        schema: z.enum(WP_SCHEMA_NAMES).optional().describe("Schema name; omitted returns the catalog."),
+        schema: z.enum(getSchemaNames()).optional().describe("Schema name; omitted returns the catalog."),
         section: z.enum(WP_SCHEMA_SECTIONS).optional().describe("Section: overview (default), write, response, example, or full.")
       },
       outputSchema
@@ -297,32 +298,33 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
   );
 
   server.registerTool(
-    "wp_api_route",
+    "wp_route_query",
     {
-      title: "Query public WordPress REST API metadata",
-      description: "Read public WordPress REST metadata without credentials. Overview returns summaries; full returns definitions. Supports direct paths and name filters.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_api_route,
+      title: "Query WordPress REST API routes",
+      description: "Query live REST metadata: domain uses anonymous HTTPS; client uses saved credentials and its configured site URL. MCP filters and summarizes routes, arguments and fields. Declared methods are not proof of permission to execute them. Use full for exact definitions.",
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_route_query,
       inputSchema: {
-        domain: restApiDomainSchema.describe("Required bare domain only, for example example.com. The tool always requests https://{domain}/... and never uses saved WordPress credentials."),
+        /** 匿名模式的目标裸域名，与 client 二选一。 */
+        domain: restApiDomainSchema.optional().describe("Anonymous mode (default): bare domain such as example.com. Required unless client is provided; mutually exclusive with client."),
+        /** 认证模式使用已保存客户的站点地址和凭据。 */
+        client: nonBlankStringSchema.optional().describe("Saved client name: query metadata with its credentials. Omit domain."),
         apiPath: nonBlankStringSchema.optional().describe("REST path beginning with wp-json, for example wp-json, wp-json/wp/v2/posts, or wp-json/jelly-inquiry/v1/settings. Defaults to wp-json. The shorter wp/v2/posts form is also accepted."),
         search: nonBlankStringSchema.optional().describe("Case-insensitive route/namespace or selected argument/field name filter."),
         offset: z.number().int().nonnegative().optional().describe("Directory offset; default 0."),
-        limit: z.number().int().min(1).optional().describe("Optional directory page size; omitted returns all entries."),
-        detail: z.enum(["overview", "full"]).optional().describe("Default overview: no definitions. Full: exact selected definitions, or raw response without section."),
+        limit: z.number().int().min(1).optional().describe("Directory page size; default 20."),
+        detail: z.enum(["overview", "full"]).optional().describe("Default overview: compact summaries and main constraints. Full: exact selected definitions, or raw response without section."),
         /** 显式选择需要披露的目录，省略时只返回当前层级概览。 */
         section: z.enum(["routes", "arguments", "fields"]).optional().describe("routes: root directory; arguments/fields: specific apiPath directory. Omit for overview."),
         /** 按业务 HTTP 方法筛选参数，不改变读取元数据使用的 OPTIONS 方法。 */
         httpMethod: z.string().regex(/^[A-Za-z]+$/).optional().describe("Filter arguments by HTTP method, e.g. POST; not the metadata request method."),
         /** 精确选择顶层参数或字段，完整模式保留其所有嵌套约束。 */
         names: z.array(nonBlankStringSchema).min(1).optional().describe("Exact top-level argument/field names. Combine with detail=full to read their complete nested definitions."),
-        /** 后台约束变化后可强制刷新公共元数据；缓存不包含任何认证信息。 */
-        refresh: z.boolean().optional().describe("Bypass the public metadata cache after schema changes or constraint errors."),
         /** 单字段完整定义内部的嵌套路径，返回完整子树及祖先约束。 */
         propertyPath: z.array(nonBlankStringSchema).min(1).max(20).optional().describe("Nested property names inside one selected name; requires detail=full and fields/arguments. Array items are traversed automatically; ancestor constraints are preserved.")
       },
       outputSchema
     },
-    createToolCallback("wp_api_route", context)
+    createToolCallback("wp_route_query", context)
   );
 
   server.registerTool(
@@ -336,7 +338,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         /** 精确选择返回实体字段，优先于概览和完整模式，不影响导出文件。 */
         fields: z.array(z.string()).min(1).refine((fields) => {
           try { resolveProjection({ fields }, [], "full"); return true; } catch { return false; }
-        }, "Use safe dot-separated field paths.").optional().describe("Exact entity fields for get/list, e.g. id, title, meta._product_sku. Overrides detail; does not filter exports."),
+        }, "Use safe dot-separated field paths.").optional().describe("Exact entity fields for get/list, e.g. id, title, meta.custom_field. Overrides detail; does not filter exports."),
         /** 选择计数、分页列表或按 ID 读取。 */
         operation: z.enum(["count", "list", "get"]).describe("Query operation. count returns totals, list returns one page, and get returns one resource by id."),
         target: resourceTargetSchema,
@@ -579,11 +581,11 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
   );
 
   server.registerTool(
-    "wp_seo_link_query",
+    "wp_link_query",
     {
       title: "Query links in WordPress content",
-      description: "List and filter links in editable post, page, or product content.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_seo_link_query,
+      description: "List and filter links in editable registered content resources.",
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_link_query,
       inputSchema: {
         ...globalInputShape,
         resource: postResourceSchema,
@@ -595,15 +597,15 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       },
       outputSchema
     },
-    createToolCallback("wp_seo_link_query", context)
+    createToolCallback("wp_link_query", context)
   );
 
   server.registerTool(
-    "wp_seo_link_replace",
+    "wp_link_replace",
     {
       title: "Replace links in WordPress content",
-      description: "Add, update, or remove links in editable post, page, or product content.",
-      annotations: WP_API_TOOL_ANNOTATIONS.wp_seo_link_replace,
+      description: "Add, update, or remove links in editable registered content resources.",
+      annotations: WP_API_TOOL_ANNOTATIONS.wp_link_replace,
       inputSchema: {
         ...globalInputShape,
         operation: z.enum(["add", "update", "remove"]).describe("Link write operation."),
@@ -616,7 +618,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
       },
       outputSchema
     },
-    createToolCallback("wp_seo_link_replace", context)
+    createToolCallback("wp_link_replace", context)
   );
 
   /** 媒体更新允许提交的完整字段集合。 */
@@ -662,7 +664,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
         /** 精确选择返回实体字段，优先于概览和完整模式，不影响导出文件。 */
         fields: z.array(z.string()).min(1).refine((fields) => {
           try { resolveProjection({ fields }, [], "full"); return true; } catch { return false; }
-        }, "Use safe dot-separated field paths.").optional().describe("Exact entity fields for get/list, e.g. id, title, meta._product_sku. Overrides detail; does not filter exports."),
+        }, "Use safe dot-separated field paths.").optional().describe("Exact entity fields for get/list, e.g. id, title, meta.custom_field. Overrides detail; does not filter exports."),
         /** 选择分页列表或按 ID 读取。 */
         operation: z.enum(["list", "get"]),
         /** get 操作必填的附件 ID。 */
@@ -893,6 +895,20 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
 
   const packageTypeSchema = z.enum(["plugin", "theme"]).describe("WordPress package type.");
 
+  server.registerTool("wp_packages_install", {
+    title: "Install or update WordPress package",
+    description: "Install a plugin or theme from a local ZIP, or update it if already installed. Requires active Chufan and Application Password permissions. The ZIP filename must match the package directory slug. Plugin installation uses a temporary HTTPS media URL and attempts cleanup afterwards.",
+    annotations: WP_API_TOOL_ANNOTATIONS.wp_packages_install,
+    inputSchema: {
+      ...globalInputShape,
+      /** 指定安装或更新插件还是主题。 */
+      packageType: packageTypeSchema,
+      /** 本地 ZIP 必须位于 MCP 允许访问的目录内。 */
+      file: nonBlankStringSchema.describe("Local ZIP path within the allowed local roots.")
+    },
+    outputSchema
+  }, createToolCallback("wp_packages_install", context));
+
   server.registerTool(
     "wp_packages_query",
     {
@@ -921,30 +937,17 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     createToolCallback("wp_packages_query", context)
   );
 
-  server.registerTool("wp_packages_install", {
-    title: "Install or update WordPress package",
-    description: "Install a new plugin or theme from a local zip file, or update it when already installed.",
-    annotations: WP_API_TOOL_ANNOTATIONS.wp_packages_install,
-    inputSchema: {
-      ...globalInputShape,
-      /** 要安装或更新的软件包类型。 */
-      packageType: packageTypeSchema,
-      /** MCP 服务可读取的本地 ZIP 文件。 */
-      file: nonBlankStringSchema.describe("Local .zip path readable by the MCP server process.")
-    },
-    outputSchema
-  }, createToolCallback("wp_packages_install", context));
 
   server.registerTool(
     "wp_packages_activate",
     {
       title: "Activate WordPress package",
-      description: "Activate an installed plugin or switch to an installed theme.",
+      description: "Activate an installed WordPress plugin.",
       annotations: WP_API_TOOL_ANNOTATIONS.wp_packages_activate,
       inputSchema: {
         ...globalInputShape,
-        /** 要激活的软件包类型。 */
-        packageType: packageTypeSchema,
+        /** 原生启用操作仅支持插件。 */
+        packageType: z.literal("plugin"),
         /** 插件文件标识或主题 stylesheet。 */
         package: nonBlankStringSchema.describe("Plugin file slug or theme stylesheet slug.")
       },
@@ -989,4 +992,11 @@ export function createWpApiMcpServer(context: WpApiToolContext = {}): McpServer 
 export async function startStdioServer(context: WpApiToolContext = {}): Promise<void> {
   const server = createWpApiMcpServer(context);
   await server.connect(new StdioServerTransport());
+}
+
+/** 使用启动时的拓展快照注册工具及参数，后续配置对象变动不会影响实例。 */
+export function registerWpApiTools(server: McpServer, context: WpApiToolContext = {}): void {
+  validateExtensions(context.extensions);
+  const extensions = context.extensions === undefined ? undefined : [...context.extensions];
+  withExtensionScope(extensions, name => isToolEnabled(name, extensions), () => registerScopedTools(server, { ...context, extensions }));
 }

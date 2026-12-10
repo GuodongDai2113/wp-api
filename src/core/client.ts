@@ -1,3 +1,5 @@
+import type { WordPressClientInput, WordPressClientContext } from "./accounts/registry.js";
+import { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_DELAY_MS, DEFAULT_MAX_RESPONSE_BYTES } from "./config/index.js";
 import type { CommunicationOptions, RestRequest } from "./contracts/request.js";
 import { normalizeBaseUrl } from "./rest/url.js";
 import {
@@ -24,6 +26,8 @@ import {
 
 /** 通信客户端的创建选项。 */
 export interface WordPressClientOptions {
+  /** 已保存客户名称；匿名或临时客户可以省略。 */
+  name?: string;
   /** WordPress 站点根地址。 */
   baseUrl: string;
   /** 客户端统一管理的认证配置。 */
@@ -40,22 +44,43 @@ export interface WordPressClientOptions {
 
 /** 面向业务服务的统一 WordPress 通信客户端。 */
 export class WordPressClient {
+  /** 客户名称；匿名或临时客户为 undefined。 */
+  readonly name: string | undefined;
+  /** 当前客户实际请求的规范化站点根地址。 */
+  readonly siteUrl: string;
+
+  /** 从本地 JSON 账号文件加载客户实体，直接提供请求和批量请求能力。 */
+  static async fromSaved(input: WordPressClientInput, context: WordPressClientContext = {}): Promise<WordPressClient> {
+    const { resolveWordPressClient } = await import("./accounts/registry.js");
+    return resolveWordPressClient(input, context);
+  }
+
+  /** 对外序列化仅返回客户身份摘要，不包含认证信息。 */
+  toJSON(): { name: string | undefined; siteUrl: string } {
+    return { name: this.name, siteUrl: this.siteUrl };
+  }
+
   /** 请求规范化器需要的客户端级配置。 */
-  private readonly requestOptions: RequestBuilderOptions;
+  readonly #requestOptions: RequestBuilderOptions;
   /** 负责发送、解析和重试请求的分发器。 */
-  private readonly dispatcher: RequestDispatcher;
+  readonly #dispatcher: RequestDispatcher;
   /** 创建配置完整的 WordPress 通信客户端。 */
   constructor(options: WordPressClientOptions) {
+    if (options.name !== undefined && (typeof options.name !== "string" || !options.name.trim())) {
+      throw new TypeError("Client name must be a non-blank string.");
+    }
+    this.name = options.name?.trim();
+    this.siteUrl = normalizeBaseUrl(options.baseUrl);
     createAuthenticationHeaders(options.authentication);
     const communication = resolveCommunicationOptions(options.communication);
-    const maxResponseBytes = options.maxResponseBytes ?? 25 * 1024 * 1024;
+    const maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
     if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes <= 0) {
       throw new TypeError(
         "Response byte limit must be a positive safe integer.",
       );
     }
-    this.requestOptions = {
-      baseUrl: normalizeBaseUrl(options.baseUrl),
+    this.#requestOptions = {
+      baseUrl: this.siteUrl,
       authentication: options.authentication
         ? Object.freeze({ ...options.authentication })
         : undefined,
@@ -66,7 +91,7 @@ export class WordPressClient {
       communication,
       maxResponseBytes,
     };
-    this.dispatcher = new RequestDispatcher({
+    this.#dispatcher = new RequestDispatcher({
       communication,
       transport: new HttpTransport(options.fetchImplementation),
     });
@@ -76,8 +101,8 @@ export class WordPressClient {
   async request<TData = unknown, TBody = unknown>(
     request: RestRequest<TBody>,
   ): Promise<RestResponse<TData>> {
-    return this.dispatcher.dispatch<TData>(
-      normalizeRequest(request, this.requestOptions),
+    return this.#dispatcher.dispatch<TData>(
+      normalizeRequest(request, this.#requestOptions),
     );
   }
 
@@ -111,10 +136,10 @@ function resolveCommunicationOptions(
   options: Partial<CommunicationOptions> = {},
 ): Readonly<CommunicationOptions> {
   const resolved = {
-    requestTimeoutMs: 30_000,
-    retryAttempts: 2,
-    retryDelayMs: 300,
-    ...options,
+    requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
+    retryAttempts: DEFAULT_RETRY_ATTEMPTS,
+    retryDelayMs: DEFAULT_RETRY_DELAY_MS,
+    ...Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)),
   };
   for (const [name, value] of Object.entries(resolved)) {
     if (

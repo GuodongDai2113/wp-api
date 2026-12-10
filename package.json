@@ -1,8 +1,8 @@
 {
   "name": "wp-api",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "author": "JellyDai",
-  "description": "MCP server for managing WordPress through native, Chufan, Jelly Core, Jelly Catalog, and Inquiry REST APIs",
+  "description": "Managing WordPress via MCP Services",
   "keywords": [
     "mcp",
     "model-context-protocol",
@@ -49,9 +49,11 @@
     "start": "node build/bin/wp-api-mcp.js",
     "start:app": "node build/bin/wp-api-config.js",
     "prepack": "npm run build",
-    "test:core": "npm run build:tests && node scripts/run-core-tests.mjs",
+    "test:core": "tsc -p tsconfig.core.json && node scripts/run-core-tests.mjs",
     "test:agent": "npm run build:tests && node --test build/src/tests/agent-config.test.js",
     "test:features": "npm run build:tests && node scripts/run-feature-tests.mjs",
+    "test:base": "npm run build:tests && node scripts/run-feature-tests.mjs base",
+    "test:extension": "npm run build:tests && node scripts/run-feature-tests.mjs extension",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

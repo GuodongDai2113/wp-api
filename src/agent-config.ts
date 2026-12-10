@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
-import { resolveProjectRoot } from "./config/project.js";
+import { resolveProjectRoot } from "./project.js";
 
 /** 支持的客户端名称；旧版 OpenCode 使用独立适配器，避免猜测版本。 */
 export const AGENTS = ["workbuddy", "opencode", "opencode-v1", "codex", "cursor", "claude"] as const;

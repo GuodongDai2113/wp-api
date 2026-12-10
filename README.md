@@ -14,9 +14,9 @@ npm install -g ./wp-api-<版本>.tgz
 wp-api-config
 ```
 
-命令直接打开账号管理页面。添加站点地址、用户名、Application Password 和 Chufan Password，保存后测试连接。编辑时两项密码留空会保留原值；新增时 Chufan Password 留空使用默认值。
+命令直接打开账号管理页面。添加站点地址、用户名、Application Password，保存后测试连接。编辑时应用密码留空会保留原值。
 
-账号存储为本机 JSON，两项密码加密保存，使用时解密。无需数据库或 `.env`，不迁移、不读取旧配置。默认文件目录：
+账号存储为本机 JSON，应用密码加密保存，使用时解密。默认文件目录：
 
 - Windows：`%APPDATA%/wp-api`
 - macOS / Linux：`~/.config/wp-api`（遵循 `XDG_CONFIG_HOME`）
@@ -42,7 +42,7 @@ wp-api-agent cursor
 wp-api-agent claude
 ```
 
-默认配置当前项目。完成后重新加载 Agent，并按提示信任项目或启用 MCP。OpenCode 已有旧版配置会自动识别；新建旧版配置使用 `wp-api-agent opencode-v1`。
+默认配置当前项目。完成后重新加载 Agent，并按提示信任项目或启用 MCP。
 
 常用操作（将 `codex` 替换为对应客户端）：
 

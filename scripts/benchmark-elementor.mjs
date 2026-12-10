@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { createHash } from "node:crypto";
-import { inspectElementorPage, editElementorPage } from "../build/src/features/elementor/service.js";
+import { inspectElementorPage, editElementorPage } from "../build/src/features/extension/elementor/service.js";
 const directory = await mkdtemp(join(tmpdir(), "elementor-benchmark-"));
 try {
   for (const count of [1000, 10000, 50000]) {

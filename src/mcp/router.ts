@@ -1,33 +1,33 @@
+import { withExtensionScope } from "../features/support/extension-scope.js";
+import "../features/extension/index.js";
+import { installPackage, type PackageFileMutationInput } from "../features/extension/packages/service.js";
+import { isToolEnabled, validateExtensions } from "./extensions.js";
 import { getQueryOverviewFields } from "./support/query-projection.js";
 import { findQueryText, queryFindSchema } from "./support/query-find.js";
-import { querySettings, updateSettings, type SettingsUpdateInput } from "../features/settings/service.js";
+import { querySettings, updateSettings, type SettingsUpdateInput } from "../features/base/settings/service.js";
 import { resolveProjection } from "./support/projection.js";
-import { loadEnvironmentConfig } from "../config/environment.js";
-import { createDiagnosticFetch } from "../connections/diagnostic-fetch.js";
-import { getMetadataCache } from "../features/rest-api/cache/metadata-cache.js";
+import { createDiagnosticFetch } from "./diagnostic-fetch.js";
 import { mkdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import { WordPressClient } from "../core/index.js";
 import {
   queryStoredClients,
-  resolveWordPressConnection,
-  type ResolvedWordPressConnection,
   type StoredClientQueryInput,
-  type WordPressConnectionContext,
-  type WordPressConnectionInput
-} from "../connections/registry.js";
+  type WordPressClientContext,
+  type WordPressClientInput
+} from "../core/index.js";
 import {
   queryLinks,
   replaceLinks,
   type LinkQueryInput,
   type LinkReplaceInput
-} from "../features/content/service.js";
+} from "../features/base/links/service.js";
 import {
   uploadMedia, batchImportMedia, validateMediaBatchImport, queryMedia, updateMediaItems, deleteMediaItems,
   type MediaBatchImportInput, type MediaUploadInput, type MediaQueryInput,
   type MediaUpdateToolInput, type MediaDeleteToolInput
-} from "../features/media/service.js";
+} from "../features/base/media/service.js";
 import {
   createResources,
   deleteResources,
@@ -37,36 +37,34 @@ import {
   type ResourceDeleteToolInput,
   type ResourceQueryToolInput,
   type ResourceUpdateToolInput
-} from "../features/resources/service.js";
+} from "../features/base/resources/service.js";
 import {
   queryResourceSeo,
   updateResourceSeo,
   type ResourceSeoQueryInput,
   type ResourceSeoUpdateInput
-} from "../features/seo/service.js";
+} from "../features/extension/seo/service.js";
 import {
   executeElementorTool,
   type ElementorToolName
-} from "../features/elementor/service.js";
+} from "../features/extension/elementor/service.js";
 import {
   activatePackage,
   deactivatePackage,
-  installPackage,
   queryPackages,
-  type PackageFileMutationInput,
   type PackageQueryInput,
   type PackageStatusMutationInput
-} from "../features/packages/service.js";
+} from "../features/base/packages/service.js";
 import {
   queryInquiries,
   type InquiryQueryInput
-} from "../features/inquiries/service.js";
+} from "../features/extension/inquiries/service.js";
 import {
   getApiRoute,
   normalizeRestApiDomain,
   type ApiRouteInput
-} from "../features/rest-api/service.js";
-import { queryWpSchema, type SchemaQueryInput } from "../features/schema-catalog/service.js";
+} from "../features/base/router/service.js";
+import { queryWpSchema, type SchemaQueryInput } from "../features/base/schema/service.js";
 import {
   createMenus,
   deleteMenus,
@@ -76,13 +74,13 @@ import {
   type MenuDeleteToolInput,
   type MenuQueryInput,
   type MenuUpdateToolInput
-} from "../features/menus/service.js";
+} from "../features/base/menus/service.js";
 
 /** wp-api MCP 服务支持的全部工具名称。 */
 export const WP_API_TOOL_NAMES = [
   "wp_client_query",
   "wp_schema_query",
-  "wp_api_route",
+  "wp_route_query",
   "wp_resource_query",
   "wp_resource_create",
   "wp_resource_update",
@@ -95,8 +93,8 @@ export const WP_API_TOOL_NAMES = [
   "wp_settings_query",
   "wp_settings_update",
   "wp_seo_update",
-  "wp_seo_link_query",
-  "wp_seo_link_replace",
+  "wp_link_query",
+  "wp_link_replace",
   "wp_media_query",
   "wp_media_upload",
   "wp_media_update",
@@ -121,19 +119,17 @@ export type WpApiToolName = typeof WP_API_TOOL_NAMES[number];
 export type WpApiToolInput = Record<string, unknown>;
 
 /** 可注入的 WordPress 连接解析函数签名，包含客户端与业务上下文。 */
-export type ResolveWordPressConnectionImpl = (
-  input: WordPressConnectionInput,
-  context?: WordPressConnectionContext
-) => Promise<ResolvedWordPressConnection>;
+export type ResolveWordPressClientImpl = (
+  input: WordPressClientInput,
+  context?: WordPressClientContext
+) => Promise<WordPressClient>;
 
 /** 执行 MCP 工具时允许注入的运行上下文。 */
-export interface WpApiToolContext extends WordPressConnectionContext {
+export interface WpApiToolContext extends WordPressClientContext {
   /** 是否向标准错误输出脱敏的工具调用统计。 */
   diagnostics?: boolean;
-  /** 公共 REST 元数据缓存有效期，默认 30 秒，0 关闭；不用于认证读取或写入校验。 */
-  metadataTtlMs?: number;
-  /** 启动时启用的领域组；省略保留全部，空数组仅保留基础工具。 */
-  toolGroups?: string[];
+  /** 启用的拓展列表；省略启用全部拓展，空数组关闭拓展，base 工具始终启用。 */
+  extensions?: string[];
   /** 在默认工作目录之外，额外允许 MCP 工具读取或写入的本地目录。 */
   allowedLocalRoots?: string[];
   /** 通用结果文件保存目录；Elementor 使用独立的项目交换目录。 */
@@ -141,7 +137,7 @@ export interface WpApiToolContext extends WordPressConnectionContext {
   /** Elementor JSON 文件的最大字节数；默认 10 MiB。 */
   maxElementorDataBytes?: number;
   /** 覆盖 WordPress 连接解析函数，主要用于不访问真实配置与网络的测试。 */
-  resolveConnectionImpl?: ResolveWordPressConnectionImpl;
+  resolveClientImpl?: ResolveWordPressClientImpl;
 }
 
 /** 一个允许 MCP 访问的本地根目录及其消除符号链接后的真实位置。 */
@@ -334,6 +330,8 @@ async function validateToolLocalPaths(
     return validatedInput;
   } else if (["wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_seo_update", "wp_menu_create", "wp_menu_update", "wp_menu_delete"].includes(toolName) && input.jsonFile !== undefined) {
     pathFields.push("jsonFile");
+  } else if (toolName === "wp_packages_install") {
+    pathFields.push("file");
   } else if (toolName === "wp_media_upload") {
     if (input.items !== undefined) {
       if (["filePath", "post", "title", "altText", "caption", "description"].some((key) => input[key] !== undefined)) {
@@ -351,8 +349,7 @@ async function validateToolLocalPaths(
       return validatedInput;
     }
     pathFields.push("filePath");
-  } else if (toolName === "wp_packages_install") {
-    pathFields.push("file");
+
   }
 
   if (pathFields.length > 0) {
@@ -389,7 +386,7 @@ function isElementorToolName(toolName: WpApiToolName): toolName is ElementorTool
 }
 
 /** 从工具输入中读取远端 WordPress client 选择字段。 */
-function readConnectionInput(input: WpApiToolInput): WordPressConnectionInput {
+function readConnectionInput(input: WpApiToolInput): WordPressClientInput {
   return {
     client: readOptionalString(input, "client"),
     siteUrl: readOptionalString(input, "siteUrl")
@@ -400,14 +397,12 @@ function readConnectionInput(input: WpApiToolInput): WordPressConnectionInput {
 async function executeRemoteTool(
   toolName: WpApiToolName,
   input: WpApiToolInput,
-  connection: ResolvedWordPressConnection,
+  client: WordPressClient,
   context: WpApiToolContext
 ): Promise<unknown> {
-  const { client } = connection;
   if (isElementorToolName(toolName)) {
     return executeElementorTool(toolName, client, input, {
-      siteUrl: connection.siteUrl,
-      projectDirectory: (context.environment ?? process.env).WP_API_PROJECT_DIR,
+      siteUrl: client.siteUrl,
       maxDataBytes: context.maxElementorDataBytes
     });
   }
@@ -437,9 +432,9 @@ async function executeRemoteTool(
       return updateSettings(client, input as unknown as SettingsUpdateInput);
     case "wp_seo_update":
       return updateResourceSeo(client, input as unknown as ResourceSeoUpdateInput);
-    case "wp_seo_link_query":
+    case "wp_link_query":
       return queryLinks(client, input as unknown as LinkQueryInput);
-    case "wp_seo_link_replace":
+    case "wp_link_replace":
       return replaceLinks(client, input as unknown as LinkReplaceInput);
     case "wp_media_query":
       return queryMedia(client, input as unknown as MediaQueryInput);
@@ -454,9 +449,9 @@ async function executeRemoteTool(
     case "wp_packages_query":
       return queryPackages(client, input as unknown as PackageQueryInput);
     case "wp_packages_install":
-      return installPackage(client, input as unknown as PackageFileMutationInput, connection.chufanPassword);
+      return installPackage(client, input as unknown as PackageFileMutationInput);
     case "wp_packages_activate":
-      return activatePackage(client, input as unknown as PackageStatusMutationInput, connection.chufanPassword);
+      return activatePackage(client, input as unknown as PackageStatusMutationInput);
     case "wp_packages_deactivate":
       return deactivatePackage(client, input as unknown as PackageStatusMutationInput);
     case "wp_inquiry_query":
@@ -467,11 +462,15 @@ async function executeRemoteTool(
 }
 
 /** 执行一个纯 MCP 工具，并直接返回领域 handler 的结构化结果。 */
-export async function executeWpApiTool(
+async function executeScopedTool(
   toolName: WpApiToolName,
   input: WpApiToolInput = {},
   context: WpApiToolContext = {}
 ): Promise<unknown> {
+  validateExtensions(context.extensions);
+  if (!isToolEnabled(toolName, context.extensions)) {
+    throw new Error(`Extension tool is disabled: ${toolName}`);
+  }
   if (input.find !== undefined) {
     if (!isWpApiToolName(toolName) || !toolName.endsWith("_query") || input.operation === "count" || input.exportOnly === true) {
       throw new TypeError("find requires a query tool with an inline, non-count result.");
@@ -501,7 +500,7 @@ export async function executeWpApiTool(
   const overviewFields = getQueryOverviewFields(toolName, input);
   if (overviewFields) domainInput.fields = overviewFields;
   const projectionTools = ["wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_media_upload", "wp_inquiry_query"];
-  if (toolName === "wp_api_route") domainInput.detail = detail;
+  if (toolName === "wp_route_query") domainInput.detail = detail;
   else if (projectionTools.includes(toolName) && input.jsonFile === undefined) domainInput.detail = detail === "full" ? "full" : "summary";
   if (toolName === "wp_schema_query") domainInput.detail = detail;
   const validatedInput = await validateToolLocalPaths(toolName, domainInput, context);
@@ -510,23 +509,36 @@ export async function executeWpApiTool(
       return queryStoredClients(validatedInput as unknown as StoredClientQueryInput, context);
     case "wp_schema_query":
       return queryWpSchema(validatedInput as SchemaQueryInput);
-    case "wp_api_route": {
-      if (validatedInput.client !== undefined || validatedInput.siteUrl !== undefined) {
-        throw new Error("wp_api_route does not accept client or siteUrl. Provide domain only.");
+    case "wp_route_query": {
+      if (validatedInput.siteUrl !== undefined || validatedInput.refresh !== undefined) {
+        throw new TypeError("wp_route_query does not accept siteUrl or refresh; metadata is always fetched live.");
+      }
+      if (validatedInput.client !== undefined) {
+        if (validatedInput.domain !== undefined) throw new TypeError("Provide either domain or client, not both.");
+        if (typeof validatedInput.client !== "string" || !validatedInput.client.trim()) throw new TypeError("client must be a non-blank saved client name.");
+        const resolver = context.resolveClientImpl ?? WordPressClient.fromSaved;
+        const client = await resolver({ client: validatedInput.client }, { ...context, fetchImpl: createDiagnosticFetch(context.fetchImpl) });
+        return getApiRoute(client, validatedInput as ApiRouteInput);
       }
       const domain = normalizeRestApiDomain(validatedInput.domain);
-      const { debug, ...communication } = loadEnvironmentConfig(context.environment);
       const publicClient = new WordPressClient({
         baseUrl: `https://${domain}`,
-        communication,
-        fetchImplementation: createDiagnosticFetch(context.fetchImpl, debug ? context.logger ?? console : undefined)
+        communication: context.communication,
+        fetchImplementation: createDiagnosticFetch(context.fetchImpl)
       });
-      return getApiRoute(publicClient, validatedInput as unknown as ApiRouteInput, getMetadataCache(context));
+      return getApiRoute(publicClient, validatedInput as unknown as ApiRouteInput);
     }
     default: {
-      const resolver = context.resolveConnectionImpl ?? resolveWordPressConnection;
-      const connection = await resolver(readConnectionInput(validatedInput), context);
-      return executeRemoteTool(toolName, validatedInput, connection, context);
+      const resolver = context.resolveClientImpl ?? WordPressClient.fromSaved;
+      const client = await resolver(readConnectionInput(validatedInput), { ...context, fetchImpl: createDiagnosticFetch(context.fetchImpl) });
+      return executeRemoteTool(toolName, validatedInput, client, context);
     }
   }
+}
+
+/** 在当前拓展启用范围内执行工具，隔离并发服务的资源与模式 Hook。 */
+export function executeWpApiTool(toolName: WpApiToolName, input: WpApiToolInput = {}, context: WpApiToolContext = {}): Promise<unknown> {
+  validateExtensions(context.extensions);
+  const extensions = context.extensions === undefined ? undefined : [...context.extensions];
+  return withExtensionScope(extensions, name => isToolEnabled(name, extensions), () => executeScopedTool(toolName, input, { ...context, extensions }));
 }

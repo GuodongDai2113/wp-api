@@ -1,3 +1,4 @@
+import { DEFAULT_API_ROOT } from "../config/index.js";
 import type { QueryParameters, QueryPrimitive } from "../contracts/request.js";
 
 /** 将单个查询参数值追加到 URLSearchParams。 */
@@ -36,9 +37,7 @@ export function normalizeBaseUrl(baseUrl: string): string {
   try {
     parsed = new URL(baseUrl);
   } catch (error) {
-    throw new TypeError(`Invalid WordPress base URL: ${baseUrl}`, {
-      cause: error,
-    });
+    throw new TypeError("Invalid WordPress base URL.");
   }
 
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
@@ -47,8 +46,9 @@ export function normalizeBaseUrl(baseUrl: string): string {
   if (parsed.username || parsed.password) {
     throw new TypeError("WordPress base URL must not contain credentials.");
   }
-  parsed.hash = "";
-  parsed.search = "";
+  if (parsed.search || parsed.hash) {
+    throw new TypeError("WordPress base URL must not include a query string or fragment.");
+  }
   parsed.pathname = parsed.pathname.replace(/\/+$/, "");
   return parsed.toString().replace(/\/$/, "");
 }
@@ -60,7 +60,7 @@ export function buildRequestUrl(
   query?: QueryParameters,
 ): string {
   const normalizedPath = normalizeRestPath(path);
-  const root = `${normalizeBaseUrl(baseUrl)}/wp-json/`;
+  const root = `${normalizeBaseUrl(baseUrl)}${DEFAULT_API_ROOT}/`;
   const url = new URL(normalizedPath ? `${root}${normalizedPath}` : root);
   const queryString = serializeQuery(query);
   if (queryString) url.search = queryString;

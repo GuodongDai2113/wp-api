@@ -1,3 +1,4 @@
+import "../../features/extension/index.js";
 import { WordPressClient } from "../../core/index.js";
 
 /** 测试捕获的实际请求信息。 */

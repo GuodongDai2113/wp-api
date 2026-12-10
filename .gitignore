@@ -19,3 +19,6 @@ config/config.json
 accounts.json
 accounts.key
 accounts.lock
+
+/build-core/
+*.tgz

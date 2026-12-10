@@ -29,3 +29,7 @@ export type {
 export type { FetchImplementation } from "./transport/http.js";
 
 export { createBatchRequest } from "./rest/batch.js";
+
+/** 本地 JSON 客户管理和客户实体装配入口。 */
+export * from "./accounts/registry.js";
+export * from "./accounts/store.js";

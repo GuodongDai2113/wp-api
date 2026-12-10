@@ -9,7 +9,7 @@ import { AGENTS, configureAgent, configPath, type AgentConfigOptions } from "../
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { execFileSync } from "node:child_process";
-import { resolveProjectRoot } from "../config/project.js";
+import { resolveProjectRoot } from "../project.js";
 
 /** 创建隔离的测试项目，避免读取或修改真实客户端配置。 */
 function fixture(agent: AgentConfigOptions["agent"]): AgentConfigOptions {

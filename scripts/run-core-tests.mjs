@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 const root = new URL("../", import.meta.url);
 const names = readdirSync(new URL("src/tests/core/", root)).filter((name) => name.endsWith(".test.ts")).sort();
 if (names.length === 0) throw new Error("没有找到 core 测试源码，拒绝报告空测试成功。");
-const files = names.map((name) => fileURLToPath(new URL(`build/src/tests/core/${name.replace(/\.ts$/, ".js")}`, root)));
+const files = names.map((name) => fileURLToPath(new URL(`build-core/src/tests/core/${name.replace(/\.ts$/, ".js")}`, root)));
 for (const file of files) {
   if (!existsSync(file)) throw new Error(`缺少编译后的测试文件：${file}`);
 }
