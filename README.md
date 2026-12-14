@@ -9,7 +9,7 @@
 准备 Node.js 20.19 或更高版本，以及 WordPress 用户的 Application Password。
 
 ```bash
-npm install -g wp-api
+npm install -g @jellydai/wp-api
 wp-api --help
 ```
 
@@ -105,14 +105,14 @@ wp-api-agent remove codex --scope user
 
 ```bash
 # 安装新版本
-npm install -g wp-api@latest
+npm install -g @jellydai/wp-api@latest
 
 # Node 或程序安装位置变化后更新客户端配置
 wp-api-agent codex --replace
 
 # 先移除已配置客户端的 MCP 条目，再卸载程序
 wp-api-agent remove codex
-npm uninstall -g wp-api
+npm uninstall -g @jellydai/wp-api
 ```
 
 用户级配置需加 `--scope user` 移除。卸载程序不会删除本机账号文件和密钥。
