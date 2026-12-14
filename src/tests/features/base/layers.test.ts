@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readdir, readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import ts from "typescript";
+import { spawnSync } from "node:child_process";
+
+/** 递归读取基础模块源码，确保业务目录重组后没有反向加载拓展。 */
+async function sourceFiles(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true });
+  return (await Promise.all(entries.map(entry => entry.isDirectory()
+    ? sourceFiles(join(directory, entry.name)) : [join(directory, entry.name)]))).flat();
+}
+
+test("基础模块不直接引用拓展，独立加载时只包含原生资源和模式", async () => {
+  const root = fileURLToPath(new URL("../../../../../src/features/base/", import.meta.url));
+  for (const file of await sourceFiles(root)) {
+    const source = await readFile(file, "utf8");
+    assert.doesNotMatch(source, /jelly|chufan|elementor|product_cat|products|rank_math|custom_layout|wp_seo_/i, `${file} 包含插件专属定义`);
+    for (const imported of ts.preProcessFile(source).importedFiles) {
+      assert.ok(!imported.fileName.includes("extension/"), `${file} 反向依赖拓展`);
+    }
+  }
+  const entry = new URL("../../../features/base/index.js", import.meta.url).href;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    const base = await import(${JSON.stringify(entry)});
+    const schemas = JSON.stringify(base.schema.queryWpSchema({ detail: "full" }));
+    for (const schema of base.schema.queryWpSchema({ detail: "full" }).schemas) {
+      if (!schema.remoteSchemaPath.startsWith("wp-json/wp/v2/")) throw new Error("原生模式路径风格不一致");
+    }
+    if (/jelly|chufan|elementor|product_cat|products|rank_math|custom_layout|wp_seo_/i.test(schemas)) {
+      throw new Error("原生模式包含插件专属字段");
+    }
+    console.log(JSON.stringify({
+      resources: Object.keys(base.resources.RESOURCE_DEFINITIONS),
+      schemas: base.schema.WP_SCHEMA_NAMES,
+      install: "installPackage" in base.packages
+    }));
+  `], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    resources: ["posts", "pages", "categories"],
+    schemas: ["post", "page", "category", "menu", "settings", "media"],
+    install: false
+  });
+});
