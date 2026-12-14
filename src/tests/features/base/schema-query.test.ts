@@ -5,7 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { schema } from "../../../features/index.js";
 import { queryWpSchema, WP_SCHEMA_NAMES, WP_SCHEMA_SECTIONS, type SchemaQueryInput } from "../../../features/base/schema/index.js";
 import { createWpApiMcpServer } from "../../../mcp/server.js";
-import { executeWpApiTool, WP_API_TOOL_NAMES } from "../../../mcp/router.js";
+import { executeWpApiTool, WP_API_TOOL_NAMES } from "../../../mcp/index.js";
 
 test("模式目录的新导出、输入与列表字段一致，分段定义保持完整", async () => {
   assert.equal(schema.queryWpSchema, queryWpSchema);
@@ -14,23 +14,22 @@ test("模式目录的新导出、输入与列表字段一致，分段定义保�
   assert.deepEqual(directory.schemas.map(({ name }) => name), [...WP_SCHEMA_NAMES]);
   assert.equal("structures" in directory, false);
   for (const schema of WP_SCHEMA_NAMES) {
-    const input: SchemaQueryInput = { schema, section: "full" };
+    const input: SchemaQueryInput = { schema, detail: "full" };
     const full = queryWpSchema(input);
     assert.ok("writeShape" in full);
     assert.equal(full.name, schema);
+    assert.deepEqual(await executeWpApiTool("wp_schema_query", { schema, detail: "full" }), full);
+    assert.deepEqual(await executeWpApiTool("wp_schema_query", { schema, detail: "overview" }), queryWpSchema({ schema }));
     for (const section of WP_SCHEMA_SECTIONS) {
       const result = await executeWpApiTool("wp_schema_query", { schema, section });
-      if (section === "full") assert.deepEqual(result, full);
-      else if (section === "overview") {
-        assert.ok(result && typeof result === "object" && "name" in result);
-        assert.equal(result.name, schema);
-        assert.equal("writeShape" in result, false);
-      } else {
-        const value: Record<string, unknown> = section === "write" ? full.writeShape : section === "response" ? full.responseShape : full.example;
-        assert.deepEqual(result, { name: schema, section, value });
-      }
+      const value: Record<string, unknown> = section === "write" ? full.writeShape : section === "response" ? full.responseShape : full.example;
+      assert.deepEqual(result, { name: schema, section, value });
     }
   }
+  for (const section of ["overview", "full"]) {
+    assert.throws(() => queryWpSchema({ schema: "post", section }), /Unknown schema section/);
+  }
+  await assert.rejects(executeWpApiTool("wp_schema_query", { detail: "summary" }), /detail must be overview or full/);
   assert.throws(() => queryWpSchema({ section: "write" }), /requires a schema name/);
   assert.throws(() => queryWpSchema({ schema: "missing" }), /Unknown schema:/);
   assert.throws(() => queryWpSchema({ schema: "post", section: "missing" }), /Unknown schema section:/);
@@ -55,7 +54,7 @@ test("MCP 注册与调用仅使用新工具和 schema 参数，保留基础工�
   assert.equal(tool.annotations?.openWorldHint, false);
   assert.match(client.getInstructions() ?? "", /wp_schema_query/);
   assert.doesNotMatch(client.getInstructions() ?? "", /wp_structure_get/);
-  const result = await client.callTool({ name: "wp_schema_query", arguments: { schema: "post", section: "overview" } });
+  const result = await client.callTool({ name: "wp_schema_query", arguments: { schema: "post", detail: "overview" } });
   assert.equal(result.isError, undefined);
   assert.deepEqual(result.structuredContent, { result: queryWpSchema({ schema: "post" }) });
   assert.deepEqual(result.content, [{ type: "text", text: "Result is available in structuredContent.result.\n" }]);
@@ -81,7 +80,7 @@ test("媒体和软件包仅注册收敛后的工具接口", async (t) => {
   for (const tool of (await client.listTools()).tools.filter(({ name }) => name.startsWith("wp_media_"))) {
     assert.doesNotMatch(JSON.stringify(tool.inputSchema), /categories|media_category/);
   }
-  assert.doesNotMatch(JSON.stringify(queryWpSchema({ schema: "media", section: "full" })), /categories|media_category/);
+  assert.doesNotMatch(JSON.stringify(queryWpSchema({ schema: "media", detail: "full" })), /categories|media_category/);
   const removedCategory = await client.callTool({ name: "wp_media_update", arguments: {
     mediaId: 1, data: { categories: [3] }
   } });

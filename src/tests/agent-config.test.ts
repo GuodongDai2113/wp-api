@@ -24,9 +24,7 @@ for (const agent of AGENTS) {
       ? '# comment\nmodel = "unchanged"\n[mcp_servers.other]\ncommand = "other"\n[mcp_servers.other.env]\nTOKEN = "keep-private"\n'
       : agent === "opencode"
         ? '{ // retained comment\n"model":"unchanged", "mcp":{"servers":{"other":{"command":["other"]}}}}'
-        : agent === "opencode-v1"
-          ? '{ // retained comment\n"model":"unchanged", "mcp":{"other":{"command":["other"]}}}'
-          : '{ // retained comment\n"model":"unchanged", "mcpServers":{"other":{"command":"other"}}}';
+        : '{ // retained comment\n"model":"unchanged", "mcpServers":{"other":{"command":"other"}}}';
     writeFileSync(options.config!, initial);
     const result = configureAgent(options);
     assert.equal(result.changed, true);
@@ -35,9 +33,9 @@ for (const agent of AGENTS) {
     assert.ok(installed.includes("unchanged"));
     if (agent !== "codex") assert.ok(installed.includes("retained comment"));
     const data = agent === "codex" ? parseToml(installed) : parse(installed);
-    const entries = agent === "codex" ? data.mcp_servers : agent === "opencode" ? data.mcp.servers : agent === "opencode-v1" ? data.mcp : data.mcpServers;
+    const entries = agent === "codex" ? data.mcp_servers : agent === "opencode" ? data.mcp.servers : data.mcpServers;
     assert.ok(entries.other);
-    const args = agent.startsWith("opencode") ? entries.wp_api.command.slice(1) : entries.wp_api.args;
+    const args = agent === "opencode" ? entries.wp_api.command.slice(1) : entries.wp_api.args;
     assert.deepEqual(args.slice(1), ["--cwd", options.cwd]);
     assert.equal(configureAgent(options).changed, false);
     assert.throws(() => configureAgent({ ...options, accountDirectory: join(options.cwd, "other-accounts") }), /--replace/);
@@ -79,13 +77,19 @@ test("default project paths and ambiguous OpenCode files", () => {
   assert.throws(() => configPath({ ...options, agent: "opencode" }), /--config/);
 });
 
-test("自动保留 OpenCode V1 结构，并支持单参数安装命令", () => {
+test("OpenCode 只管理 mcp.servers，其他配置保持原样", () => {
   const options = fixture("opencode");
   writeFileSync(options.config!, '{"mcp":{"other":{"type":"local","command":["other"]}}}');
   configureAgent(options);
   const document = parse(readFileSync(options.config!, "utf8"));
-  assert.ok(document.mcp.wp_api);
-  assert.equal(document.mcp.servers, undefined);
+  assert.ok(document.mcp.servers.wp_api);
+  assert.equal(document.mcp.wp_api, undefined);
+  assert.deepEqual(document.mcp.other, { type: "local", command: ["other"] });
+});
+
+test("支持单参数安装命令并拒绝旧客户端名称", () => {
+  const options = fixture("codex");
+  assert.equal(AGENTS.some(name => String(name) === "opencode-v1"), false);
   const output = execFileSync(process.execPath, [join(resolveProjectRoot(), "build/bin/wp-api-agent.js"), "codex", "--cwd", options.cwd, "--dry-run"], { encoding: "utf8" });
   assert.equal(JSON.parse(output).dryRun, true);
 });

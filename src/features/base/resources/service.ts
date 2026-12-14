@@ -22,8 +22,6 @@ import type { QueryParameters, WordPressClient } from "../../../core/index.js";
 import {
   executeWordPressBatch,
   isInvalidWordPressPageNumberError,
-  MAX_WORDPRESS_BATCH_REQUEST_BYTES,
-  MAX_WORDPRESS_BATCH_TOTAL_BYTES,
   normalizeWordPressBatchError,
   type WordPressBatchError,
   type WordPressBatchRequest
@@ -32,12 +30,6 @@ import { assertPerPage, assertPositiveId, assertUniquePositiveIds } from "../../
 
 /** 单个资源批量 JSON 文件允许占用的最大字节数。 */
 const MAX_RESOURCE_BATCH_JSON_BYTES = 25 * 1024 * 1024;
-
-/** 单次发送到 WordPress batch/v1 的 JSON 请求体最大字节数。 */
-export const MAX_RESOURCE_BATCH_REQUEST_BYTES = MAX_WORDPRESS_BATCH_REQUEST_BYTES;
-
-/** 单次资源批量工具调用准备的全部子请求累计最大字节数。 */
-export const MAX_RESOURCE_BATCH_TOTAL_BYTES = MAX_WORDPRESS_BATCH_TOTAL_BYTES;
 
 /** WordPress REST 资源实体中资源工具会读取的字段集合。 */
 export interface WordPressResourceEntity {
@@ -182,7 +174,7 @@ export type ResourceCreateInput = ResourceWriteOutputInput & (
 /** 单条写入的输出选择，不影响提交的数据和校验。 */
 export interface ResourceWriteOutputInput {
   /** 默认返回摘要回执；full 返回完整实体。 */
-  detail?: "summary" | "full";
+  detail?: "overview" | "full";
 }
 
 /** 单条资源更新工具输入。 */
@@ -331,9 +323,6 @@ interface PreparedBatchDeleteEntry extends PreparedBatchEntry {
   id: number;
 }
 
-/** 资源批量操作的规范化错误。 */
-export type ResourceBatchError = WordPressBatchError;
-
 /** 资源批量操作单项结果。 */
 export interface ResourceBatchItemResult {
   /** 从零开始的输入顺序索引。 */
@@ -347,7 +336,7 @@ export interface ResourceBatchItemResult {
   /** 仅用于未知或尚未执行的条目；success=null，不能视为已失败。 */
   state?: "unknown" | "not_executed";
   /** 失败后的规范化错误。 */
-  error?: ResourceBatchError;
+  error?: WordPressBatchError;
 }
 
 /** 资源批量操作汇总结果。 */

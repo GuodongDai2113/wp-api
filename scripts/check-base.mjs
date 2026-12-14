@@ -11,10 +11,11 @@ const [pack] = JSON.parse(execFileSync(process.execPath, [
 ], { encoding: "utf8" }));
 const forbidden = /elementor|chufan|jelly-|wp_seo_|wp_inquiry_|wp_packages_(activate|deactivate|install)|custom_code_|\/extension\//i;
 for (const { path } of pack.files) {
-  assert.match(path, /^(?:package\.json|README\.md|build\/(?:app|bin|src)\/.+)$/);
+  assert.match(path, /^(?:package\.json|README\.md|LICENSE|build\/(?:app|bin|src)\/.+)$/);
   assert.doesNotMatch(path, /\/(?:tests|extension)\/|\.map$/);
   if (path.endsWith(".js")) assert.doesNotMatch(readFileSync(path, "utf8"), forbidden, path);
 }
+assert.ok(pack.files.some(file => file.path === "LICENSE"));
 assert.ok(pack.files.some(file => file.path === "build/src/mcp/edition.js"));
 assert.deepEqual(EXTENSION_NAMES, []);
 assert.throws(() => createWpApiMcpServer({ extensions: ["packages"] }), /extensions/);

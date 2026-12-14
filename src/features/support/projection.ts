@@ -1,14 +1,14 @@
 /** 资源读取的字段集合与未指定字段时使用的预设。 */
 export interface ResourceProjectionInput {
-  /** summary 返回定位字段；full 保留完整实体。显式 fields 优先于预设。 */
-  detail?: "summary" | "full";
+  /** overview 返回定位字段；full 保留完整实体。显式 fields 优先于预设。 */
+  detail?: "overview" | "full";
   /** 精确字段路径，支持 content.raw、meta.key 等点分隔对象路径；不支持数组索引。 */
   fields?: string[];
 }
 
 /** 校验读取选项并解析实际字段集合；undefined 表示完整返回。 */
-export function resolveProjection(input: ResourceProjectionInput, defaults: readonly string[], defaultDetail: "summary" | "full"): string[] | undefined {
-  if (input.detail !== undefined && input.detail !== "summary" && input.detail !== "full") throw new TypeError("detail must be summary or full.");
+export function resolveProjection(input: ResourceProjectionInput, defaults: readonly string[], defaultDetail: "overview" | "full"): string[] | undefined {
+  if (input.detail !== undefined && input.detail !== "overview" && input.detail !== "full") throw new TypeError("detail must be overview or full.");
   if (input.fields !== undefined) {
     if (!Array.isArray(input.fields) || input.fields.length === 0
       || input.fields.some((field) => typeof field !== "string" || !/^[a-zA-Z_][a-zA-Z0-9_-]*(\.[a-zA-Z_][a-zA-Z0-9_-]*)*$/.test(field)

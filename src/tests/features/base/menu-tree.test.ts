@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildMenuTree } from "../../../features/base/menus/tree.js";
 import { getMenu, listMenus, queryMenus } from "../../../features/base/menus/service.js";
-import { executeWpApiTool } from "../../../mcp/router.js";
+import { executeWpApiTool } from "../../../mcp/index.js";
 import { mockClient, jsonResponse } from "../helpers.js";
 
 test("菜单树按层级和同级顺序组装，保留编辑 ID 并省略实体细节", () => {

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { tools } from "../../mcp/registry/index.js";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createWpApiMcpServer, WP_API_TOOL_ANNOTATIONS, WP_API_TOOL_NAMES, isToolEnabled } from "../../mcp/index.js";
+import { createWpApiMcpServer, WP_API_TOOL_NAMES, isToolEnabled } from "../../mcp/index.js";
 
 /** 验证实际协议暴露的工具、公共参数和本地查询，记录可重复对比的 JSON 字节数。 */
 for (const extensions of [undefined, []]) {
@@ -18,7 +19,7 @@ for (const extensions of [undefined, []]) {
     assert.deepEqual(list.tools.map(tool => tool.name).sort(),
       WP_API_TOOL_NAMES.filter(name => isToolEnabled(name, extensions)).sort());
     for (const tool of list.tools) {
-      assert.deepEqual(tool.annotations, Reflect.get(WP_API_TOOL_ANNOTATIONS, tool.name));
+      assert.deepEqual(tool.annotations, tools.get(tool.name)?.annotations);
       assert.ok(tool.inputSchema.properties?.detail);
       assert.equal(Boolean(tool.inputSchema.properties?.find), tool.name.endsWith("_query"));
       assert.ok(tool.outputSchema?.properties?.result);

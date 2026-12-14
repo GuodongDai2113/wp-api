@@ -17,14 +17,14 @@ export const schemaTools = [
     connection: "local",
     /** 支持在本次响应中查找文本。 */
     supportsFind: true,
-    /** 向领域服务传递原始详情模式。 */
-    projection: "native",
+    /** 由领域服务按详情级别生成结果。 */
+    acceptsDetail: true,
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
       /** 本地模式名称，省略时返回目录。 */
       schema: z.enum(getSchemaNames()).optional().describe("Schema name; omitted returns the catalog."),
-      /** 指定要读取的模式或路由部分。 */
-      section: z.enum(WP_SCHEMA_SECTIONS).optional().describe("Section: overview (default), write, response, example, or full.")
+      /** 指定要读取的模式片段。 */
+      section: z.enum(WP_SCHEMA_SECTIONS).optional().describe("Select one section of a named schema. Omit to use detail.")
     }),
     /** 调用对应的领域服务。 */
     handler: input => queryWpSchema(input as SchemaQueryInput)

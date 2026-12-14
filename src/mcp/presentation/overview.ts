@@ -1,6 +1,7 @@
 import { getQueryOverviewFields } from "../support/query-projection.js";
 import { projectResource, resolveProjection } from "../../features/support/projection.js";
-import type { WpApiToolName, WpApiToolInput } from "../router.js";
+import type { WpApiToolName } from "../registry/index.js";
+import type { WpApiToolInput } from "../types.js";
 /** 工具输出模式：概览精简业务正文字段，完整模式保留全部结果。 */
 export type ToolOutputDetail = "overview" | "full";
 

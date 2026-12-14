@@ -15,8 +15,8 @@ export interface MutationReceipt {
 }
 
 /** 校验完整回显开关，在任何写入前拒绝非法值。 */
-export function wantsFullResult(detail: "summary" | "full" | undefined): boolean {
-  if (detail !== undefined && detail !== "summary" && detail !== "full") throw new TypeError("detail must be summary or full.");
+export function wantsFullResult(detail: "overview" | "full" | undefined): boolean {
+  if (detail !== undefined && detail !== "overview" && detail !== "full") throw new TypeError("detail must be overview or full.");
   return detail === "full";
 }
 

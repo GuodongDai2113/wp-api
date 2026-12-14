@@ -18,8 +18,7 @@ async function executeScopedTool(toolName: WpApiToolName, input: WpApiToolInput,
     throw new TypeError("find requires a query tool with an inline, non-count result.");
   }
   const search = find === undefined ? undefined : queryFindSchema.parse(find);
-  // 直接调用保留旧版 summary 别名，协议只公开 overview 和 full。
-  if (detail !== undefined && !["overview", "full", "summary"].includes(String(detail))) {
+  if (detail !== undefined && detail !== "overview" && detail !== "full") {
     throw new TypeError("detail must be overview or full.");
   }
   if (input.fields !== undefined) {
@@ -33,10 +32,7 @@ async function executeScopedTool(toolName: WpApiToolName, input: WpApiToolInput,
   const mode = search ? "full" : detail;
   const overviewFields = search ? undefined : getQueryOverviewFields(toolName, input);
   if (overviewFields) domainInput.fields = overviewFields;
-  if (tool.projection === "native") domainInput.detail = mode;
-  if (tool.projection === "summary" && input.jsonFile === undefined) {
-    domainInput.detail = mode === "full" ? "full" : "summary";
-  }
+  if (tool.acceptsDetail && input.jsonFile === undefined) domainInput.detail = mode;
 
   const validated = await validateToolLocalPaths(toolName, domainInput, context);
   let data: unknown;

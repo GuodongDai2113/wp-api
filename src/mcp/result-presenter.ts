@@ -1,7 +1,8 @@
 import { formatToolResult, type ToolOutputDetail } from "./presentation/overview.js";
 import { summarizeDelivery, hasExecutionError } from "./presentation/receipt.js";
 export type { ToolOutputDetail } from "./presentation/overview.js";
-import type { WpApiToolContext, WpApiToolName, WpApiToolInput } from "./router.js";
+import type { WpApiToolName } from "./registry/index.js";
+import type { WpApiToolContext, WpApiToolInput } from "./types.js";
 
 /**
  * 领域操作完成后独立交付结果。序列化失败不抹掉已知回执，也不把失败误报为远端未执行。

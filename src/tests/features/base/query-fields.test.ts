@@ -8,7 +8,7 @@ import { queryMedia, listMedia, getMedia } from "../../../features/base/media/se
 import { WordPressClient } from "../../../core/index.js";
 import { createDiagnosticFetch } from "../../../mcp/diagnostic-fetch.js";
 import { measureToolCall, type ToolDiagnostic } from "../../../mcp/diagnostics.js";
-import { executeWpApiTool, type WpApiToolInput, type WpApiToolName } from "../../../mcp/router.js";
+import { executeWpApiTool, type WpApiToolInput, type WpApiToolName } from "../../../mcp/index.js";
 import { toToolResult } from "../../../mcp/result-presenter.js";
 import { projectResource } from "../../../features/support/projection.js";
 import { mockClient, jsonResponse } from "../helpers.js";

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { indexTools, tools } from "../../mcp/registry/index.js";
-import { executeWpApiTool, type WpApiToolContext } from "../../mcp/router.js";
+import { executeWpApiTool, type WpApiToolContext } from "../../mcp/index.js";
 import { measureToolCall, recordDiagnostic, type ToolDiagnostic } from "../../mcp/diagnostics.js";
 import { toToolResult } from "../../mcp/result-presenter.js";
 import { mockClient, jsonResponse } from "../features/helpers.js";

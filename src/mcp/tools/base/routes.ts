@@ -18,8 +18,8 @@ export const routesTools = [
     connection: "public-or-authenticated",
     /** 支持在本次响应中查找文本。 */
     supportsFind: true,
-    /** 向领域服务传递原始详情模式。 */
-    projection: "native",
+    /** 由领域服务按详情级别生成结果。 */
+    acceptsDetail: true,
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
       /** 匿名模式的目标裸域名，与 client 二选一。 */

@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createWpApiMcpServer } from "../../../mcp/server.js";
 import { toToolResult } from "../../../mcp/result-presenter.js";
-import { executeWpApiTool } from "../../../mcp/router.js";
+import { executeWpApiTool } from "../../../mcp/index.js";
 import { jsonResponse, mockClient } from "../helpers.js";
 
 test("完整输出直接交付大正文，概览保留全部条目和失败状态", async () => {

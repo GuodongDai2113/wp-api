@@ -6,8 +6,8 @@ import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import { fileURLToPath } from "node:url";
 
-/** 支持的客户端名称；旧版 OpenCode 使用独立适配器，避免猜测版本。 */
-export const AGENTS = ["workbuddy", "opencode", "opencode-v1", "codex", "cursor", "claude"] as const;
+/** 支持的客户端名称。 */
+export const AGENTS = ["workbuddy", "opencode", "codex", "cursor", "claude"] as const;
 /** 客户端配置操作参数。 */
 export interface AgentConfigOptions {
   /** 安装、移除或只读查看。 */
@@ -75,7 +75,7 @@ function launchEntry(options: AgentConfigOptions): Record<string, unknown> {
   const launcher = fileURLToPath(new URL("../bin/wp-api-launch.js", import.meta.url));
   if (!existsSync(launcher)) throw new Error("Missing build output. Install the release package or run npm run build.");
   const args = [launcher, "--cwd", project, ...(options.accountDirectory ? ["--account-directory", resolve(options.accountDirectory)] : [])];
-  if (options.agent.startsWith("opencode")) return {
+  if (options.agent === "opencode") return {
     /** OpenCode 将可执行文件和参数放在同一个数组中。 */
     type: "local", command: [process.execPath, ...args]
   };
@@ -91,9 +91,7 @@ export function configureAgent(options: AgentConfigOptions): Record<string, unkn
   const toml = options.agent === "codex";
   const source = (original ?? (toml ? "" : "{}\n")).replace(/^\uFEFF/, "");
   const document = readDocument(source, toml);
-  const legacyOpenCode = options.agent === "opencode" && record(document.mcp) && !Object.hasOwn(document.mcp, "servers")
-    && Object.values(document.mcp).some((value) => record(value) && ["local", "remote"].includes(String(value.type)));
-  const path = toml ? ["mcp_servers"] : options.agent === "opencode" && !legacyOpenCode ? ["mcp", "servers"] : options.agent.startsWith("opencode") ? ["mcp"] : ["mcpServers"];
+  const path = toml ? ["mcp_servers"] : options.agent === "opencode" ? ["mcp", "servers"] : ["mcpServers"];
   let container = document;
   for (const key of path) {
     if (container[key] === undefined) container[key] = {};

@@ -2,15 +2,27 @@
   "name": "wp-api",
   "version": "1.0.0",
   "author": "JellyDai",
-  "description": "Managing WordPress via MCP Services",
+  "license": "MIT",
+  "description": "A local MCP server for WordPress with 20 tools for content, media, menus, site settings and REST API discovery.",
+  "homepage": "https://github.com/GuodongDai2113/wp-api#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GuodongDai2113/wp-api.git"
+  },
+  "bugs": {
+    "url": "https://github.com/GuodongDai2113/wp-api/issues"
+  },
   "keywords": [
     "mcp",
+    "mcp-server",
+    "wp-api",
     "model-context-protocol",
     "wordpress",
     "wordpress-rest-api"
   ],
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "type": "module",
   "engines": {
@@ -18,7 +30,6 @@
   },
   "bin": {
     "wp-api": "./build/bin/wp-api-mcp.js",
-    "wp-api-mcp": "./build/bin/wp-api-mcp.js",
     "wp-api-config": "./build/bin/wp-api-config.js",
     "wp-api-agent": "./build/bin/wp-api-agent.js"
   },

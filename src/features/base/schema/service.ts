@@ -12,7 +12,7 @@ export const WP_SCHEMA_NAMES: [string, ...string[]] = ["post", "page", "category
 export type WpSchemaName = typeof WP_SCHEMA_NAMES[number];
 
 /** 本地模式定义可按需返回的片段名称。 */
-export const WP_SCHEMA_SECTIONS = ["overview", "write", "response", "example", "full"] as const;
+export const WP_SCHEMA_SECTIONS = ["write", "response", "example"] as const;
 
 /** 本地模式定义片段名称联合类型。 */
 export type WpSchemaSection = typeof WP_SCHEMA_SECTIONS[number];
@@ -23,7 +23,7 @@ export interface SchemaQueryInput {
   detail?: "overview" | "full";
   /** 要查询的模式名称；省略时返回全部可用模式摘要。 */
   schema?: string;
-  /** 要返回的最小模式片段；默认只返回概览。 */
+  /** 指定模式片段；省略时由 detail 控制返回范围。 */
   section?: string;
 }
 
@@ -70,7 +70,7 @@ export interface SchemaSectionResult {
   /** 模式目录中的唯一名称。 */
   name: WpSchemaName;
   /** 当前返回的模式片段名称。 */
-  section: Exclude<WpSchemaSection, "overview" | "full">;
+  section: WpSchemaSection;
   /** 片段对应的字段模式或调用示例。 */
   value: Record<string, unknown>;
 }
@@ -386,6 +386,9 @@ function isWpSchemaSection(value: string): value is WpSchemaSection {
 export function queryWpSchema(
   input: SchemaQueryInput = {}
 ): SchemaDefinition | SchemaOverview | SchemaSectionResult | { schemas: SchemaSummary[] } {
+  if (input.detail !== undefined && input.detail !== "overview" && input.detail !== "full") {
+    throw new TypeError("detail must be overview or full.");
+  }
   if (input.schema === undefined) {
     if (input.section !== undefined) {
       throw new TypeError("section requires a schema name.");
@@ -407,11 +410,9 @@ export function queryWpSchema(
   }
 
   const definition = resolveSchema(input.schema);
-  const section = input.section ?? input.detail ?? "overview";
-  if (section === "full") {
-    return definition;
-  }
-  if (section === "overview") {
+  const section = input.section;
+  if (section === undefined) {
+    if (input.detail === "full") return definition;
     return {
       name: definition.name,
       title: definition.title,
@@ -424,7 +425,7 @@ export function queryWpSchema(
     write: definition.writeShape,
     response: definition.responseShape,
     example: definition.example
-  } satisfies Record<Exclude<WpSchemaSection, "overview" | "full">, Record<string, unknown>>;
+  } satisfies Record<WpSchemaSection, Record<string, unknown>>;
   return {
     name: definition.name,
     section,

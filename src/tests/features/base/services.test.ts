@@ -8,7 +8,7 @@ import { getApiRoute } from "../../../features/base/router/service.js";
 import { createWordPressClient, normalizeClientSiteUrl } from "../../../core/accounts/registry.js";
 import { WordPressError } from "../../../core/index.js";
 import { toolError } from "../../../mcp/support/tool-error.js";
-import { executeWpApiTool } from "../../../mcp/router.js";
+import { executeWpApiTool } from "../../../mcp/index.js";
 import { mockClient, jsonResponse, requestBody } from "../helpers.js";
 
 /** 原生文章资源目标。 */

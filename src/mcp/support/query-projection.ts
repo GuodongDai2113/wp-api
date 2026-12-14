@@ -1,5 +1,6 @@
 import { getResourceConfig } from "../../features/base/resources/definitions.js";
-import type { WpApiToolInput, WpApiToolName } from "../router.js";
+import type { WpApiToolName } from "../registry/index.js";
+import type { WpApiToolInput } from "../types.js";
 
 /** 文章类型资源列表概览所需的通用定位与状态字段；分类字段由资源注册决定。 */
 const POST_LIST_FIELDS = ["id", "type", "title", "slug", "status", "link", "modified", "featured_media"];

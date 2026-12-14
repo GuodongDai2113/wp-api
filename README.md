@@ -1,15 +1,16 @@
 # wp-api
 
-公开发行的基础版提供 20 个工具，支持账号查询、REST 路由与字段查询、文章、页面、分类、菜单、媒体、链接和站点设置管理。插件与主题仅支持查询。基础版无需额外安装配套插件，具体操作仍受站点 REST 接口和账号权限限制。
+通过 MCP 客户端管理 WordPress。服务在本机运行，通过标准输入输出（stdio）与客户端通信，通过 WordPress REST API 访问站点。
 
-基础版包含写入、删除和批量替换操作。建议为 MCP 单独配置仅具备所需权限的 WordPress 账号。
+建议为 MCP 单独配置仅具备所需权限的 WordPress 账号。
 
-## 安装
+## 快速开始
 
 准备 Node.js 20.19 或更高版本，以及 WordPress 用户的 Application Password。
 
 ```bash
-npm install -g ./wp-api-<版本>.tgz
+npm install -g wp-api
+wp-api --help
 ```
 
 ## 配置账号
@@ -70,9 +71,27 @@ wp-api-agent remove codex
 wp-api-agent remove codex --scope user
 ```
 
-Claude Code 仅支持项目级自动配置。可用 `--cwd "D:/wordpress"` 指定工作目录，或用 `--config "D:/custom/mcp.json"` 指定配置文件。修改已有配置前自动备份；Codex 配置会重新排版并移除注释。
-
 ## 使用
+
+服务提供 20 个工具。插件与主题仅支持查询，其他操作取决于站点开放的 REST 接口和账号权限。
+
+| 用途 | 工具 |
+| --- | --- |
+| 账号、模式与 REST 路由查询 | `wp_client_query`、`wp_schema_query`、`wp_route_query` |
+| 文章、页面与分类 | `wp_resource_query`、`wp_resource_create`、`wp_resource_update`、`wp_resource_delete` |
+| 媒体 | `wp_media_query`、`wp_media_upload`、`wp_media_update`、`wp_media_delete` |
+| 菜单 | `wp_menu_query`、`wp_menu_create`、`wp_menu_update`、`wp_menu_delete` |
+| 链接 | `wp_link_query`、`wp_link_replace` |
+| 站点设置 | `wp_settings_query`、`wp_settings_update` |
+| 插件与主题 | `wp_packages_query` |
+
+首次接入后，可以请 Agent 调用 `wp_schema_query` 查看文章的写入字段。这个查询在本地执行，无需站点账号。
+
+```json
+{ "schema": "post", "section": "write" }
+```
+
+省略 `section` 时，`detail` 默认为 `overview`，设为 `full` 可查看完整定义。
 
 在 Agent 对话中直接说明站点连接名称和任务，例如：
 
@@ -86,7 +105,7 @@ Claude Code 仅支持项目级自动配置。可用 `--cwd "D:/wordpress"` 指�
 
 ```bash
 # 安装新版本
-npm install -g ./wp-api-<新版本>.tgz
+npm install -g wp-api@latest
 
 # Node 或程序安装位置变化后更新客户端配置
 wp-api-agent codex --replace
@@ -105,8 +124,13 @@ npm uninstall -g wp-api
 ```bash
 npm ci
 npm test
-npm run build
 npm pack
 ```
 
 打包前会自动重新构建，校验发布文件和 MCP 工具清单。
+
+## 反馈与许可
+
+请通过 [GitHub Issues](https://github.com/GuodongDai2113/wp-api/issues) 报告问题，提交前请移除密码、密钥和站点私有数据。
+
+本项目采用 [MIT 许可证](https://github.com/GuodongDai2113/wp-api/blob/main/LICENSE)，版权归 JellyDai 所有。

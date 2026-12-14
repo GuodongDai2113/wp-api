@@ -151,8 +151,8 @@ export const mediaTools = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     /** 连接解析方式。 */
     connection: "authenticated",
-    /** 将概览转换为领域摘要模式。 */
-    projection: "summary",
+    /** 由领域服务按详情级别生成结果。 */
+    acceptsDetail: true,
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
       ...globalInputShape,

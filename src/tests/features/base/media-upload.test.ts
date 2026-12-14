@@ -6,7 +6,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { uploadMedia, batchImportMedia } from "../../../features/base/media/service.js";
 import { mockClient, jsonResponse, requestBody, type CapturedRequest } from "../helpers.js";
-import { executeWpApiTool } from "../../../mcp/router.js";
+import { executeWpApiTool } from "../../../mcp/index.js";
 
 test("位图上传在 feature 转换 WebP 并保留 post=0 和原生元数据", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "wp-api-media-"));

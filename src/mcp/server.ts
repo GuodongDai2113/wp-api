@@ -6,7 +6,6 @@ import type { WpApiToolContext } from "./types.js";
 import { registerWpApiTools } from "./registry/register.js";
 
 export { registerWpApiTools };
-export { WP_API_TOOL_ANNOTATIONS } from "./registry/index.js";
 
 /** 创建已经注册 wp-api 工具的 MCP server 实例，并在初始化响应中提供服务级调用指引。 */
 export function createWpApiMcpServer(context: WpApiToolContext = {}): McpServer {

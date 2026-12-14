@@ -1,5 +1,4 @@
 import { extensionTools } from "#edition";
-import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import type { ToolDefinition } from "./definition.js";
 import { clientsTools } from "../tools/base/clients.js";
 import { schemaTools } from "../tools/base/schema.js";
@@ -42,7 +41,3 @@ export function indexTools(tools: readonly ToolDefinition[]): ReadonlyMap<string
 export const tools = indexTools(definitions);
 /** 对外只读工具名称列表。 */
 export const WP_API_TOOL_NAMES = Object.freeze(definitions.map(tool => tool.name));
-/** 兼容原有的按名称查询操作提示的接口。 */
-export const WP_API_TOOL_ANNOTATIONS = Object.fromEntries(
-  definitions.map(tool => [tool.name, tool.annotations])
-) as Record<WpApiToolName, ToolAnnotations>;

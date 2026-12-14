@@ -23,8 +23,8 @@ interface Metadata {
   executionError?: (data: Record<string, unknown>) => boolean;
   /** 是否可在当前响应中执行文本查找。 */
   supportsFind?: boolean;
-  /** 领域层接收原始详情模式、兼容摘要模式，或由交付层独立裁剪。 */
-  projection?: "native" | "summary";
+  /** 是否向领域服务传递详情级别，批量文件操作始终使用逐项回执。 */
+  acceptsDetail?: boolean;
   /** 在当前拓展作用域内构造工具专属参数。 */
   inputSchema: (resources: ReturnType<typeof resourceSchemas>) => z.ZodRawShape;
 }
