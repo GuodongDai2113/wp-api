@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile, unlink } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, unlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConfigStore } from "../../../core/accounts/store.js";
@@ -86,6 +86,25 @@ test("Only internal connection resolution receives decrypted application passwor
   assert.equal(connection.siteUrl, account.siteUrl);
   assert.deepEqual(JSON.parse(JSON.stringify(connection)), { name: account.name, siteUrl: account.siteUrl });
   assert.deepEqual((await connection.request({ method: "GET", path: "wp/v2/users/me" })).data, { id: 1 });
+});
+
+test("Configuration API saves the first account when the empty document has no key", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "wp-empty-ui-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(join(directory, "accounts.json"), JSON.stringify({ version: 1, accounts: [] }));
+  const server = await startConfigServer({ openBrowser: false, accountDirectory: directory });
+  t.after(() => server.close());
+  const headers = {
+    Authorization: `Bearer ${new URL(server.url).hash.slice(7)}`,
+    Origin: server.origin,
+    "Content-Type": "application/json",
+  };
+  const url = `${server.origin}/api/clients`;
+  assert.deepEqual(await (await fetch(url, { headers })).json(), { clients: [] });
+  const result = await fetch(url, { method: "POST", headers, body: JSON.stringify(account) });
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { name: account.name, siteUrl: account.siteUrl });
+  assert.deepEqual(await new ConfigStore({ directory }).getClient(account.name), account);
 });
 
 test("The configuration UI manages accounts, preserves blank password edits and rejects legacy database routes", async (t) => {

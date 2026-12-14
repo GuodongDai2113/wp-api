@@ -8,7 +8,7 @@ Install Node.js 20.19 or later. For site access, create a WordPress application 
 
 ```bash
 npm install -g @jellydai/wp-api
-wp-api --help
+wp-api --version
 wp-api-config
 ```
 

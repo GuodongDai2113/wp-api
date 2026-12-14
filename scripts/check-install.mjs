@@ -39,6 +39,16 @@ try {
     assert.match(readFileSync(join(root, entry), "utf8"), /^#!\/usr\/bin\/env node/);
   }
 
+  /** 从项目外执行版本查询，验证命令只输出安装包版本并及时退出。 */
+  assert.equal(
+    execFileSync(process.execPath, [join(root, manifest.bin["wp-api"]), "--version"], {
+      cwd: directory,
+      encoding: "utf8",
+      timeout: 10000,
+    }),
+    `${pack.version}\n`,
+  );
+
   /** 使用独立进程验证标准输入输出握手和本地查询，不读取真实账号。 */
   const client = new Client({ name: "installation-check", version: pack.version });
   try {

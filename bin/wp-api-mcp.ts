@@ -2,7 +2,7 @@
 import { documentLimitOption } from "#edition";
 import { parseArgs } from "node:util";
 import { resolve } from "node:path";
-import { startStdioServer } from "../src/mcp/server.js";
+import { readProjectPackageVersion } from "../src/project.js";
 
 /** 校验可选整数参数，拒绝超出范围的运行参数。 */
 function integer(value: string | undefined, minimum: number): number | undefined {
@@ -34,15 +34,20 @@ try {
       diagnostics: { type: "boolean" },
       /** 显示使用说明。 */
       help: { type: "boolean" },
+      /** 输出当前安装包的版本号并退出。 */
+      version: { type: "boolean" },
     },
   });
-  if (values.help) {
+  if (values.version) {
+    process.stdout.write(`${readProjectPackageVersion()}\n`);
+  } else if (values.help) {
     process.stdout.write(
-      "wp-api [--cwd PATH] [--account-directory PATH] [--allowed-root PATH]" +
+      "wp-api --version\nwp-api [--cwd PATH] [--account-directory PATH] [--allowed-root PATH]" +
         (documentLimitOption ? ` [--extensions NAMES] [--${documentLimitOption} N]` : "") +
         " [--request-timeout-ms N] [--retry-attempts N] [--retry-delay-ms N] [--diagnostics]\n",
     );
   } else {
+    const { startStdioServer } = await import("../src/mcp/server.js");
     const accountDirectory = values["account-directory"] ? resolve(values["account-directory"]) : undefined;
     const allowedLocalRoots = values["allowed-root"]?.map((path) => resolve(path));
     if (values.cwd) process.chdir(resolve(values.cwd));

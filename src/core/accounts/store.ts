@@ -157,10 +157,9 @@ export class ConfigStore {
     }
   }
 
-  /** 直接读取并验证账号文件和密钥，不使用进程锁；首次使用时初始化目录与空文件。 */
-  private async read(): Promise<{ document: AccountDocument; key: Buffer }> {
+  /** 只读加载账号，避免首次列表请求创建密钥或用空文档覆盖并发保存的账号。 */
+  private async read(): Promise<{ document: AccountDocument; key: Buffer | null }> {
     let document: AccountDocument;
-    let fresh = false;
     try {
       document = documentSchema.parse(JSON.parse(await readFile(join(this.directory, "accounts.json"), "utf8")));
       if (new Set(document.accounts.map((entry) => entry.name)).size !== document.accounts.length) throw new Error();
@@ -169,24 +168,28 @@ export class ConfigStore {
       if (!hasCode(error, "ENOENT"))
         throw new Error("Invalid account file format. The existing file was left unchanged.");
       document = { version: 1, accounts: [] };
-      fresh = true;
     }
-    if (fresh) await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    const key = document.accounts.length ? await this.readKey(false) : null;
+    return { document, key };
+  }
+
+  /** 仅在保存首个账号时允许创建缺失的密钥，已有密钥必须复用并验证长度。 */
+  private async readKey(allowCreate: boolean): Promise<Buffer> {
     let key: Buffer;
     try {
       key = await readFile(join(this.directory, "accounts.key"));
     } catch (error) {
       if (!hasCode(error, "ENOENT")) throw new Error("Could not read the account encryption key.");
-      if (!fresh)
+      if (!allowCreate)
         throw new Error(
           "The account encryption key is missing. Restore the original accounts.key file to access saved accounts.",
         );
+      await mkdir(this.directory, { recursive: true, mode: 0o700 });
       key = randomBytes(32);
       await writeFile(join(this.directory, "accounts.key"), key, { flag: "wx", mode: 0o600 });
     }
     if (key.length !== 32) throw new Error("Invalid encryption key format. The original key was left unchanged.");
-    if (fresh) await this.write(document);
-    return { document, key };
+    return key;
   }
 
   /** 返回名称与地址，不解密密码。 */
@@ -216,7 +219,7 @@ export class ConfigStore {
       name: client.name,
       siteUrl: client.siteUrl,
       username: client.username,
-      app_password: encrypt(client.appPassword, key, `${client.name}:app_password`),
+      app_password: encrypt(client.appPassword, key ?? (await this.readKey(true)), `${client.name}:app_password`),
     };
     if (index < 0) document.accounts.push(entry);
     else document.accounts[index] = entry;
@@ -230,7 +233,7 @@ export class ConfigStore {
     name = normalizeAccountName(name);
     const { document, key } = await this.read();
     const entry = document.accounts.find((entry) => entry.name === name);
-    if (!entry) return null;
+    if (!entry || !key) return null;
     return {
       name: entry.name,
       siteUrl: entry.siteUrl,

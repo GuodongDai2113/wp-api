@@ -115,8 +115,9 @@ async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   headers.set("Authorization", `Bearer ${token}`);
   if (options.body !== undefined) headers.set("Content-Type", "application/json");
   const response = await fetch(path, { ...options, headers });
-  const data = (await response.json().catch(() => ({ error: "The server returned an invalid response." }))) as T &
-    ErrorResponse;
+  const data = (await response.json().catch(() => {
+    throw new Error("The server returned an invalid response.");
+  })) as T & ErrorResponse;
   if (!response.ok) throw new Error(data.error || "The operation failed.");
   return data;
 }
@@ -164,26 +165,32 @@ export function App() {
   const [clients, setClients] = useState<ConfigClient[]>([]);
   const [form, setForm] = useState<ClientFormState>(EMPTY_FORM);
   const [loading, setLoading] = useState(Boolean(token));
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const formPanelRef = useRef<HTMLDivElement>(null);
 
-  /** 从服务端刷新连接列表。 */
-  const loadClients = useCallback(async (): Promise<void> => {
+  /** 单独处理列表加载失败，避免把保存成功后的刷新失败误报为保存失败。 */
+  const loadClients = useCallback(async (signal?: AbortSignal): Promise<void> => {
     setLoading(true);
     try {
-      const data = await api<ClientListResponse>("/api/clients");
+      const data = await api<ClientListResponse>("/api/clients", { signal });
+      if (signal?.aborted) return;
+      if (!Array.isArray(data?.clients)) throw new Error("The server returned an invalid connection list.");
       setClients(data.clients);
+      setLoadError(null);
+    } catch (error) {
+      if (!signal?.aborted) setLoadError(errorMessage(error));
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
   /** 初次打开页面时校验令牌并加载连接。 */
   useEffect(() => {
     if (!token) return;
-    void loadClients().catch((error: unknown) =>
-      toast.add({ type: "error", title: errorMessage(error), priority: "high" }),
-    );
+    const controller = new AbortController();
+    void loadClients(controller.signal);
+    return () => controller.abort();
   }, [loadClients]);
 
   /** 更新指定表单字段。 */
@@ -273,7 +280,7 @@ export function App() {
   }
 
   /** 判断页面当前是否正在执行会修改状态的操作。 */
-  const isBusy = pendingAction !== null;
+  const isBusy = loading || pendingAction !== null;
   /** 判断当前表单是否处于编辑模式。 */
   const isEditing = Boolean(form.originalName);
 
@@ -385,6 +392,16 @@ export function App() {
                   <Spinner />
                   <EmptyDescription>Loading connections…</EmptyDescription>
                 </Empty>
+              ) : loadError ? (
+                <Alert variant="destructive">
+                  <CircleAlert />
+                  <AlertDescription>
+                    <p>Could not load connections. {loadError}</p>
+                    <Button variant="outline" size="sm" disabled={isBusy} onClick={() => void loadClients()}>
+                      Retry
+                    </Button>
+                  </AlertDescription>
+                </Alert>
               ) : clients.length === 0 ? (
                 <Empty>
                   <EmptyHeader>

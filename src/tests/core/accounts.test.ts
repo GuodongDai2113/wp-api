@@ -22,6 +22,29 @@ async function fixture(t: TestContext) {
   };
 }
 
+test("Empty reads never initialize files or overwrite a concurrent first save", async (t) => {
+  const { directory } = await fixture(t);
+  const location = join(directory, "first-run");
+  const store = new ConfigStore({ directory: location });
+  assert.deepEqual(await store.listClientsForConfiguration(), []);
+  assert.deepEqual(await readdir(directory), []);
+  await Promise.all([store.listClientsForConfiguration(), store.listClients(), store.saveClient(account())]);
+  assert.deepEqual(await new ConfigStore({ directory: location }).getClient("demo"), account());
+});
+
+test("An empty document reuses an existing key and never replaces an invalid key", async (t) => {
+  const { store, key, file } = await fixture(t);
+  const empty = JSON.stringify({ version: 1, accounts: [] });
+  await writeFile(file, empty);
+  await writeFile(key, Buffer.alloc(4));
+  await assert.rejects(store.saveClient(account()), /Invalid encryption key/);
+  assert.equal(await readFile(file, "utf8"), empty);
+  assert.deepEqual(await readFile(key), Buffer.alloc(4));
+  await writeFile(key, Buffer.alloc(32, 1));
+  await store.saveClient(account());
+  assert.deepEqual(await readFile(key), Buffer.alloc(32, 1));
+});
+
 test("Account passwords survive encrypted storage and reload", async (t) => {
   const { directory, store, file, key } = await fixture(t);
   assert.deepEqual(await store.listClients(), []);
