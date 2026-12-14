@@ -1,19 +1,19 @@
-import { forwardRef, type ComponentProps } from "react";
-import { cn } from "../../lib/utils.js";
+"use client"
 
-/** shadcn/ui 标签组件的属性。 */
-export interface LabelProps extends ComponentProps<"label"> {
-  /** 标签外部追加的类名。 */
-  className?: string;
-}
+import * as React from "react"
+import { cn } from "../../lib/utils.js"
 
-/** 渲染适用于表单控件的 shadcn/ui 标签。 */
-export const Label = forwardRef<HTMLLabelElement, LabelProps>(function Label({ className, ...props }, ref) {
+function Label({ className, ...props }: React.ComponentProps<"label">) {
   return (
     <label
-      ref={ref}
-      className={cn("flex items-center gap-2 text-sm font-medium leading-none select-none", className)}
+      data-slot="label"
+      className={cn(
+        "flex items-center gap-2 text-sm leading-none font-medium select-none group-data-[disabled=true]:pointer-events-none group-data-[disabled=true]:opacity-50 peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
+        className
+      )}
       {...props}
     />
-  );
-});
+  )
+}
+
+export { Label }

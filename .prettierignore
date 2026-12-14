@@ -3,3 +3,5 @@ build/
 coverage/
 package-lock.json
 *.min.*
+# 保留 shadcn CLI 下载的组件格式。
+app/src/components/ui/
