@@ -19,7 +19,7 @@ export const linksTools = [
     /** 支持在本次响应中查找文本。 */
     supportsFind: true,
     /** 构造本工具的请求参数。 */
-    inputSchema: resources => ({
+    inputSchema: (resources) => ({
       ...globalInputShape,
       /** 当前拓展范围内允许的资源名称。 */
       resource: resources.postResourceSchema,
@@ -32,10 +32,10 @@ export const linksTools = [
       /** 新增或匹配的链接锚文本。 */
       text: z.string().min(1).optional().describe("Optional exact anchor-text filter."),
       /** 新增或匹配的链接地址。 */
-      href: z.string().min(1).optional().describe("Optional exact URL filter.")
+      href: z.string().min(1).optional().describe("Optional exact URL filter."),
     }),
     /** 调用对应的领域服务。 */
-    handler: remote(queryLinks)
+    handler: remote(queryLinks),
   },
   {
     /** 工具的协议名称。 */
@@ -49,7 +49,7 @@ export const linksTools = [
     /** 连接解析方式。 */
     connection: "authenticated",
     /** 构造本工具的请求参数。 */
-    inputSchema: resources => ({
+    inputSchema: (resources) => ({
       ...globalInputShape,
       /** 选择要执行的操作。 */
       operation: z.enum(["add", "update", "remove"]).describe("Link write operation."),
@@ -64,9 +64,9 @@ export const linksTools = [
       /** 用于替换的链接地址。 */
       newHref: z.string().min(1).optional().describe("Update replacement URL."),
       /** 用于替换的锚文本。 */
-      newText: z.string().min(1).optional().describe("Update replacement anchor text.")
+      newText: z.string().min(1).optional().describe("Update replacement anchor text."),
     }),
     /** 调用对应的领域服务。 */
-    handler: remote(replaceLinks)
-  }
+    handler: remote(replaceLinks),
+  },
 ] as const satisfies readonly ToolDefinition[];

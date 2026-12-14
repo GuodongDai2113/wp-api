@@ -22,7 +22,7 @@ const OVERVIEW_OMISSIONS: Partial<Record<WpApiToolName, readonly string[]>> = {
   /** 媒体更新结果省略长文本，保留逐项执行回执。 */
   wp_media_update: ["description", "caption", "meta"],
   /** 媒体删除结果精简被删除附件的长文本。 */
-  wp_media_delete: ["description", "caption", "meta"]
+  wp_media_delete: ["description", "caption", "meta"],
 };
 
 /** 判断结果是否为对象，避免将数组当作实体字段处理。 */
@@ -38,7 +38,7 @@ function projectEntity(value: unknown, omissions: readonly string[], fields?: st
   if (!omittedFields.length) return value;
   return {
     ...Object.fromEntries(Object.entries(value).filter(([key]) => !omissions.includes(key))),
-    omittedFields: [...new Set([...(Array.isArray(value.omittedFields) ? value.omittedFields : []), ...omittedFields])]
+    omittedFields: [...new Set([...(Array.isArray(value.omittedFields) ? value.omittedFields : []), ...omittedFields])],
   };
 }
 
@@ -51,8 +51,13 @@ function projectDeletion(value: unknown, omissions: readonly string[]): unknown 
 }
 
 /** 根据工具及操作定位列表或批量回执中的实体，不递归猜测业务对象结构。 */
-function projectToolResult(toolName: WpApiToolName, value: unknown, input: WpApiToolInput,
-  omissions: readonly string[], fields?: string[]): unknown {
+function projectToolResult(
+  toolName: WpApiToolName,
+  value: unknown,
+  input: WpApiToolInput,
+  omissions: readonly string[],
+  fields?: string[],
+): unknown {
   if (!isRecord(value)) return value;
   if (["wp_resource_query", "wp_media_query"].includes(toolName)) {
     if (input.operation === "count" || input.exportOnly === true) return value;
@@ -62,13 +67,25 @@ function projectToolResult(toolName: WpApiToolName, value: unknown, input: WpApi
     return projectEntity(value, omissions, fields);
   }
   if (Array.isArray(value.items) && typeof value.total === "number") {
-    return { ...value, items: value.items.map((item) => {
-      if (["wp_media_update", "wp_media_delete"].includes(toolName) && isRecord(item) && Object.hasOwn(item, "result")) {
-        return { ...item, result: toolName === "wp_media_delete"
-          ? projectDeletion(item.result, omissions) : projectEntity(item.result, omissions) };
-      }
-      return projectEntity(item, omissions);
-    }) };
+    return {
+      ...value,
+      items: value.items.map((item) => {
+        if (
+          ["wp_media_update", "wp_media_delete"].includes(toolName) &&
+          isRecord(item) &&
+          Object.hasOwn(item, "result")
+        ) {
+          return {
+            ...item,
+            result:
+              toolName === "wp_media_delete"
+                ? projectDeletion(item.result, omissions)
+                : projectEntity(item.result, omissions),
+          };
+        }
+        return projectEntity(item, omissions);
+      }),
+    };
   }
   if (["wp_resource_delete", "wp_media_delete"].includes(toolName)) return projectDeletion(value, omissions);
   return projectEntity(value, omissions);
@@ -76,31 +93,59 @@ function projectToolResult(toolName: WpApiToolName, value: unknown, input: WpApi
 
 /** 为资源和媒体的单页查询补充分页事实；complete 表示本次结果包含全部匹配项。 */
 function withQueryPagination(toolName: WpApiToolName, data: unknown, input: WpApiToolInput): unknown {
-  if (!["wp_resource_query", "wp_media_query"].includes(toolName)
-    || input.operation !== "list" || !isRecord(data) || !Array.isArray(data.items) || !isRecord(data.pagination)) return data;
+  if (
+    !["wp_resource_query", "wp_media_query"].includes(toolName) ||
+    input.operation !== "list" ||
+    !isRecord(data) ||
+    !Array.isArray(data.items) ||
+    !isRecord(data.pagination)
+  )
+    return data;
   const { total, totalPages } = data.pagination;
   if (typeof total !== "number" || typeof totalPages !== "number") return data;
   const page = typeof input.page === "number" ? input.page : 1;
   const hasMore = page < totalPages;
-  return { ...data, pagination: { ...data.pagination, page, returned: data.items.length,
-    hasMore, nextPage: hasMore ? page + 1 : null, complete: page === 1 && data.items.length === total } };
+  return {
+    ...data,
+    pagination: {
+      ...data.pagination,
+      page,
+      returned: data.items.length,
+      hasMore,
+      nextPage: hasMore ? page + 1 : null,
+      complete: page === 1 && data.items.length === total,
+    },
+  };
 }
 
 /** 按领域和显式字段交付结果；字段优先于 detail，完整模式不自动落盘或截断。 */
-export function formatToolResult(toolName: WpApiToolName, data: unknown, detail: ToolOutputDetail, input: WpApiToolInput) {
+export function formatToolResult(
+  toolName: WpApiToolName,
+  data: unknown,
+  detail: ToolOutputDetail,
+  input: WpApiToolInput,
+) {
   if (input.find !== undefined) {
-    return { structuredContent: { result: data }, content: [{ type: "text" as const, text: "Result is available in structuredContent.result.\n" }] };
+    return {
+      structuredContent: { result: data },
+      content: [{ type: "text" as const, text: "Result is available in structuredContent.result.\n" }],
+    };
   }
-  const supportsFields = ["wp_resource_query", "wp_media_query"].includes(toolName)
-    && ["get", "list"].includes(String(input.operation)) && input.exportOnly !== true;
-  const fields = supportsFields && input.fields !== undefined
-    ? resolveProjection({ fields: input.fields as string[] }, [], "full") : getQueryOverviewFields(toolName, { ...input, detail });
-  const omissions = detail === "full" ? [] : OVERVIEW_OMISSIONS[toolName] ?? [];
+  const supportsFields =
+    ["wp_resource_query", "wp_media_query"].includes(toolName) &&
+    ["get", "list"].includes(String(input.operation)) &&
+    input.exportOnly !== true;
+  const fields =
+    supportsFields && input.fields !== undefined
+      ? resolveProjection({ fields: input.fields as string[] }, [], "full")
+      : getQueryOverviewFields(toolName, { ...input, detail });
+  const omissions = detail === "full" ? [] : (OVERVIEW_OMISSIONS[toolName] ?? []);
   const prepared = withQueryPagination(toolName, data, input);
-  const result = fields || omissions.length ? projectToolResult(toolName, prepared, input, omissions, fields) : prepared;
+  const result =
+    fields || omissions.length ? projectToolResult(toolName, prepared, input, omissions, fields) : prepared;
   if (JSON.stringify(result) === undefined) throw new Error("Tool result cannot be serialized as JSON.");
   return {
     structuredContent: { result },
-    content: [{ type: "text" as const, text: "Result is available in structuredContent.result.\n" }]
+    content: [{ type: "text" as const, text: "Result is available in structuredContent.result.\n" }],
   };
 }

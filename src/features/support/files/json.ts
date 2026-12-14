@@ -91,7 +91,7 @@ function normalizeJsonArrayItemLimit(value: number | undefined, label: string): 
 /** 读取根节点必须为单个普通对象的有界 JSON 文件。 */
 export async function readJsonObjectFile(
   filePath: string,
-  options: ReadBoundedJsonFileOptions = {}
+  options: ReadBoundedJsonFileOptions = {},
 ): Promise<JsonObject> {
   const label = options.label?.trim() || "JSON object file";
   const value = await readBoundedJsonFile(filePath, { ...options, label });
@@ -104,7 +104,7 @@ export async function readJsonObjectFile(
 /** 读取根节点必须为普通对象数组的有界 JSON 文件，并校验可选条目数量边界。 */
 export async function readJsonObjectArrayFile(
   filePath: string,
-  options: ReadJsonObjectArrayFileOptions = {}
+  options: ReadJsonObjectArrayFileOptions = {},
 ): Promise<JsonObjectArray> {
   const label = options.label?.trim() || "JSON object array file";
   const minItems = normalizeJsonArrayItemLimit(options.minItems, `${label} minItems`);
@@ -153,7 +153,7 @@ async function calculateFileSha256(filePath: string, label: string): Promise<str
  */
 export async function readBoundedJsonFile(
   filePath: string,
-  options: ReadBoundedJsonFileOptions = {}
+  options: ReadBoundedJsonFileOptions = {},
 ): Promise<unknown> {
   return (await readBoundedJsonFileWithMetadata(filePath, options)).value;
 }
@@ -164,7 +164,7 @@ export async function readBoundedJsonFile(
  */
 export async function readBoundedJsonFileWithMetadata(
   filePath: string,
-  options: ReadBoundedJsonFileOptions = {}
+  options: ReadBoundedJsonFileOptions = {},
 ): Promise<BoundedJsonFileResult> {
   const maxBytes = normalizeMaxJsonFileBytes(options.maxBytes);
   const label = options.label?.trim() || "JSON file";
@@ -199,11 +199,11 @@ export async function readBoundedJsonFileWithMetadata(
       return {
         value: JSON.parse(contents.toString("utf8")) as unknown,
         bytes: totalBytes,
-        sha256: createHash("sha256").update(contents).digest("hex")
+        sha256: createHash("sha256").update(contents).digest("hex"),
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`${label} does not contain valid JSON: ${message}`);
+      throw new Error(`${label} does not contain valid JSON: ${message}`, { cause: error });
     }
   } finally {
     await fileHandle.close();
@@ -220,7 +220,7 @@ export async function writeJsonFileAtomically({
   overwrite = false,
   label = "JSON",
   expectedExistingSha256,
-  compact = false
+  compact = false,
 }: WriteJsonFileAtomicallyOptions): Promise<AtomicJsonFileResult> {
   const resolvedOutputFile = resolve(outputFile);
   await mkdir(dirname(resolvedOutputFile), { recursive: true });
@@ -230,10 +230,7 @@ export async function writeJsonFileAtomically({
   if (expectedExistingSha256 !== undefined && !/^[a-f0-9]{64}$/.test(expectedExistingSha256)) {
     throw new TypeError(`${label} expectedExistingSha256 must be a lowercase SHA-256 value.`);
   }
-  const temporaryFile = resolve(
-    dirname(resolvedOutputFile),
-    `.${basename(resolvedOutputFile)}.${randomUUID()}.tmp`
-  );
+  const temporaryFile = resolve(dirname(resolvedOutputFile), `.${basename(resolvedOutputFile)}.${randomUUID()}.tmp`);
   const serialized = JSON.stringify(value, null, compact ? undefined : 2);
   if (serialized === undefined) {
     throw new Error(`${label} value cannot be serialized as JSON.`);
@@ -250,8 +247,8 @@ export async function writeJsonFileAtomically({
     }
     if (overwrite) {
       if (
-        expectedExistingSha256 !== undefined
-        && await calculateFileSha256(resolvedOutputFile, label) !== expectedExistingSha256
+        expectedExistingSha256 !== undefined &&
+        (await calculateFileSha256(resolvedOutputFile, label)) !== expectedExistingSha256
       ) {
         throw new Error(`${label} file changed before atomic replacement: ${resolvedOutputFile}`);
       }
@@ -263,7 +260,7 @@ export async function writeJsonFileAtomically({
     return {
       filePath: resolvedOutputFile,
       bytes: fileStats.size,
-      sha256: createHash("sha256").update(contents).digest("hex")
+      sha256: createHash("sha256").update(contents).digest("hex"),
     };
   } catch (error) {
     await rm(temporaryFile, { force: true }).catch(() => undefined);

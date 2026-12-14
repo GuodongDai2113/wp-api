@@ -1,136 +1,136 @@
 # wp-api
 
-通过 MCP 客户端管理 WordPress。服务在本机运行，通过标准输入输出（stdio）与客户端通信，通过 WordPress REST API 访问站点。
+Manage WordPress from an MCP client. The server runs locally, communicates with your client over standard input and output (stdio), and connects to your site through the WordPress REST API.
 
-建议为 MCP 单独配置仅具备所需权限的 WordPress 账号。
+## Quick start
 
-## 快速开始
-
-准备 Node.js 20.19 或更高版本，以及 WordPress 用户的 Application Password。
+Install Node.js 20.19 or later. For site access, create a WordPress application password for a dedicated user with only the permissions you need.
 
 ```bash
 npm install -g @jellydai/wp-api
 wp-api --help
-```
-
-## 配置账号
-
-```bash
 wp-api-config
 ```
 
-命令直接打开账号管理页面。添加站点地址、用户名、Application Password，保存后测试连接。编辑时应用密码留空会保留原值。
+In the browser, enter a connection name such as `Production`, the site URL, your WordPress username and the application password. Test the connection and save it. When editing a connection, leave the password blank to keep the current one.
 
-账号存储为本机 JSON，应用密码加密保存，使用时解密。默认文件目录：
+## Connect an MCP client
 
-- Windows：`%APPDATA%/wp-api`
-- macOS / Linux：`~/.config/wp-api`（遵循 `XDG_CONFIG_HOME`）
+Open your project directory and run the command for your client.
 
-备份时同时保存 `accounts.json` 与 `accounts.key`；密钥丢失后无法恢复密码。两份文件应一起妥善保护，不能公开分享。
+| Client      | Command                  |
+| ----------- | ------------------------ |
+| WorkBuddy   | `wp-api-agent workbuddy` |
+| OpenCode    | `wp-api-agent opencode`  |
+| Codex       | `wp-api-agent codex`     |
+| Cursor      | `wp-api-agent cursor`    |
+| Claude Code | `wp-api-agent claude`    |
 
-如需独立账号目录，配置页面与 Agent 安装命令使用同一个绝对路径：
+The installer configures the current project by default. Reload your client and enable MCP or trust the project if prompted. The client starts `wp-api` automatically.
+
+### Manage the installation
+
+These examples use Codex. Replace `codex` with the name of your client.
+
+| Action                       | Command                                  |
+| ---------------------------- | ---------------------------------------- |
+| List configured servers      | `wp-api-agent list codex`                |
+| Preview changes              | `wp-api-agent codex --dry-run`           |
+| Install for the current user | `wp-api-agent codex --scope user`        |
+| Replace an existing entry    | `wp-api-agent codex --replace`           |
+| Remove the project entry     | `wp-api-agent remove codex`              |
+| Remove the user entry        | `wp-api-agent remove codex --scope user` |
+
+## Try it
+
+Ask your client to call `wp_schema_query` with the following arguments to see which fields you can write to a post. This local query works without a WordPress account.
+
+```json
+{ "schema": "post", "section": "write" }
+```
+
+Omit `section` for an overview or set `detail` to `full` for the complete definition.
+
+Once you have saved a connection, try these prompts with your own connection name.
+
+- “List my saved WordPress sites.”
+- “Show the 10 most recent posts on Production.”
+- “Create a draft titled ‘About us’ on Production.”
+
+## Tools
+
+The server provides 20 tools. Plugin and theme access is read-only. Other operations depend on the REST endpoints your site exposes and the permissions of your WordPress account.
+
+| Task                                       | Tools                                                                                 |
+| ------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Discover accounts, schemas and REST routes | `wp_client_query`, `wp_schema_query`, `wp_route_query`                                |
+| Manage posts, pages and categories         | `wp_resource_query`, `wp_resource_create`, `wp_resource_update`, `wp_resource_delete` |
+| Manage media                               | `wp_media_query`, `wp_media_upload`, `wp_media_update`, `wp_media_delete`             |
+| Manage menus                               | `wp_menu_query`, `wp_menu_create`, `wp_menu_update`, `wp_menu_delete`                 |
+| Find and replace links                     | `wp_link_query`, `wp_link_replace`                                                    |
+| Read and update site settings              | `wp_settings_query`, `wp_settings_update`                                             |
+| Inspect plugins and themes                 | `wp_packages_query`                                                                   |
+
+## Account storage
+
+The server stores accounts in a local JSON file and encrypts application passwords. The default directory depends on your operating system.
+
+- Windows — `%APPDATA%/wp-api`
+- macOS and Linux — `$XDG_CONFIG_HOME/wp-api` or `~/.config/wp-api` if unset
+
+Back up both `accounts.json` and `accounts.key`. Losing the key makes saved passwords unrecoverable. Keep both files private.
+
+To use a custom directory, pass the same absolute path to the configuration UI and the client installer.
 
 ```bash
 wp-api-config --account-directory "D:/wp-accounts"
 wp-api-agent codex --account-directory "D:/wp-accounts"
 ```
 
-## 接入 Agent
+## Update or uninstall
 
-进入工作项目目录，选择对应命令：
+Install the latest version with `npm install -g @jellydai/wp-api@latest`. If Node.js or the package moves to a different location, refresh the client entry with `wp-api-agent codex --replace`.
 
-```bash
-wp-api-agent workbuddy
-wp-api-agent opencode
-wp-api-agent codex
-wp-api-agent cursor
-wp-api-agent claude
-```
-
-默认配置当前项目。完成后重新加载 Agent，并按提示信任项目或启用 MCP。
-
-常用操作（将 `codex` 替换为对应客户端）：
+Before uninstalling, remove the entry from each client. Add `--scope user` for user-level entries.
 
 ```bash
-# 查看配置
-wp-api-agent list codex
-
-# 预览安装
-wp-api-agent codex --dry-run
-
-# 安装到用户级配置
-wp-api-agent codex --scope user
-
-# 替换已有同名配置
-wp-api-agent codex --replace
-
-# 移除当前项目配置
-wp-api-agent remove codex
-
-# 移除用户级配置
-wp-api-agent remove codex --scope user
-```
-
-## 使用
-
-服务提供 20 个工具。插件与主题仅支持查询，其他操作取决于站点开放的 REST 接口和账号权限。
-
-| 用途 | 工具 |
-| --- | --- |
-| 账号、模式与 REST 路由查询 | `wp_client_query`、`wp_schema_query`、`wp_route_query` |
-| 文章、页面与分类 | `wp_resource_query`、`wp_resource_create`、`wp_resource_update`、`wp_resource_delete` |
-| 媒体 | `wp_media_query`、`wp_media_upload`、`wp_media_update`、`wp_media_delete` |
-| 菜单 | `wp_menu_query`、`wp_menu_create`、`wp_menu_update`、`wp_menu_delete` |
-| 链接 | `wp_link_query`、`wp_link_replace` |
-| 站点设置 | `wp_settings_query`、`wp_settings_update` |
-| 插件与主题 | `wp_packages_query` |
-
-首次接入后，可以请 Agent 调用 `wp_schema_query` 查看文章的写入字段。这个查询在本地执行，无需站点账号。
-
-```json
-{ "schema": "post", "section": "write" }
-```
-
-省略 `section` 时，`detail` 默认为 `overview`，设为 `full` 可查看完整定义。
-
-在 Agent 对话中直接说明站点连接名称和任务，例如：
-
-- “列出已配置的 WordPress 站点。”
-- “查看生产站点最近的 10 篇文章。”
-- “在生产站点创建一篇草稿，标题为‘公司介绍’。”
-
-`wp-api` 服务由 Agent 自动调用，无需单独运行。
-
-## 升级与卸载
-
-```bash
-# 安装新版本
-npm install -g @jellydai/wp-api@latest
-
-# Node 或程序安装位置变化后更新客户端配置
-wp-api-agent codex --replace
-
-# 先移除已配置客户端的 MCP 条目，再卸载程序
 wp-api-agent remove codex
 npm uninstall -g @jellydai/wp-api
 ```
 
-用户级配置需加 `--scope user` 移除。卸载程序不会删除本机账号文件和密钥。
+Uninstalling leaves your account file and encryption key in place.
 
-## 从源码构建
+## Build from source
 
-使用 Node.js 20.19 或更高版本，在仓库根目录执行以下命令。
+Use Node.js 24 for development (see `.nvmrc`) and npm 11. The server supports Node.js 20.19 or later. Run these commands from the repository root.
 
 ```bash
 npm ci
-npm test
+npm run verify
 npm pack
 ```
 
-打包前会自动重新构建，校验发布文件和 MCP 工具清单。
+Packaging rebuilds the server and configuration UI and checks the release files and MCP tool list.
 
-## 反馈与许可
+## Development checks
 
-请通过 [GitHub Issues](https://github.com/GuodongDai2113/wp-api/issues) 报告问题，提交前请移除密码、密钥和站点私有数据。
+| Command                | Purpose                                                                                              |
+| ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| `npm run format`       | Apply Prettier to source, documentation and configuration files.                                     |
+| `npm run format:check` | Check formatting without writing files.                                                              |
+| `npm run lint`         | Run ESLint and fail on warnings.                                                                     |
+| `npm run lint:fix`     | Apply automatic lint fixes.                                                                          |
+| `npm run typecheck`    | Check TypeScript without emitting files.                                                             |
+| `npm run check`        | Check formatting, lint and types.                                                                    |
+| `npm test`             | Compile and run all tests.                                                                           |
+| `npm run test:public`  | Rebuild and inspect the public package and tool list.                                                |
+| `npm run test:install` | Install the current build in a temporary directory and test it over stdio. Requires registry access. |
+| `npm run verify`       | Run all checks, tests, the release build and the installation test in order.                         |
 
-本项目采用 [MIT 许可证](https://github.com/GuodongDai2113/wp-api/blob/main/LICENSE)，版权归 JellyDai 所有。
+CI tests Node.js 20.19.0, 22 and 24 on Linux and Node.js 24 on Windows. Use npm to update dependencies and commit the resulting `package-lock.json`. Keep source comments in Chinese and all user-facing text in English.
+
+## Support and license
+
+Report issues on [GitHub](https://github.com/GuodongDai2113/wp-api/issues). Remove credentials, encryption keys and private site data before posting.
+
+Copyright © 2026 JellyDai. Released under the [MIT License](https://github.com/GuodongDai2113/wp-api/blob/main/LICENSE).

@@ -30,10 +30,7 @@ export interface ToolDiagnostic {
 const activeDiagnostic = new AsyncLocalStorage<ToolDiagnostic>();
 
 /** 累加当前调用的数值指标；未启用诊断时立即返回。 */
-export function recordDiagnostic(
-  field: "requests" | "upstreamMs" | "responseBytes",
-  amount: number
-): void {
+export function recordDiagnostic(field: "requests" | "upstreamMs" | "responseBytes", amount: number): void {
   const record = activeDiagnostic.getStore();
   if (record) record[field] += amount;
 }
@@ -50,13 +47,20 @@ export function writeDiagnostic(record: ToolDiagnostic): void {
 export async function measureToolCall<T>(
   tool: string,
   callback: () => Promise<T>,
-  sink: ((record: ToolDiagnostic) => void) | undefined = undefined
+  sink: ((record: ToolDiagnostic) => void) | undefined = undefined,
 ): Promise<T> {
   if (!sink || activeDiagnostic.getStore()) return callback();
   const record: ToolDiagnostic = {
-    event: "wp-api-cost", tool, completed: false, elapsedMs: 0,
-    requests: 0, upstreamMs: 0, responseBytes: 0, resultBytes: null,
-    textBytes: 0, structuredBytes: 0
+    event: "wp-api-cost",
+    tool,
+    completed: false,
+    elapsedMs: 0,
+    requests: 0,
+    upstreamMs: 0,
+    responseBytes: 0,
+    resultBytes: null,
+    textBytes: 0,
+    structuredBytes: 0,
   };
   const started = performance.now();
   return activeDiagnostic.run(record, async () => {
@@ -66,15 +70,22 @@ export async function measureToolCall<T>(
       try {
         record.resultBytes = Buffer.byteLength(JSON.stringify(result));
         const payload = result as { content?: { type: string; text?: string }[]; structuredContent?: unknown };
-        record.textBytes = payload.content?.reduce((sum, block) => sum + (block.type === "text" ? Buffer.byteLength(block.text ?? "") : 0), 0) ?? 0;
-        record.structuredBytes = payload.structuredContent === undefined ? 0 : Buffer.byteLength(JSON.stringify(payload.structuredContent));
+        record.textBytes =
+          payload.content?.reduce(
+            (sum, block) => sum + (block.type === "text" ? Buffer.byteLength(block.text ?? "") : 0),
+            0,
+          ) ?? 0;
+        record.structuredBytes =
+          payload.structuredContent === undefined ? 0 : Buffer.byteLength(JSON.stringify(payload.structuredContent));
       } catch {
         // 测量失败不得掩盖已经成功的领域操作。
       }
       return result;
     } finally {
       record.elapsedMs = performance.now() - started;
-      try { sink(record); } catch {
+      try {
+        sink(record);
+      } catch {
         // 外部诊断接收器失败不得触发写入重试或覆盖原始异常。
       }
     }

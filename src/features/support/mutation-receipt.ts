@@ -16,20 +16,33 @@ export interface MutationReceipt {
 
 /** 校验完整回显开关，在任何写入前拒绝非法值。 */
 export function wantsFullResult(detail: "overview" | "full" | undefined): boolean {
-  if (detail !== undefined && detail !== "overview" && detail !== "full") throw new TypeError("detail must be overview or full.");
+  if (detail !== undefined && detail !== "overview" && detail !== "full")
+    throw new TypeError("detail must be overview or full.");
   return detail === "full";
 }
 
 /** 从 HTTP 成功响应生成有界回执，拒绝把提交字段或错误 ID 当作写入证据。 */
-export function mutationReceipt(operation: MutationReceipt["operation"], value: unknown, requestedId?: number): MutationReceipt {
-  const data = typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
-  const previous = typeof data.previous === "object" && data.previous !== null ? data.previous as Record<string, unknown> : {};
+export function mutationReceipt(
+  operation: MutationReceipt["operation"],
+  value: unknown,
+  requestedId?: number,
+): MutationReceipt {
+  const data = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+  const previous =
+    typeof data.previous === "object" && data.previous !== null ? (data.previous as Record<string, unknown>) : {};
   const returnedId = data.id ?? (operation === "delete" ? previous.id : undefined);
-  const confirmed = typeof returnedId === "number" && Number.isSafeInteger(returnedId) && returnedId > 0
-    && (requestedId === undefined || returnedId === requestedId) && data.deleted !== false;
-  return { operation, execution: confirmed ? "confirmed" : "unknown",
+  const confirmed =
+    typeof returnedId === "number" &&
+    Number.isSafeInteger(returnedId) &&
+    returnedId > 0 &&
+    (requestedId === undefined || returnedId === requestedId) &&
+    data.deleted !== false;
+  return {
+    operation,
+    execution: confirmed ? "confirmed" : "unknown",
     ...(confirmed ? { id: returnedId as number } : requestedId === undefined ? {} : { requestedId }),
     ...(confirmed && typeof data.status === "string" && data.status.length <= 128 ? { status: data.status } : {}),
-    ...(operation === "delete" && typeof data.deleted === "boolean" ? { deleted: data.deleted } : {}) };
+    ...(operation === "delete" && typeof data.deleted === "boolean" ? { deleted: data.deleted } : {}),
+  };
 }
 /** 构建写操作的稳定回执。 */

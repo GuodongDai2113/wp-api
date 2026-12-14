@@ -1,10 +1,4 @@
-import {
-  html as parse5Html,
-  parse,
-  parseFragment,
-  serialize,
-  type DefaultTreeAdapterTypes
-} from "parse5";
+import { html as parse5Html, parse, parseFragment, serialize, type DefaultTreeAdapterTypes } from "parse5";
 
 /** HTML void 元素集合，用于识别不需要闭合标签的节点。 */
 const VOID_TAGS = new Set([
@@ -20,7 +14,7 @@ const VOID_TAGS = new Set([
   "meta",
   "source",
   "track",
-  "wbr"
+  "wbr",
 ]);
 
 /** 可直接映射为 Gutenberg 块的顶层 HTML 标签集合。 */
@@ -40,7 +34,7 @@ const BLOCK_TAGS = new Set([
   "p",
   "pre",
   "table",
-  "ul"
+  "ul",
 ]);
 
 /** 允许保留的文章 HTML 标签，与当前转换器支持的块级和行内内容范围一致。 */
@@ -95,7 +89,7 @@ const ALLOWED_HTML_TAGS = new Set([
   "tr",
   "u",
   "ul",
-  "var"
+  "var",
 ]);
 
 /** 必须连同子节点一起删除的活动内容、嵌入内容和表单标签。 */
@@ -118,19 +112,11 @@ const DROP_WITH_CONTENT_TAGS = new Set([
   "style",
   "svg",
   "template",
-  "textarea"
+  "textarea",
 ]);
 
 /** 所有允许标签都可以保留的通用、非活动 HTML 属性。 */
-const GLOBAL_ALLOWED_ATTRIBUTES = new Set([
-  "align",
-  "class",
-  "dir",
-  "id",
-  "lang",
-  "role",
-  "title"
-]);
+const GLOBAL_ALLOWED_ATTRIBUTES = new Set(["align", "class", "dir", "id", "lang", "role", "title"]);
 
 /** 各标签额外允许保留的语义属性。 */
 const TAG_ALLOWED_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
@@ -145,7 +131,7 @@ const TAG_ALLOWED_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = Ob
   table: new Set(["summary"]),
   td: new Set(["colspan", "headers", "rowspan"]),
   th: new Set(["abbr", "colspan", "headers", "rowspan", "scope"]),
-  time: new Set(["datetime"])
+  time: new Set(["datetime"]),
 });
 
 /** WordPress `wp_allowed_protocols()` 默认允许在 HTML 属性中使用的 URL 协议。 */
@@ -171,7 +157,7 @@ const ALLOWED_URL_PROTOCOLS = new Set([
   "telnet",
   "urn",
   "webcal",
-  "xmpp"
+  "xmpp",
 ]);
 
 /** 需要执行 URL 协议校验的标签属性组合。 */
@@ -190,7 +176,7 @@ function isTextNode(node: DefaultTreeAdapterTypes.ChildNode): node is DefaultTre
 /** 在 parse5 节点树中递归查找第一个指定标签元素。 */
 function findElementByTag(
   parent: DefaultTreeAdapterTypes.ParentNode,
-  tagName: string
+  tagName: string,
 ): DefaultTreeAdapterTypes.Element | undefined {
   for (const child of parent.childNodes) {
     if (!isElementNode(child)) {
@@ -209,9 +195,11 @@ function findElementByTag(
 
 /** 判断属性名是否属于显式允许的通用属性、标签属性或 ARIA 属性。 */
 function isAllowedAttribute(tagName: string, attributeName: string): boolean {
-  return GLOBAL_ALLOWED_ATTRIBUTES.has(attributeName)
-    || TAG_ALLOWED_ATTRIBUTES[tagName]?.has(attributeName) === true
-    || /^aria-[a-z0-9_-]+$/.test(attributeName);
+  return (
+    GLOBAL_ALLOWED_ATTRIBUTES.has(attributeName) ||
+    TAG_ALLOWED_ATTRIBUTES[tagName]?.has(attributeName) === true ||
+    /^aria-[a-z0-9_-]+$/.test(attributeName)
+  );
 }
 
 /** 判断 URL 是否使用 WordPress 允许的协议，或属于相对 URL、锚点和查询字符串。 */
@@ -336,10 +324,7 @@ export function convertHtmlToGutenberg(html: string): string {
 
   const bodyHtml = sanitizeHtmlFragment(html);
   const nodes = readTopLevelNodes(bodyHtml);
-  return nodes
-    .map(convertNodeToBlock)
-    .filter(Boolean)
-    .join("\n\n");
+  return nodes.map(convertNodeToBlock).filter(Boolean).join("\n\n");
 }
 
 /** 读取 HTML 片段中的顶层节点，避免把块级结构错误包进段落。 */
@@ -557,9 +542,7 @@ function convertListItems(inner: string): string {
     return inner.trim();
   }
 
-  return items
-    .map((item) => `<!-- wp:list-item -->${convertListItem(item)}<!-- /wp:list-item -->`)
-    .join("");
+  return items.map((item) => `<!-- wp:list-item -->${convertListItem(item)}<!-- /wp:list-item -->`).join("");
 }
 
 /** 读取列表内部的顶层 li 节点。 */
@@ -631,7 +614,7 @@ function imageBlock(raw: string): string {
   return [
     '<!-- wp:image {"sizeSlug":"large","linkDestination":"none"} -->',
     `<figure class="wp-block-image size-large">${imageHtml}</figure>`,
-    "<!-- /wp:image -->"
+    "<!-- /wp:image -->",
   ].join("\n");
 }
 

@@ -62,7 +62,10 @@ export const RESOURCE_DEFINITIONS: Partial<Record<ResourceName, ResourceConfig>>
 
 /** 判断字符串是否为当前支持的资源名称。 */
 export function isResourceName(resourceName: string): resourceName is ResourceName {
-  return Object.prototype.hasOwnProperty.call(RESOURCE_DEFINITIONS, resourceName) && isDefinitionEnabled(resourceOwners.get(resourceName));
+  return (
+    Object.prototype.hasOwnProperty.call(RESOURCE_DEFINITIONS, resourceName) &&
+    isDefinitionEnabled(resourceOwners.get(resourceName))
+  );
 }
 
 /** 根据资源名称返回声明式配置，并拒绝未知名称。 */
@@ -80,7 +83,9 @@ export function getResourceTargetConfig(target: ResourceTarget): ResourceConfig 
   }
   const config = getResourceConfig(target.resource);
   if (target.type !== config.type) {
-    throw new Error(`Resource ${target.resource} requires target type ${config.type}, received ${String(target.type)}.`);
+    throw new Error(
+      `Resource ${target.resource} requires target type ${config.type}, received ${String(target.type)}.`,
+    );
   }
   return config;
 }
@@ -89,10 +94,13 @@ export function getResourceTargetConfig(target: ResourceTarget): ResourceConfig 
 /** 将拓展声明的资源路由和字段规则注入通用 CRUD。 */
 export function registerResources(definitions: Partial<Record<ResourceName, ResourceConfig>>): void {
   for (const [name, config] of Object.entries(definitions)) {
-    if (!config || !/^[A-Za-z0-9_-]+$/.test(name)
-      || !/^[A-Za-z0-9_-]+$/.test(config.route)
-      || !["post", "taxonomy"].includes(config.type)
-      || !["trash", "force"].includes(config.deleteMode)) {
+    if (
+      !config ||
+      !/^[A-Za-z0-9_-]+$/.test(name) ||
+      !/^[A-Za-z0-9_-]+$/.test(config.route) ||
+      !["post", "taxonomy"].includes(config.type) ||
+      !["trash", "force"].includes(config.deleteMode)
+    ) {
       throw new TypeError(`Invalid resource registration: ${name}`);
     }
     if (Object.hasOwn(RESOURCE_DEFINITIONS, name)) throw new Error(`Resource already registered: ${name}`);
@@ -105,5 +113,7 @@ export function registerResources(definitions: Partial<Record<ResourceName, Reso
 
 /** 返回已注册的资源名称，供协议层动态生成参数定义。 */
 export function getResourceNames(type?: ResourceType): string[] {
-  return Object.keys(RESOURCE_DEFINITIONS).filter(name => isResourceName(name) && (!type || RESOURCE_DEFINITIONS[name]?.type === type));
+  return Object.keys(RESOURCE_DEFINITIONS).filter(
+    (name) => isResourceName(name) && (!type || RESOURCE_DEFINITIONS[name]?.type === type),
+  );
 }

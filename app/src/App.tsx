@@ -1,7 +1,29 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { CircleAlert, CircleCheck, FlaskConical, KeyRound, LoaderCircle, Pencil, Plus, RotateCcw, Save, ShieldCheck, Trash2 } from "lucide-react";
+import {
+  CircleAlert,
+  CircleCheck,
+  FlaskConical,
+  KeyRound,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
 import { Alert, AlertDescription } from "./components/ui/alert.js";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./components/ui/alert-dialog.js";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "./components/ui/alert-dialog.js";
 import { Badge } from "./components/ui/badge.js";
 import { Button } from "./components/ui/button.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./components/ui/card.js";
@@ -112,7 +134,7 @@ const token = takeToken();
 
 /** 把未知异常转换为适合通知区域展示的消息。 */
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "操作失败。";
+  return error instanceof Error ? error.message : "The operation failed.";
 }
 
 /** 携带一次性令牌调用同源配置 API，并统一解析安全错误。 */
@@ -121,21 +143,44 @@ async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   headers.set("Authorization", `Bearer ${token}`);
   if (options.body !== undefined) headers.set("Content-Type", "application/json");
   const response = await fetch(path, { ...options, headers });
-  const data = await response.json().catch(() => ({ error: "服务返回了无效响应。" })) as T & ErrorResponse;
-  if (!response.ok) throw new Error(data.error || "操作失败。");
+  const data = (await response.json().catch(() => ({ error: "The server returned an invalid response." }))) as T &
+    ErrorResponse;
+  if (!response.ok) throw new Error(data.error || "The operation failed.");
   return data;
 }
 
 /** 渲染由 shadcn/ui Label、Input 和 Badge 组成的表单字段。 */
-function FormField({ label, description, optional, name, value, type = "text", placeholder, autoComplete, required, maxLength, onChange }: FormFieldProps) {
+function FormField({
+  label,
+  description,
+  optional,
+  name,
+  value,
+  type = "text",
+  placeholder,
+  autoComplete,
+  required,
+  maxLength,
+  onChange,
+}: FormFieldProps) {
   const inputId = `field-${name}`;
   return (
     <div className="grid gap-2">
       <Label htmlFor={inputId} className="justify-between">
         {label}
-        {optional && <Badge variant="secondary">可选</Badge>}
+        {optional && <Badge variant="secondary">Optional</Badge>}
       </Label>
-      <Input id={inputId} name={name} value={value} type={type} placeholder={placeholder} autoComplete={autoComplete} required={required} maxLength={maxLength} onChange={(event) => onChange(name, event.target.value)} />
+      <Input
+        id={inputId}
+        name={name}
+        value={value}
+        type={type}
+        placeholder={placeholder}
+        autoComplete={autoComplete}
+        required={required}
+        maxLength={maxLength}
+        onChange={(event) => onChange(name, event.target.value)}
+      />
       {description && <p className="text-xs text-muted-foreground">{description}</p>}
     </div>
   );
@@ -200,7 +245,13 @@ export function App() {
 
   /** 把安全连接资料写入编辑表单，密码字段保持为空。 */
   function editClient(client: ConfigClient): void {
-    setForm({ name: client.name, siteUrl: client.siteUrl, username: client.username, appPassword: "", originalName: client.name });
+    setForm({
+      name: client.name,
+      siteUrl: client.siteUrl,
+      username: client.username,
+      appPassword: "",
+      originalName: client.name,
+    });
     formPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
@@ -217,7 +268,7 @@ export function App() {
     try {
       const payload = createPayload();
       await api("/api/clients", { method: payload.originalName ? "PUT" : "POST", body: JSON.stringify(payload) });
-      showNotice("连接已安全保存。");
+      showNotice("Connection saved.");
       resetForm();
       await loadClients();
     } catch (error) {
@@ -232,7 +283,7 @@ export function App() {
     setPendingAction("test-form");
     try {
       await api("/api/test", { method: "POST", body: JSON.stringify(createPayload()) });
-      showNotice("连接测试成功。");
+      showNotice("Connection test passed.");
     } catch (error) {
       showNotice(errorMessage(error), true);
     } finally {
@@ -245,7 +296,7 @@ export function App() {
     setPendingAction(`test-${client.name}`);
     try {
       await api(`/api/clients/${encodeURIComponent(client.name)}/test`, { method: "POST" });
-      showNotice("连接测试成功。");
+      showNotice("Connection test passed.");
     } catch (error) {
       showNotice(errorMessage(error), true);
     } finally {
@@ -258,7 +309,7 @@ export function App() {
     setPendingAction(`delete-${client.name}`);
     try {
       await api(`/api/clients/${encodeURIComponent(client.name)}`, { method: "DELETE" });
-      showNotice("连接已删除。");
+      showNotice("Connection deleted.");
       resetForm();
       await loadClients();
     } catch (error) {
@@ -275,9 +326,13 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-muted/40">
-
       {notice && (
-        <Alert variant={notice.isError ? "destructive" : "success"} className="fixed top-20 left-1/2 z-50 w-auto max-w-[calc(100%-2rem)] -translate-x-1/2 bg-background shadow-lg" role={notice.isError ? "alert" : "status"} aria-live="polite">
+        <Alert
+          variant={notice.isError ? "destructive" : "success"}
+          className="fixed top-20 left-1/2 z-50 w-auto max-w-[calc(100%-2rem)] -translate-x-1/2 bg-background shadow-lg"
+          role={notice.isError ? "alert" : "status"}
+          aria-live="polite"
+        >
           {notice.isError ? <CircleAlert /> : <CircleCheck />}
           <AlertDescription>{notice.message}</AlertDescription>
         </Alert>
@@ -287,57 +342,222 @@ export function App() {
         {!token && (
           <Alert variant="destructive" className="mb-6 bg-background">
             <CircleAlert />
-            <AlertDescription><p>配置令牌缺失，请从 <code className="rounded bg-muted px-1 py-0.5 text-foreground">wp-api-config</code> 命令重新打开页面。</p></AlertDescription>
+            <AlertDescription>
+              <p>
+                Missing configuration token. Run{" "}
+                <code className="rounded bg-muted px-1 py-0.5 text-foreground">wp-api-config</code> to reopen this page.
+              </p>
+            </AlertDescription>
           </Alert>
         )}
         <div className="mb-6 flex items-end justify-between gap-6">
-          <div><h1 className="text-2xl font-semibold tracking-tight">WordPress 连接</h1><p className="mt-1 text-sm text-muted-foreground">集中管理 MCP 服务使用的站点凭据与连接状态。</p></div>
-          <Badge variant="secondary">{clients.length} 个连接</Badge>
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">WordPress connections</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Manage site credentials and test connections for the MCP server.
+            </p>
+          </div>
+          <Badge variant="secondary">
+            {clients.length} {clients.length === 1 ? "connection" : "connections"}
+          </Badge>
         </div>
 
         <div className="grid items-stretch gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
           <Card ref={formPanelRef} className="h-full scroll-mt-20 gap-5 py-0 pb-6">
-            <SectionHeader icon={<Plus className="size-4" />} title={isEditing ? "编辑连接" : "添加连接"} description={isEditing ? `正在编辑 ${form.originalName}` : "填写站点和授权信息"} />
+            <SectionHeader
+              icon={<Plus className="size-4" />}
+              title={isEditing ? "Edit connection" : "Add connection"}
+              description={
+                isEditing ? `Editing ${form.originalName}` : "Enter your site URL and WordPress credentials."
+              }
+            />
             <CardContent>
               <form className="grid gap-4" onSubmit={saveClient}>
-                <FormField label="连接名称" name="name" value={form.name} required maxLength={100} placeholder="生产站点" autoComplete="off" onChange={updateField} />
-                <FormField label="站点 URL" name="siteUrl" value={form.siteUrl} type="url" required placeholder="https://example.com" onChange={updateField} />
-                <FormField label="WordPress 用户名" name="username" value={form.username} required placeholder="editor" autoComplete="username" onChange={updateField} />
-                <FormField label="Application Password" name="appPassword" value={form.appPassword} type="password" optional={isEditing} description={isEditing ? "留空保留原密码" : "新增时必填"} placeholder="xxxx xxxx xxxx xxxx" autoComplete="new-password" onChange={updateField} />
+                <FormField
+                  label="Connection name"
+                  name="name"
+                  value={form.name}
+                  required
+                  maxLength={100}
+                  placeholder="Production"
+                  autoComplete="off"
+                  onChange={updateField}
+                />
+                <FormField
+                  label="Site URL"
+                  name="siteUrl"
+                  value={form.siteUrl}
+                  type="url"
+                  required
+                  placeholder="https://example.com"
+                  onChange={updateField}
+                />
+                <FormField
+                  label="WordPress username"
+                  name="username"
+                  value={form.username}
+                  required
+                  placeholder="editor"
+                  autoComplete="username"
+                  onChange={updateField}
+                />
+                <FormField
+                  label="Application Password"
+                  name="appPassword"
+                  value={form.appPassword}
+                  type="password"
+                  optional={isEditing}
+                  description={
+                    isEditing ? "Leave blank to keep the current password." : "Required for new connections."
+                  }
+                  placeholder="xxxx xxxx xxxx xxxx"
+                  autoComplete="new-password"
+                  onChange={updateField}
+                />
                 <div className="grid grid-cols-2 gap-2 pt-1">
-                  <Button type="submit" disabled={isBusy || !token}>{pendingAction === "save" ? <LoaderCircle className="animate-spin" /> : <Save />}保存</Button>
-                  <Button variant="outline" disabled={isBusy || !token} onClick={() => void testFormConnection()}>{pendingAction === "test-form" ? <LoaderCircle className="animate-spin" /> : <FlaskConical />}测试</Button>
+                  <Button type="submit" disabled={isBusy || !token}>
+                    {pendingAction === "save" ? <LoaderCircle className="animate-spin" /> : <Save />}Save
+                  </Button>
+                  <Button variant="outline" disabled={isBusy || !token} onClick={() => void testFormConnection()}>
+                    {pendingAction === "test-form" ? <LoaderCircle className="animate-spin" /> : <FlaskConical />}Test
+                  </Button>
                 </div>
-                {isEditing && <Button className="w-full" variant="ghost" disabled={isBusy} onClick={resetForm}><RotateCcw />取消编辑</Button>}
+                {isEditing && (
+                  <Button className="w-full" variant="ghost" disabled={isBusy} onClick={resetForm}>
+                    <RotateCcw />
+                    Cancel editing
+                  </Button>
+                )}
               </form>
             </CardContent>
           </Card>
 
           <Card className="h-full min-h-[35rem] gap-0 overflow-hidden py-0">
-            <SectionHeader icon={<ShieldCheck className="size-4" />} title="账号列表" description="已保存凭据仅展示设置状态，不返回密码明文。" />
+            <SectionHeader
+              icon={<ShieldCheck className="size-4" />}
+              title="Saved connections"
+              description="Only the password status is shown. Saved passwords stay hidden."
+            />
             <Table className="min-w-[760px] table-fixed">
-              <TableHeader><TableRow className="bg-muted/50 hover:bg-muted/50"><TableHead className="w-[20%] pl-6">连接</TableHead><TableHead className="w-[25%]">站点</TableHead><TableHead className="w-[17%]">账号</TableHead><TableHead className="w-[25%]">凭据</TableHead><TableHead className="w-28 text-right">操作</TableHead></TableRow></TableHeader>
+              <TableHeader>
+                <TableRow className="bg-muted/50 hover:bg-muted/50">
+                  <TableHead className="w-[20%] pl-6">Name</TableHead>
+                  <TableHead className="w-[25%]">Site</TableHead>
+                  <TableHead className="w-[17%]">Username</TableHead>
+                  <TableHead className="w-[25%]">Password</TableHead>
+                  <TableHead className="w-28 text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
               <TableBody>
                 {loading ? (
-                  <TableRow><TableCell colSpan={5}><div className="flex min-h-[28rem] flex-col items-center justify-center gap-2 text-muted-foreground"><LoaderCircle className="size-5 animate-spin" />正在加载连接…</div></TableCell></TableRow>
-                ) : clients.length === 0 ? (
-                  <TableRow><TableCell colSpan={5}><div className="flex min-h-[28rem] flex-col items-center justify-center gap-2 text-center text-muted-foreground"><KeyRound className="size-6" /><strong className="text-sm text-foreground">暂无连接</strong><span className="text-xs">在左侧添加你的第一个 WordPress 站点。</span></div></TableCell></TableRow>
-                ) : clients.map((client) => (
-                  <TableRow key={client.name}>
-                    <TableCell className="pl-6"><div className="flex min-w-0 items-center gap-2.5"><span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-[10px] font-bold uppercase text-primary">{client.name.slice(0, 2) || "WP"}</span><strong className="truncate text-foreground" title={client.name}>{client.name}</strong></div></TableCell>
-                    <TableCell><span className="block truncate text-muted-foreground" title={client.siteUrl}>{client.siteUrl}</span></TableCell>
-                    <TableCell><span className="block truncate" title={client.username}>{client.username}</span></TableCell>
-                    <TableCell><div className="flex gap-1"><Badge variant={client.passwordSet ? "success" : "warning"}>{client.passwordSet ? "App 已设置" : "App 缺失"}</Badge></div></TableCell>
-                    <TableCell><div className="flex justify-end gap-1">
-                      <Button variant="ghost" size="icon" aria-label={`编辑 ${client.name}`} title="编辑" disabled={isBusy} onClick={() => editClient(client)}><Pencil /></Button>
-                      <Button variant="ghost" size="icon" aria-label={`测试 ${client.name}`} title="测试" disabled={isBusy} onClick={() => void testSavedClient(client)}>{pendingAction === `test-${client.name}` ? <LoaderCircle className="animate-spin" /> : <FlaskConical />}</Button>
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild><Button variant="ghost" size="icon" className="text-destructive hover:text-destructive" aria-label={`删除 ${client.name}`} title="删除" disabled={isBusy}><Trash2 /></Button></AlertDialogTrigger>
-                        <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>删除连接“{client.name}”？</AlertDialogTitle><AlertDialogDescription>此操作无法撤销，保存的站点地址、账号及凭据将被永久删除。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction onClick={() => void deleteClient(client)}>确认删除</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
-                      </AlertDialog>
-                    </div></TableCell>
+                  <TableRow>
+                    <TableCell colSpan={5}>
+                      <div className="flex min-h-[28rem] flex-col items-center justify-center gap-2 text-muted-foreground">
+                        <LoaderCircle className="size-5 animate-spin" />
+                        Loading connections…
+                      </div>
+                    </TableCell>
                   </TableRow>
-                ))}
+                ) : clients.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5}>
+                      <div className="flex min-h-[28rem] flex-col items-center justify-center gap-2 text-center text-muted-foreground">
+                        <KeyRound className="size-6" />
+                        <strong className="text-sm text-foreground">No connections yet</strong>
+                        <span className="text-xs">Use the form to add your first WordPress site.</span>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  clients.map((client) => (
+                    <TableRow key={client.name}>
+                      <TableCell className="pl-6">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-[10px] font-bold uppercase text-primary">
+                            {client.name.slice(0, 2) || "WP"}
+                          </span>
+                          <strong className="truncate text-foreground" title={client.name}>
+                            {client.name}
+                          </strong>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <span className="block truncate text-muted-foreground" title={client.siteUrl}>
+                          {client.siteUrl}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <span className="block truncate" title={client.username}>
+                          {client.username}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex gap-1">
+                          <Badge variant={client.passwordSet ? "success" : "warning"}>
+                            {client.passwordSet ? "Set" : "Missing"}
+                          </Badge>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Edit ${client.name}`}
+                            title="Edit"
+                            disabled={isBusy}
+                            onClick={() => editClient(client)}
+                          >
+                            <Pencil />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Test ${client.name}`}
+                            title="Test"
+                            disabled={isBusy}
+                            onClick={() => void testSavedClient(client)}
+                          >
+                            {pendingAction === `test-${client.name}` ? (
+                              <LoaderCircle className="animate-spin" />
+                            ) : (
+                              <FlaskConical />
+                            )}
+                          </Button>
+                          <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="text-destructive hover:text-destructive"
+                                aria-label={`Delete ${client.name}`}
+                                title="Delete"
+                                disabled={isBusy}
+                              >
+                                <Trash2 />
+                              </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>Delete “{client.name}”?</AlertDialogTitle>
+                                <AlertDialogDescription>
+                                  This permanently removes the site URL, username and application password from this
+                                  device.
+                                </AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                <AlertDialogAction onClick={() => void deleteClient(client)}>
+                                  Delete connection
+                                </AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
               </TableBody>
             </Table>
           </Card>

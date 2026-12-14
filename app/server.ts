@@ -24,7 +24,7 @@ const STATIC_CONTENT_TYPES: Readonly<Record<string, string>> = Object.freeze({
   ".json": "application/json; charset=utf-8",
   ".png": "image/png",
   ".svg": "image/svg+xml",
-  ".webp": "image/webp"
+  ".webp": "image/webp",
 });
 
 /** 启动本地配置服务时可覆盖的运行参数。 */
@@ -74,7 +74,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** 读取并校验浏览器提交的非空字符串。 */
 function requireString(value: unknown, fieldName: string): string {
-  if (typeof value !== "string" || value.trim().length === 0) throw new Error(`${fieldName} must be a non-empty string.`);
+  if (typeof value !== "string" || value.trim().length === 0)
+    throw new Error(`${fieldName} must be a non-empty string.`);
   return value.trim();
 }
 
@@ -91,7 +92,7 @@ function parseClientForm(value: unknown, allowMissingPassword: boolean): ClientF
     siteUrl: normalizeClientSiteUrl(requireString(value.siteUrl, "Site URL")),
     username: requireString(value.username, "Username"),
     appPassword: password,
-    originalName: typeof value.originalName === "string" ? value.originalName : undefined
+    originalName: typeof value.originalName === "string" ? value.originalName : undefined,
   };
 }
 
@@ -121,7 +122,10 @@ function setSecurityHeaders(response: ServerResponse): void {
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("X-Frame-Options", "DENY");
   response.setHeader("Referrer-Policy", "no-referrer");
-  response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'");
+  response.setHeader(
+    "Content-Security-Policy",
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+  );
 }
 
 /** 返回 JSON API 响应。 */
@@ -155,7 +159,11 @@ function resolveStaticAssetPath(pathname: string): string | null {
 }
 
 /** 尝试从 Vite 构建目录返回配置页面或同源静态资源。 */
-async function serveStaticAsset(request: IncomingMessage, response: ServerResponse, pathname: string): Promise<boolean> {
+async function serveStaticAsset(
+  request: IncomingMessage,
+  response: ServerResponse,
+  pathname: string,
+): Promise<boolean> {
   if (request.method !== "GET" && request.method !== "HEAD") return false;
   const targetPath = resolveStaticAssetPath(pathname);
   if (!targetPath) return false;
@@ -168,7 +176,10 @@ async function serveStaticAsset(request: IncomingMessage, response: ServerRespon
   }
   setSecurityHeaders(response);
   response.statusCode = 200;
-  response.setHeader("Content-Type", STATIC_CONTENT_TYPES[path.extname(targetPath).toLowerCase()] ?? "application/octet-stream");
+  response.setHeader(
+    "Content-Type",
+    STATIC_CONTENT_TYPES[path.extname(targetPath).toLowerCase()] ?? "application/octet-stream",
+  );
   response.setHeader("Content-Length", content.byteLength);
   response.end(request.method === "HEAD" ? undefined : content);
   return true;
@@ -209,7 +220,9 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
   let idleTimer: NodeJS.Timeout;
   let closed = false;
   let resolveFinished: () => void = () => undefined;
-  const finished = new Promise<void>((resolve) => { resolveFinished = resolve; });
+  const finished = new Promise<void>((resolve) => {
+    resolveFinished = resolve;
+  });
 
   /** 关闭 HTTP 监听器及账号存储器并完成 finished Promise。 */
   const closeServer = async (): Promise<void> => {
@@ -223,7 +236,9 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
   /** 重置收到合法请求后的空闲退出计时器。 */
   const resetIdleTimer = (): void => {
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { void closeServer(); }, options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS);
+    idleTimer = setTimeout(() => {
+      void closeServer();
+    }, options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS);
     idleTimer.unref();
   };
 
@@ -261,7 +276,10 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
           if (!existing) throw new Error(`Client "${originalName}" not found.`);
           if (appPassword.length === 0) appPassword = existing.appPassword;
         }
-        const saved = await store.saveClient({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword }, request.method === "PUT" ? originalName : undefined);
+        const saved = await store.saveClient(
+          { name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword },
+          request.method === "PUT" ? originalName : undefined,
+        );
         sendJson(response, 200, saved);
         return;
       }
@@ -271,7 +289,10 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
         const client = await store.getClient(decodeURIComponent(clientRoute[1]));
         if (!client) throw new Error("Client not found.");
         try {
-          await createWordPressClient(client, undefined, { fetchImpl: options.fetchImpl, communication: options.communication }).request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
+          await createWordPressClient(client, undefined, {
+            fetchImpl: options.fetchImpl,
+            communication: options.communication,
+          }).request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
         } catch (error) {
           sendJson(response, 400, { error: safeErrorMessage(error, true) });
           return;
@@ -293,7 +314,11 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
         }
         if (!appPassword) throw new Error("Application Password must be provided for a connection test.");
         try {
-          await createWordPressClient({ name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword }, undefined, { fetchImpl: options.fetchImpl, communication: options.communication }).request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
+          await createWordPressClient(
+            { name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword },
+            undefined,
+            { fetchImpl: options.fetchImpl, communication: options.communication },
+          ).request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
         } catch (error) {
           sendJson(response, 400, { error: safeErrorMessage(error, true) });
           return;
@@ -303,7 +328,9 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
       }
       if (request.method === "POST" && requestUrl.pathname === "/api/shutdown") {
         sendJson(response, 200, { ok: true });
-        setImmediate(() => { void closeServer(); });
+        setImmediate(() => {
+          void closeServer();
+        });
         return;
       }
       sendJson(response, 404, { error: "Not found." });
@@ -321,7 +348,10 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => { server.off("error", reject); resolve(); });
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
   });
   const address = server.address();
   if (!address || typeof address === "string") {

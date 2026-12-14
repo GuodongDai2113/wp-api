@@ -10,13 +10,13 @@ import {
   readJsonObjectArrayFile,
   readJsonObjectFile,
   writeJsonFileAtomically,
-  type JsonObject
+  type JsonObject,
 } from "../../support/files/json.js";
 import {
   getResourceTargetConfig,
   type PostResourceTarget,
   type ResourceTarget,
-  type TaxonomyResourceTarget
+  type TaxonomyResourceTarget,
 } from "./definitions.js";
 import type { QueryParameters, WordPressClient } from "../../../core/index.js";
 import {
@@ -24,7 +24,7 @@ import {
   isInvalidWordPressPageNumberError,
   normalizeWordPressBatchError,
   type WordPressBatchError,
-  type WordPressBatchRequest
+  type WordPressBatchRequest,
 } from "../../support/wordpress.js";
 import { assertPerPage, assertPositiveId, assertUniquePositiveIds } from "../../support/validation.js";
 
@@ -167,9 +167,11 @@ export interface TaxonomyResourceBodyInput {
 export type ResourceBodyInput = PostResourceBodyInput | TaxonomyResourceBodyInput;
 
 /** 单条资源创建工具输入。 */
-export type ResourceCreateInput = ResourceWriteOutputInput & (
-  | { target: PostResourceTarget; data: PostResourceBodyInput }
-  | { target: TaxonomyResourceTarget; data: TaxonomyResourceBodyInput });
+export type ResourceCreateInput = ResourceWriteOutputInput &
+  (
+    | { target: PostResourceTarget; data: PostResourceBodyInput }
+    | { target: TaxonomyResourceTarget; data: TaxonomyResourceBodyInput }
+  );
 
 /** 单条写入的输出选择，不影响提交的数据和校验。 */
 export interface ResourceWriteOutputInput {
@@ -178,9 +180,11 @@ export interface ResourceWriteOutputInput {
 }
 
 /** 单条资源更新工具输入。 */
-export type ResourceUpdateInput = ResourceWriteOutputInput & (
-  | { target: PostResourceTarget; id: number; data: PostResourceBodyInput }
-  | { target: TaxonomyResourceTarget; id: number; data: TaxonomyResourceBodyInput });
+export type ResourceUpdateInput = ResourceWriteOutputInput &
+  (
+    | { target: PostResourceTarget; id: number; data: PostResourceBodyInput }
+    | { target: TaxonomyResourceTarget; id: number; data: TaxonomyResourceBodyInput }
+  );
 
 /** 单条资源删除工具输入。 */
 export interface ResourceDeleteInput extends ResourceGetInput, ResourceWriteOutputInput {
@@ -215,13 +219,11 @@ export interface ResourceBatchUpdateItem<TData extends ResourceBatchBodyInput = 
 
 /** 批量创建工具输入；jsonFile 根节点必须是创建对象数组。 */
 export type ResourceBatchCreateInput =
-  | { target: PostResourceTarget; jsonFile: string }
-  | { target: TaxonomyResourceTarget; jsonFile: string };
+  { target: PostResourceTarget; jsonFile: string } | { target: TaxonomyResourceTarget; jsonFile: string };
 
 /** 批量更新工具输入；jsonFile 根节点必须是更新对象数组。 */
 export type ResourceBatchUpdateInput =
-  | { target: PostResourceTarget; jsonFile: string }
-  | { target: TaxonomyResourceTarget; jsonFile: string };
+  { target: PostResourceTarget; jsonFile: string } | { target: TaxonomyResourceTarget; jsonFile: string };
 
 /** 批量删除 JSON 文件中的单个对象。 */
 export interface ResourceBatchDeleteItem {
@@ -230,16 +232,10 @@ export interface ResourceBatchDeleteItem {
 }
 
 /** 统一资源创建工具输入；data 表示单条创建，jsonFile 表示批量创建。 */
-export type ResourceCreateToolInput = ResourceWriteOutputInput & (
-  | ResourceCreateInput
-  | ResourceBatchCreateInput
-);
+export type ResourceCreateToolInput = ResourceWriteOutputInput & (ResourceCreateInput | ResourceBatchCreateInput);
 
 /** 统一资源更新工具输入；id 与 data 表示单条更新，jsonFile 表示批量更新。 */
-export type ResourceUpdateToolInput = ResourceWriteOutputInput & (
-  | ResourceUpdateInput
-  | ResourceBatchUpdateInput
-);
+export type ResourceUpdateToolInput = ResourceWriteOutputInput & (ResourceUpdateInput | ResourceBatchUpdateInput);
 
 /** 统一资源删除工具输入；id 表示单条删除，jsonFile 表示批量删除。 */
 export interface ResourceDeleteToolInput extends ResourceWriteOutputInput {
@@ -413,9 +409,19 @@ function findProvidedFields(input: AnyResourceBodyInput, fields: readonly (keyof
 /** 校验资源写入字段与内容或 taxonomy 类型一致。 */
 function assertResourceBodyFields(target: ResourceTarget, input: AnyResourceBodyInput): void {
   const config = getResourceTargetConfig(target);
-  const unsupportedFields = config.type === "taxonomy"
-    ? findProvidedFields(input, ["title", "status", "excerpt", "content", "contentFile", "gutenberg", "featuredMedia", "categories"])
-    : findProvidedFields(input, ["name", "description", "parent"]);
+  const unsupportedFields =
+    config.type === "taxonomy"
+      ? findProvidedFields(input, [
+          "title",
+          "status",
+          "excerpt",
+          "content",
+          "contentFile",
+          "gutenberg",
+          "featuredMedia",
+          "categories",
+        ])
+      : findProvidedFields(input, ["name", "description", "parent"]);
 
   if (config.type === "post") {
     if (!config.categoryField && input.categories !== undefined) {
@@ -436,15 +442,24 @@ async function buildResourceBody(target: ResourceTarget, input: ResourceBodyInpu
   if (meta) config.validateMeta?.(structuredClone(meta));
   if (config.type === "taxonomy") {
     assertOptionalNonNegativeId(bodyInput.parent, "Parent");
-    return compactObject({ name: bodyInput.name, slug: bodyInput.slug, description: bodyInput.description, parent: bodyInput.parent, meta });
+    return compactObject({
+      name: bodyInput.name,
+      slug: bodyInput.slug,
+      description: bodyInput.description,
+      parent: bodyInput.parent,
+      meta,
+    });
   }
 
   assertOptionalNonNegativeId(bodyInput.featuredMedia, "Featured media");
   assertTaxonomyIds(bodyInput.categories, "Categories");
   const resolvedContent = await resolveContentInput({ content: bodyInput.content, contentFile: bodyInput.contentFile });
-  const content = resolvedContent === undefined
-    ? undefined
-    : bodyInput.gutenberg ? convertHtmlToGutenberg(resolvedContent) : resolvedContent;
+  const content =
+    resolvedContent === undefined
+      ? undefined
+      : bodyInput.gutenberg
+        ? convertHtmlToGutenberg(resolvedContent)
+        : resolvedContent;
   const categoryFields = config.categoryField ? { [config.categoryField]: bodyInput.categories } : {};
   return compactObject({
     title: bodyInput.title,
@@ -454,7 +469,7 @@ async function buildResourceBody(target: ResourceTarget, input: ResourceBodyInpu
     content,
     featured_media: bodyInput.featuredMedia,
     ...categoryFields,
-    meta
+    meta,
   });
 }
 
@@ -462,7 +477,7 @@ async function buildResourceBody(target: ResourceTarget, input: ResourceBodyInpu
 function buildResourceQuery(
   input: ResourceQueryInput,
   pagination?: { page: number; perPage: number },
-  editContext = false
+  editContext = false,
 ): QueryParameters {
   return compactObject({
     search: input.search,
@@ -472,7 +487,7 @@ function buildResourceQuery(
     hide_empty: input.hideEmpty,
     page: pagination?.page,
     per_page: pagination?.perPage,
-    context: editContext ? "edit" : undefined
+    context: editContext ? "edit" : undefined,
   }) as QueryParameters;
 }
 
@@ -489,24 +504,25 @@ function createResourceTransferItem(entity: WordPressResourceEntity, target: Res
   assertPositiveId(entity.id, "Exported resource id");
   const categoryField = getResourceTargetConfig(target).categoryField;
   const categories = categoryField ? entity[categoryField] : undefined;
-  const data = target.type === "post"
-    ? compactObject({
-      title: extractEditableText(entity.title),
-      slug: typeof entity.slug === "string" ? entity.slug : undefined,
-      status: typeof entity.status === "string" ? entity.status : undefined,
-      excerpt: extractEditableText(entity.excerpt),
-      content: extractEditableText(entity.content),
-      featuredMedia: typeof entity.featured_media === "number" ? entity.featured_media : undefined,
-      categories: Array.isArray(categories) ? categories : undefined,
-      meta: exportResourceMeta(target, entity.meta)
-    })
-    : compactObject({
-      name: typeof entity.name === "string" ? entity.name : undefined,
-      slug: typeof entity.slug === "string" ? entity.slug : undefined,
-      description: typeof entity.description === "string" ? entity.description : undefined,
-      parent: typeof entity.parent === "number" ? entity.parent : undefined,
-      meta: exportResourceMeta(target, entity.meta)
-    });
+  const data =
+    target.type === "post"
+      ? compactObject({
+          title: extractEditableText(entity.title),
+          slug: typeof entity.slug === "string" ? entity.slug : undefined,
+          status: typeof entity.status === "string" ? entity.status : undefined,
+          excerpt: extractEditableText(entity.excerpt),
+          content: extractEditableText(entity.content),
+          featuredMedia: typeof entity.featured_media === "number" ? entity.featured_media : undefined,
+          categories: Array.isArray(categories) ? categories : undefined,
+          meta: exportResourceMeta(target, entity.meta),
+        })
+      : compactObject({
+          name: typeof entity.name === "string" ? entity.name : undefined,
+          slug: typeof entity.slug === "string" ? entity.slug : undefined,
+          description: typeof entity.description === "string" ? entity.description : undefined,
+          parent: typeof entity.parent === "number" ? entity.parent : undefined,
+          meta: exportResourceMeta(target, entity.meta),
+        });
   return { id: entity.id, data: data as ResourceBatchBodyInput };
 }
 
@@ -514,39 +530,46 @@ function createResourceTransferItem(entity: WordPressResourceEntity, target: Res
 async function exportResourceJson(client: WordPressClient, input: ResourceListInput): Promise<ResourceExportResult> {
   const config = getResourceTargetConfig(input.target);
   const transferItems: ResourceBatchUpdateItem[] = [];
-  const firstPage = await client.request<WordPressResourceEntity[]>({
-    method: "GET",
-    path: `wp/v2/${config.route}`,
-    query: buildResourceQuery(input, { page: 1, perPage: 100 }, true)
-  }).then(toListResult);
-  const totalPages = await forEachDynamicPage({
-    firstPage,
-    loadPage: (page) => client.request<WordPressResourceEntity[]>({
+  const firstPage = await client
+    .request<WordPressResourceEntity[]>({
       method: "GET",
       path: `wp/v2/${config.route}`,
-      query: buildResourceQuery(input, { page, perPage: 100 }, true)
-    }).then(toListResult),
+      query: buildResourceQuery(input, { page: 1, perPage: 100 }, true),
+    })
+    .then(toListResult);
+  const totalPages = await forEachDynamicPage({
+    firstPage,
+    loadPage: (page) =>
+      client
+        .request<WordPressResourceEntity[]>({
+          method: "GET",
+          path: `wp/v2/${config.route}`,
+          query: buildResourceQuery(input, { page, perPage: 100 }, true),
+        })
+        .then(toListResult),
     consumePage: async (items) => {
       transferItems.push(...items.map((entity) => createResourceTransferItem(entity, input.target)));
     },
-    isTerminalPageError: isInvalidWordPressPageNumberError
+    isTerminalPageError: isInvalidWordPressPageNumberError,
   });
   const serializedBytes = Buffer.byteLength(`${JSON.stringify(transferItems, null, 2)}\n`, "utf8");
   if (serializedBytes > MAX_RESOURCE_BATCH_JSON_BYTES) {
-    throw new Error(`Resource JSON export exceeds the reusable batch file limit of ${MAX_RESOURCE_BATCH_JSON_BYTES} bytes; narrow the query before exporting.`);
+    throw new Error(
+      `Resource JSON export exceeds the reusable batch file limit of ${MAX_RESOURCE_BATCH_JSON_BYTES} bytes; narrow the query before exporting.`,
+    );
   }
   const exported = await writeJsonFileAtomically({
     outputFile: input.outputFile as string,
     value: transferItems,
     overwrite: input.overwrite,
-    label: "Resource JSON"
+    label: "Resource JSON",
   });
   return {
     file_path: exported.filePath,
     rows: transferItems.length,
     totalPages,
     bytes: exported.bytes,
-    sha256: exported.sha256
+    sha256: exported.sha256,
   };
 }
 
@@ -560,8 +583,18 @@ function assertBatchItemHasNoLocalFiles(item: ResourceBatchBodyInput, index: num
 
 /** 批量 JSON 对象允许出现的全部资源数据字段。 */
 const RESOURCE_BATCH_DATA_FIELDS = new Set([
-  "title", "slug", "status", "excerpt", "content", "gutenberg", "featuredMedia", "categories", "meta",
-  "name", "description", "parent"
+  "title",
+  "slug",
+  "status",
+  "excerpt",
+  "content",
+  "gutenberg",
+  "featuredMedia",
+  "categories",
+  "meta",
+  "name",
+  "description",
+  "parent",
 ]);
 
 /** 拒绝 JSON 对象中当前结构未声明的字段。 */
@@ -586,7 +619,10 @@ function parseResourceBatchBody(value: unknown, index: number): ResourceBatchBod
     throw new Error(`${label}.gutenberg must be a boolean.`);
   }
   for (const field of ["featuredMedia", "parent"] as const) {
-    if (value[field] !== undefined && (typeof value[field] !== "number" || !Number.isSafeInteger(value[field]) || value[field] < 0)) {
+    if (
+      value[field] !== undefined &&
+      (typeof value[field] !== "number" || !Number.isSafeInteger(value[field]) || value[field] < 0)
+    ) {
       throw new Error(`${label}.${field} must be a non-negative integer.`);
     }
   }
@@ -602,7 +638,7 @@ async function readBatchCreateItems(input: ResourceBatchCreateInput): Promise<Re
   const values = await readJsonObjectArrayFile(input.jsonFile, {
     label: "Resource batch create JSON file",
     maxBytes: MAX_RESOURCE_BATCH_JSON_BYTES,
-    minItems: 1
+    minItems: 1,
   });
   return values.map((value, index) => {
     const label = `Resource batch create item ${index + 1}`;
@@ -617,7 +653,7 @@ async function readBatchUpdateItems(input: ResourceBatchUpdateInput): Promise<Re
   const values = await readJsonObjectArrayFile(input.jsonFile, {
     label: "Resource batch update JSON file",
     maxBytes: MAX_RESOURCE_BATCH_JSON_BYTES,
-    minItems: 1
+    minItems: 1,
   });
   return values.map((value, index) => {
     const label = `Resource batch update item ${index + 1}`;
@@ -632,7 +668,7 @@ async function readBatchDeleteItems(jsonFile: string): Promise<ResourceBatchDele
   const values = await readJsonObjectArrayFile(jsonFile, {
     label: "Resource batch delete JSON file",
     maxBytes: MAX_RESOURCE_BATCH_JSON_BYTES,
-    minItems: 1
+    minItems: 1,
   });
   return values.map((value, index) => {
     const label = `Resource batch delete item ${index + 1}`;
@@ -655,19 +691,29 @@ export async function countResource(client: WordPressClient, input: ResourceCoun
   }
   assertOptionalNonNegativeId(input.parent, "Parent");
   const perPage = input.perPage ?? 100;
-  const result = await client.request<WordPressResourceEntity[]>({
-    method: "GET",
-    path: `wp/v2/${config.route}`,
-    query: {
-      ...buildResourceQuery(input, { page: 1, perPage: 1 }),
-      _fields: "id"
-    }
-  }).then(toListResult);
-  return { target: input.target, total: result.pagination.total, totalPages: Math.ceil(result.pagination.total / perPage), perPage };
+  const result = await client
+    .request<WordPressResourceEntity[]>({
+      method: "GET",
+      path: `wp/v2/${config.route}`,
+      query: {
+        ...buildResourceQuery(input, { page: 1, perPage: 1 }),
+        _fields: "id",
+      },
+    })
+    .then(toListResult);
+  return {
+    target: input.target,
+    total: result.pagination.total,
+    totalPages: Math.ceil(result.pagination.total / perPage),
+    perPage,
+  };
 }
 
 /** 查询一页资源并可全量导出；仅导出模式跳过预览请求，保留完整可回导字段。 */
-export async function listResource(client: WordPressClient, input: ResourceListInput): Promise<ResourceListResult | ResourceExportOnlyResult> {
+export async function listResource(
+  client: WordPressClient,
+  input: ResourceListInput,
+): Promise<ResourceListResult | ResourceExportOnlyResult> {
   const fields = resolveProjection({ fields: input.fields }, [], "full");
   if (input.exportOnly && fields) throw new TypeError("fields requires an inline result.");
   const config = getResourceTargetConfig(input.target);
@@ -681,23 +727,33 @@ export async function listResource(client: WordPressClient, input: ResourceListI
     throw new Error("Post resource queries do not support parent or hideEmpty.");
   }
   assertOptionalNonNegativeId(input.parent, "Parent");
-  if (input.hideEmpty !== undefined && typeof input.hideEmpty !== "boolean") throw new Error("hideEmpty must be a boolean.");
-  if (input.outputFile !== undefined && input.outputFile.trim().length === 0) throw new Error("Resource JSON outputFile must not be blank.");
-  if (input.overwrite !== undefined && input.outputFile === undefined) throw new Error("Resource JSON overwrite requires outputFile.");
-  if (input.exportOnly !== undefined && typeof input.exportOnly !== "boolean") throw new Error("exportOnly must be a boolean.");
-  if (input.exportOnly && input.outputFile === undefined) throw new Error("Resource JSON exportOnly requires outputFile.");
+  if (input.hideEmpty !== undefined && typeof input.hideEmpty !== "boolean")
+    throw new Error("hideEmpty must be a boolean.");
+  if (input.outputFile !== undefined && input.outputFile.trim().length === 0)
+    throw new Error("Resource JSON outputFile must not be blank.");
+  if (input.overwrite !== undefined && input.outputFile === undefined)
+    throw new Error("Resource JSON overwrite requires outputFile.");
+  if (input.exportOnly !== undefined && typeof input.exportOnly !== "boolean")
+    throw new Error("exportOnly must be a boolean.");
+  if (input.exportOnly && input.outputFile === undefined)
+    throw new Error("Resource JSON exportOnly requires outputFile.");
   if (input.exportOnly) return { exportOnly: true, export: await exportResourceJson(client, input) };
-  const result = await client.request<WordPressResourceEntity[]>({
-    method: "GET",
-    path: `wp/v2/${config.route}`,
-    query: {
-      ...buildResourceQuery(input),
-      page: input.page,
-      per_page: input.perPage,
-      _fields: toRestFields(fields)
-    }
-  }).then(toListResult);
-  const response: ResourceListResult = { items: result.items.map((item) => projectResource(item, fields)), pagination: result.pagination };
+  const result = await client
+    .request<WordPressResourceEntity[]>({
+      method: "GET",
+      path: `wp/v2/${config.route}`,
+      query: {
+        ...buildResourceQuery(input),
+        page: input.page,
+        per_page: input.perPage,
+        _fields: toRestFields(fields),
+      },
+    })
+    .then(toListResult);
+  const response: ResourceListResult = {
+    items: result.items.map((item) => projectResource(item, fields)),
+    pagination: result.pagination,
+  };
   if (input.outputFile !== undefined) response.export = await exportResourceJson(client, input);
   return response;
 }
@@ -709,55 +765,76 @@ export async function getResource(client: WordPressClient, input: ResourceGetInp
   if (input.context !== undefined && input.context !== "view" && input.context !== "edit") {
     throw new TypeError("context must be view or edit.");
   }
-  return client.request<WordPressResourceEntity>({
-    method: "GET",
-    path: `wp/v2/${getResourceTargetConfig(input.target).route}/${input.id}`,
-    query: { context: input.context, _fields: toRestFields(fields) }
-  }).then((response) => projectResource(response.data, fields));
+  return client
+    .request<WordPressResourceEntity>({
+      method: "GET",
+      path: `wp/v2/${getResourceTargetConfig(input.target).route}/${input.id}`,
+      query: { context: input.context, _fields: toRestFields(fields) },
+    })
+    .then((response) => projectResource(response.data, fields));
 }
 
 /** 创建单个资源。 */
-export async function createResource(client: WordPressClient, input: ResourceCreateInput): Promise<WordPressResourceEntity | MutationReceipt> {
+export async function createResource(
+  client: WordPressClient,
+  input: ResourceCreateInput,
+): Promise<WordPressResourceEntity | MutationReceipt> {
   const full = wantsFullResult(input.detail);
   const body = await buildResourceBody(input.target, input.data);
-  if (Object.keys(body).length === 0) throw new Error("At least one applicable resource field is required to create a resource.");
-  const entity = await client.request<WordPressResourceEntity>({
-    method: "POST",
-    path: `wp/v2/${getResourceTargetConfig(input.target).route}`,
-    body,
-    query: full ? undefined : { _fields: "id,status" }
-  }).then((response) => response.data);
+  if (Object.keys(body).length === 0)
+    throw new Error("At least one applicable resource field is required to create a resource.");
+  const entity = await client
+    .request<WordPressResourceEntity>({
+      method: "POST",
+      path: `wp/v2/${getResourceTargetConfig(input.target).route}`,
+      body,
+      query: full ? undefined : { _fields: "id,status" },
+    })
+    .then((response) => response.data);
   return full ? entity : mutationReceipt("create", entity);
 }
 
 /** 更新单个资源。 */
-export async function updateResource(client: WordPressClient, input: ResourceUpdateInput): Promise<WordPressResourceEntity | MutationReceipt> {
+export async function updateResource(
+  client: WordPressClient,
+  input: ResourceUpdateInput,
+): Promise<WordPressResourceEntity | MutationReceipt> {
   const full = wantsFullResult(input.detail);
   assertPositiveId(input.id, "Resource id");
   const body = await buildResourceBody(input.target, input.data);
   if (Object.keys(body).length === 0) throw new Error("No update fields were provided.");
-  const entity = await client.request<WordPressResourceEntity>({
-    method: "POST",
-    path: `wp/v2/${getResourceTargetConfig(input.target).route}/${input.id}`,
-    body,
-    query: full ? undefined : { _fields: "id,status" }
-  }).then((response) => response.data);
+  const entity = await client
+    .request<WordPressResourceEntity>({
+      method: "POST",
+      path: `wp/v2/${getResourceTargetConfig(input.target).route}/${input.id}`,
+      body,
+      query: full ? undefined : { _fields: "id,status" },
+    })
+    .then((response) => response.data);
   return full ? entity : mutationReceipt("update", entity, input.id);
 }
 
 /** 删除单个资源，并要求 taxonomy 永久删除得到显式确认。 */
-export async function deleteResource(client: WordPressClient, input: ResourceDeleteInput): Promise<WordPressResourceEntity | MutationReceipt> {
+export async function deleteResource(
+  client: WordPressClient,
+  input: ResourceDeleteInput,
+): Promise<WordPressResourceEntity | MutationReceipt> {
   const full = wantsFullResult(input.detail);
   assertPositiveId(input.id, "Resource id");
   const config = getResourceTargetConfig(input.target);
   if (config.deleteMode === "force" && input.force !== true) {
     throw new Error("Taxonomy terms do not support trash; set force to true to confirm permanent deletion.");
   }
-  const entity = await client.request<WordPressResourceEntity>({
-    method: "DELETE",
-    path: `wp/v2/${config.route}/${input.id}`,
-    query: { ...(full ? undefined : { _fields: "id,status,deleted,previous.id" }), ...({ force: config.deleteMode === "force" ? true : input.force === true }) }
-  }).then((response) => response.data);
+  const entity = await client
+    .request<WordPressResourceEntity>({
+      method: "DELETE",
+      path: `wp/v2/${config.route}/${input.id}`,
+      query: {
+        ...(full ? undefined : { _fields: "id,status,deleted,previous.id" }),
+        ...{ force: config.deleteMode === "force" ? true : input.force === true },
+      },
+    })
+    .then((response) => response.data);
   return full ? entity : mutationReceipt("delete", entity, input.id);
 }
 
@@ -770,8 +847,14 @@ async function prepareBatchCreateItems(input: ResourceBatchCreateInput): Promise
     assertBatchItemHasNoLocalFiles(item.data, index);
     if (item.id !== undefined) assertPositiveId(item.id, `Resource create item ${index + 1} source id`);
     const body = await buildResourceBody(input.target, item.data);
-    if (Object.keys(body).length === 0) throw new Error(`Resource create item ${index + 1} requires at least one applicable field.`);
-    const request: WordPressBatchRequest = { method: "POST", path: `wp/v2/${route}`, query: { _fields: "id,status" }, body };
+    if (Object.keys(body).length === 0)
+      throw new Error(`Resource create item ${index + 1} requires at least one applicable field.`);
+    const request: WordPressBatchRequest = {
+      method: "POST",
+      path: `wp/v2/${route}`,
+      query: { _fields: "id,status" },
+      body,
+    };
     prepared.push({ index, sourceId: item.id, request });
   }
   return prepared;
@@ -790,36 +873,66 @@ async function prepareBatchUpdateItems(input: ResourceBatchUpdateInput): Promise
     if (seenIds.has(id)) throw new Error(`Duplicate resource update id: ${id}.`);
     seenIds.add(id);
     const body = await buildResourceBody(input.target, item.data);
-    if (Object.keys(body).length === 0) throw new Error(`Resource update item ${index + 1} requires at least one update field.`);
-    const request: WordPressBatchRequest = { method: "POST", path: `wp/v2/${route}/${id}`, query: { _fields: "id,status" }, body };
+    if (Object.keys(body).length === 0)
+      throw new Error(`Resource update item ${index + 1} requires at least one update field.`);
+    const request: WordPressBatchRequest = {
+      method: "POST",
+      path: `wp/v2/${route}/${id}`,
+      query: { _fields: "id,status" },
+      body,
+    };
     prepared.push({ index, id, request });
   }
   return prepared;
 }
 
 /** 通过 WordPress batch v1 分块创建资源，保留中断前已确认的索引及新 ID。 */
-export async function batchCreateResources(client: WordPressClient, input: ResourceBatchCreateInput): Promise<ResourceBatchResult> {
+export async function batchCreateResources(
+  client: WordPressClient,
+  input: ResourceBatchCreateInput,
+): Promise<ResourceBatchResult> {
   const entries = await prepareBatchCreateItems(input);
-  const outcomes = await executeWordPressBatch(client, entries, "Resource batch create",
-    (body) => Number.isSafeInteger(body.id) && (body.id as number) > 0);
+  const outcomes = await executeWordPressBatch(
+    client,
+    entries,
+    "Resource batch create",
+    (body) => Number.isSafeInteger(body.id) && (body.id as number) > 0,
+  );
   const items: ResourceBatchItemResult[] = outcomes.map(({ entry, state, response }) => {
     const base = { index: entry.index, sourceId: entry.sourceId };
     if (state === "succeeded") return { ...base, id: (response!.body as WordPressResourceEntity).id, success: true };
-    if (state === "failed") return { ...base, success: false, error: normalizeWordPressBatchError(response!, "WordPress batch resource operation failed.") };
+    if (state === "failed")
+      return {
+        ...base,
+        success: false,
+        error: normalizeWordPressBatchError(response!, "WordPress batch resource operation failed."),
+      };
     return { ...base, success: null, state };
   });
   return summarizeResourceBatch(input.target, items);
 }
 
 /** 通过 WordPress batch v1 分块更新资源，未知结果与未执行条目分别返回。 */
-export async function batchUpdateResources(client: WordPressClient, input: ResourceBatchUpdateInput): Promise<ResourceBatchResult> {
+export async function batchUpdateResources(
+  client: WordPressClient,
+  input: ResourceBatchUpdateInput,
+): Promise<ResourceBatchResult> {
   const entries = await prepareBatchUpdateItems(input);
-  const outcomes = await executeWordPressBatch(client, entries, "Resource batch update",
-    (body, entry) => body.id === entry.id);
+  const outcomes = await executeWordPressBatch(
+    client,
+    entries,
+    "Resource batch update",
+    (body, entry) => body.id === entry.id,
+  );
   const items: ResourceBatchItemResult[] = outcomes.map(({ entry, state, response }) => {
     const base = { index: entry.index, id: entry.id };
     if (state === "succeeded") return { ...base, success: true };
-    if (state === "failed") return { ...base, success: false, error: normalizeWordPressBatchError(response!, "WordPress batch resource operation failed.") };
+    if (state === "failed")
+      return {
+        ...base,
+        success: false,
+        error: normalizeWordPressBatchError(response!, "WordPress batch resource operation failed."),
+      };
     return { ...base, success: null, state };
   });
   return summarizeResourceBatch(input.target, items);
@@ -828,13 +941,21 @@ export async function batchUpdateResources(client: WordPressClient, input: Resou
 /** 通过 operation 将统一查询工具分派到计数、列表或单条读取。 */
 export async function queryResource(
   client: WordPressClient,
-  input: ResourceQueryToolInput
+  input: ResourceQueryToolInput,
 ): Promise<ResourceCountResult | ResourceListResult | ResourceExportOnlyResult | WordPressResourceEntity> {
   if (input.operation === "count") {
     if (input.fields !== undefined) throw new TypeError("fields is not supported for count.");
-    if (input.id !== undefined || input.context !== undefined || input.page !== undefined || input.outputFile !== undefined
-      || input.exportOnly !== undefined || input.overwrite !== undefined) {
-      throw new Error("Resource count accepts only target, search, status, include, parent, hideEmpty, and perPage query fields.");
+    if (
+      input.id !== undefined ||
+      input.context !== undefined ||
+      input.page !== undefined ||
+      input.outputFile !== undefined ||
+      input.exportOnly !== undefined ||
+      input.overwrite !== undefined
+    ) {
+      throw new Error(
+        "Resource count accepts only target, search, status, include, parent, hideEmpty, and perPage query fields.",
+      );
     }
     return countResource(client, input);
   }
@@ -846,9 +967,18 @@ export async function queryResource(
   }
   if (input.operation === "get") {
     if (input.id === undefined) throw new Error("Resource get requires id.");
-    if (input.search !== undefined || input.status !== undefined || input.include !== undefined || input.parent !== undefined
-      || input.hideEmpty !== undefined || input.page !== undefined
-      || input.perPage !== undefined || input.outputFile !== undefined || input.exportOnly !== undefined || input.overwrite !== undefined) {
+    if (
+      input.search !== undefined ||
+      input.status !== undefined ||
+      input.include !== undefined ||
+      input.parent !== undefined ||
+      input.hideEmpty !== undefined ||
+      input.page !== undefined ||
+      input.perPage !== undefined ||
+      input.outputFile !== undefined ||
+      input.exportOnly !== undefined ||
+      input.overwrite !== undefined
+    ) {
       throw new Error("Resource get accepts only target, id, and context query fields.");
     }
     return getResource(client, { target: input.target, id: input.id, context: input.context, fields: input.fields });
@@ -859,7 +989,7 @@ export async function queryResource(
 /** 根据 data 或批量来源将统一创建工具分派到单条或批量实现。 */
 export async function createResources(
   client: WordPressClient,
-  input: ResourceCreateToolInput
+  input: ResourceCreateToolInput,
 ): Promise<WordPressResourceEntity | MutationReceipt | ResourceBatchResult> {
   const runtimeInput = input as ResourceCreateToolInput & { data?: ResourceBodyInput; jsonFile?: string };
   const hasData = runtimeInput.data !== undefined;
@@ -873,7 +1003,7 @@ export async function createResources(
 /** 根据 id/data 或批量来源将统一更新工具分派到单条或批量实现。 */
 export async function updateResources(
   client: WordPressClient,
-  input: ResourceUpdateToolInput
+  input: ResourceUpdateToolInput,
 ): Promise<WordPressResourceEntity | MutationReceipt | ResourceBatchResult> {
   const runtimeInput = input as ResourceUpdateToolInput & { id?: number; data?: ResourceBodyInput; jsonFile?: string };
   const hasSingleField = runtimeInput.id !== undefined || runtimeInput.data !== undefined;
@@ -890,7 +1020,7 @@ export async function updateResources(
 /** 批量删除资源，并保留每个 ID 的确认、失败或未知执行状态。 */
 async function batchDeleteResources(
   client: WordPressClient,
-  input: ResourceDeleteToolInput & { jsonFile: string }
+  input: ResourceDeleteToolInput & { jsonFile: string },
 ): Promise<ResourceBatchResult> {
   const inputItems = await readBatchDeleteItems(input.jsonFile);
   const ids = inputItems.map((item) => item.id);
@@ -905,9 +1035,10 @@ async function batchDeleteResources(
     id,
     request: {
       method: "DELETE",
-      path: `wp/v2/${config.route}/${id}`, query: { force, _fields: "id,status,deleted,previous.id" },
-      body: {}
-    }
+      path: `wp/v2/${config.route}/${id}`,
+      query: { force, _fields: "id,status,deleted,previous.id" },
+      body: {},
+    },
   }));
   const outcomes = await executeWordPressBatch(client, entries, "Resource batch delete", (body, entry) => {
     const previous = isRecord(body.previous) ? body.previous : {};
@@ -917,7 +1048,12 @@ async function batchDeleteResources(
   const items: ResourceBatchItemResult[] = outcomes.map(({ entry, state, response }) => {
     const base = { index: entry.index, id: entry.id };
     if (state === "succeeded") return { ...base, success: true };
-    if (state === "failed") return { ...base, success: false, error: normalizeWordPressBatchError(response!, "WordPress batch resource delete failed.") };
+    if (state === "failed")
+      return {
+        ...base,
+        success: false,
+        error: normalizeWordPressBatchError(response!, "WordPress batch resource delete failed."),
+      };
     return { ...base, success: null, state };
   });
   return summarizeResourceBatch(input.target, items);
@@ -926,7 +1062,7 @@ async function batchDeleteResources(
 /** 根据 id 或 jsonFile 将统一删除工具分派到单条或批量实现。 */
 export async function deleteResources(
   client: WordPressClient,
-  input: ResourceDeleteToolInput
+  input: ResourceDeleteToolInput,
 ): Promise<WordPressResourceEntity | MutationReceipt | ResourceBatchResult> {
   const hasSingle = input.id !== undefined;
   const hasBatch = input.jsonFile !== undefined;
@@ -936,7 +1072,7 @@ export async function deleteResources(
       target: input.target,
       id: input.id as number,
       force: input.force,
-      detail: input.detail
+      detail: input.detail,
     });
   }
   if (input.detail !== undefined) throw new Error("detail is supported only for single resource deletion.");
@@ -945,11 +1081,19 @@ export async function deleteResources(
 
 /** 按互斥执行状态计数，未知或未执行条目不混入失败数。 */
 function summarizeResourceBatch(target: ResourceTarget, items: ResourceBatchItemResult[]): ResourceBatchResult {
-  return { target, total: items.length,
+  return {
+    target,
+    total: items.length,
     succeeded: items.filter((item) => item.success === true).length,
     failed: items.filter((item) => item.success === false).length,
     unknown: items.filter((item) => item.state === "unknown").length,
     notExecuted: items.filter((item) => item.state === "not_executed").length,
-    ...(items.some((item) => item.state === "unknown") ? { recovery: "Unknown entries may have been applied; repeating them can duplicate effects. not_executed entries were not sent." } : {}),
-    items };
+    ...(items.some((item) => item.state === "unknown")
+      ? {
+          recovery:
+            "Unknown entries may have been applied; repeating them can duplicate effects. not_executed entries were not sent.",
+        }
+      : {}),
+    items,
+  };
 }

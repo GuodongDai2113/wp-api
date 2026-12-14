@@ -28,12 +28,9 @@ export function serializeRequestBody(
   format?: "json" | "raw",
 ): SerializedBody {
   if (value === undefined) return { headers: initialHeaders };
-  if (format !== undefined && format !== "json" && format !== "raw")
-    throw new TypeError("Invalid body format.");
-  if (format !== "json" && isNativeBody(value))
-    return { body: value, headers: initialHeaders };
-  if (format === "raw")
-    throw new TypeError("Raw body must be a native BodyInit value.");
+  if (format !== undefined && format !== "json" && format !== "raw") throw new TypeError("Invalid body format.");
+  if (format !== "json" && isNativeBody(value)) return { body: value, headers: initialHeaders };
+  if (format === "raw") throw new TypeError("Raw body must be a native BodyInit value.");
 
   const headers = hasHeader(initialHeaders, "content-type")
     ? initialHeaders
@@ -42,13 +39,9 @@ export function serializeRequestBody(
       });
   try {
     const body = JSON.stringify(value);
-    if (body === undefined)
-      throw new TypeError("Request body cannot be serialized.");
+    if (body === undefined) throw new TypeError("Request body cannot be serialized.");
     return { body, headers };
   } catch (error) {
-    throw new TypeError(
-      "Request body must be JSON serializable or a native BodyInit value.",
-      { cause: error },
-    );
+    throw new TypeError("Request body must be JSON serializable or a native BodyInit value.", { cause: error });
   }
 }

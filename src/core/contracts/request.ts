@@ -1,14 +1,7 @@
 import type { ResponseType } from "./response.js";
 
 /** 底层 HTTP 传输支持的方法。 */
-export type HttpMethod =
-  | "GET"
-  | "POST"
-  | "PUT"
-  | "PATCH"
-  | "DELETE"
-  | "HEAD"
-  | "OPTIONS";
+export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
 
 /** 查询参数允许使用的基本值。 */
 export type QueryPrimitive = string | number | boolean | null | undefined;

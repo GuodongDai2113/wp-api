@@ -107,7 +107,7 @@ function readStringArray(value: unknown): string[] {
 /** 将 WordPress REST 根索引压缩为可筛选、可分页的轻量路由目录。 */
 export function summarizeApiRouteIndex(
   data: unknown,
-  input: Pick<ApiRouteInput, "search" | "offset" | "limit">
+  input: Pick<ApiRouteInput, "search" | "offset" | "limit">,
 ): ApiRouteIndexSummary {
   const root = isRecord(data) ? data : {};
   const namespaces = Array.isArray(root.namespaces)
@@ -129,14 +129,15 @@ export function summarizeApiRouteIndex(
   const matchingRoutes = Object.entries(routes)
     .map(([path, definition]): ApiRouteSummary => ({
       path,
-      namespace: isRecord(definition) && typeof definition.namespace === "string"
-        ? definition.namespace
-        : null,
-      methods: collectRouteMethods(definition)
+      namespace: isRecord(definition) && typeof definition.namespace === "string" ? definition.namespace : null,
+      methods: collectRouteMethods(definition),
     }))
-    .filter((route) => search === ""
-      || route.path.toLowerCase().includes(search)
-      || route.namespace?.toLowerCase().includes(search) === true)
+    .filter(
+      (route) =>
+        search === "" ||
+        route.path.toLowerCase().includes(search) ||
+        route.namespace?.toLowerCase().includes(search) === true,
+    )
     .sort((left, right) => left.path.localeCompare(right.path));
 
   return {
@@ -145,7 +146,7 @@ export function summarizeApiRouteIndex(
     total: matchingRoutes.length,
     offset,
     limit,
-    hasMore: offset + limit < matchingRoutes.length
+    hasMore: offset + limit < matchingRoutes.length,
   };
 }
 
@@ -157,16 +158,20 @@ export function normalizeRestApiDomain(domain: unknown): string {
 
   const candidate = domain.trim().toLowerCase();
   if (
-    candidate.length > 253
-    || candidate.includes(":")
-    || candidate.includes("/")
-    || candidate.includes("?")
-    || candidate.includes("#")
-    || candidate.includes("@")
-    || candidate.includes("\\")
-    || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*\.?$/.test(candidate)
+    candidate.length > 253 ||
+    candidate.includes(":") ||
+    candidate.includes("/") ||
+    candidate.includes("?") ||
+    candidate.includes("#") ||
+    candidate.includes("@") ||
+    candidate.includes("\\") ||
+    !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*\.?$/.test(
+      candidate,
+    )
   ) {
-    throw new TypeError("domain must be a bare hostname without a protocol, port, credentials, path, query, or fragment.");
+    throw new TypeError(
+      "domain must be a bare hostname without a protocol, port, credentials, path, query, or fragment.",
+    );
   }
   return candidate.replace(/\.$/, "");
 }
@@ -182,14 +187,16 @@ export function normalizeApiRoutePath(apiPath: unknown): string {
 
   let normalized = apiPath.trim().replace(/^\/+|\/+$/g, "");
   if (
-    normalized === ""
-    || normalized.includes("%")
-    || normalized.includes("?")
-    || normalized.includes("#")
-    || normalized.includes("\\")
-    || normalized.split("/").some((segment) => segment === "." || segment === "..")
+    normalized === "" ||
+    normalized.includes("%") ||
+    normalized.includes("?") ||
+    normalized.includes("#") ||
+    normalized.includes("\\") ||
+    normalized.split("/").some((segment) => segment === "." || segment === "..")
   ) {
-    throw new TypeError("apiPath must be a safe unencoded REST path without a query, fragment, backslash, or dot segment.");
+    throw new TypeError(
+      "apiPath must be a safe unencoded REST path without a query, fragment, backslash, or dot segment.",
+    );
   }
   if (normalized === "wp-json") {
     return "";
@@ -217,21 +224,32 @@ function validateDisclosureInput(input: ApiRouteInput, requestPath: string): voi
   if (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || input.limit < 1)) {
     throw new TypeError("limit must be a positive safe integer when provided.");
   }
-  if (input.section === "routes" && requestPath !== ""
-    || (input.section === "arguments" || input.section === "fields") && requestPath === "") {
+  if (
+    (input.section === "routes" && requestPath !== "") ||
+    ((input.section === "arguments" || input.section === "fields") && requestPath === "")
+  ) {
     throw new TypeError("routes requires the root index; arguments and fields require a specific apiPath.");
   }
-  if (input.httpMethod !== undefined && (input.section !== "arguments"
-    || typeof input.httpMethod !== "string" || !/^[A-Za-z]+$/.test(input.httpMethod))) {
+  if (
+    input.httpMethod !== undefined &&
+    (input.section !== "arguments" || typeof input.httpMethod !== "string" || !/^[A-Za-z]+$/.test(input.httpMethod))
+  ) {
     throw new TypeError("httpMethod requires section arguments and an HTTP method such as POST.");
   }
-  if (input.names !== undefined && ((input.section !== "arguments" && input.section !== "fields")
-    || !Array.isArray(input.names) || input.names.length === 0
-    || input.names.some((name) => typeof name !== "string" || name.trim() === ""))) {
+  if (
+    input.names !== undefined &&
+    ((input.section !== "arguments" && input.section !== "fields") ||
+      !Array.isArray(input.names) ||
+      input.names.length === 0 ||
+      input.names.some((name) => typeof name !== "string" || name.trim() === ""))
+  ) {
     throw new TypeError("names requires section arguments or fields and one or more non-blank exact names.");
   }
-  if (requestPath !== "" && input.section === undefined
-    && (input.search !== undefined || input.offset !== undefined || input.limit !== undefined)) {
+  if (
+    requestPath !== "" &&
+    input.section === undefined &&
+    (input.search !== undefined || input.offset !== undefined || input.limit !== undefined)
+  ) {
     throw new TypeError("Select section arguments or fields before filtering or paging a specific apiPath.");
   }
 }
@@ -242,15 +260,21 @@ function selectApiDefinitions(data: unknown, input: ApiRouteInput): unknown {
   const responseSchema = isRecord(root.schema) ? root.schema : {};
   const endpoints = Array.isArray(root.endpoints) ? root.endpoints.filter(isRecord) : [];
   const httpMethod = input.httpMethod?.toUpperCase();
-  const entries = input.section === "fields"
-    ? Object.entries(isRecord(responseSchema.properties) ? responseSchema.properties : {})
-      .map(([name, definition]) => ({ name, methods: [] as string[], definition }))
-    : endpoints.flatMap((endpoint) => {
-      const methods = readStringArray(endpoint.methods);
-      return httpMethod && !methods.includes(httpMethod) ? []
-        : Object.entries(isRecord(endpoint.args) ? endpoint.args : {})
-          .map(([name, definition]) => ({ name, methods, definition }));
-    });
+  const entries =
+    input.section === "fields"
+      ? Object.entries(isRecord(responseSchema.properties) ? responseSchema.properties : {}).map(
+          ([name, definition]) => ({ name, methods: [] as string[], definition }),
+        )
+      : endpoints.flatMap((endpoint) => {
+          const methods = readStringArray(endpoint.methods);
+          return httpMethod && !methods.includes(httpMethod)
+            ? []
+            : Object.entries(isRecord(endpoint.args) ? endpoint.args : {}).map(([name, definition]) => ({
+                name,
+                methods,
+                definition,
+              }));
+        });
   if (httpMethod && !endpoints.some((endpoint) => readStringArray(endpoint.methods).includes(httpMethod))) {
     throw new TypeError(`No endpoint defines HTTP method ${httpMethod}.`);
   }
@@ -259,8 +283,9 @@ function selectApiDefinitions(data: unknown, input: ApiRouteInput): unknown {
     throw new TypeError(`Unknown ${input.section} names: ${missing.join(", ")}.`);
   }
   const search = input.search?.trim().toLowerCase() ?? "";
-  const matching = entries.filter((entry) => (!input.names || input.names.includes(entry.name))
-    && entry.name.toLowerCase().includes(search));
+  const matching = entries.filter(
+    (entry) => (!input.names || input.names.includes(entry.name)) && entry.name.toLowerCase().includes(search),
+  );
   const offset = input.offset ?? 0;
   const limit = input.limit ?? 20;
   return {
@@ -268,24 +293,36 @@ function selectApiDefinitions(data: unknown, input: ApiRouteInput): unknown {
     items: matching.slice(offset, offset + limit).map((entry) => ({
       name: entry.name,
       ...(input.section === "arguments" ? { methods: entry.methods } : {}),
-      ...(input.detail === "full" ? { definition: entry.definition } : summarizeDefinition(entry.definition))
+      ...(input.detail === "full" ? { definition: entry.definition } : summarizeDefinition(entry.definition)),
     })),
     total: matching.length,
     offset,
     limit,
-    hasMore: offset + limit < matching.length
+    hasMore: offset + limit < matching.length,
   };
 }
 
 /** 提取参数和响应字段的主要约束，不展开嵌套对象或数组定义。 */
 function summarizeDefinition(value: unknown): Record<string, unknown> {
   if (!isRecord(value)) return {};
-  const keys = ["type", "description", "required", "readonly", "format", "context", "minimum", "maximum", "minLength", "maxLength", "pattern"];
+  const keys = [
+    "type",
+    "description",
+    "required",
+    "readonly",
+    "format",
+    "context",
+    "minimum",
+    "maximum",
+    "minLength",
+    "maxLength",
+    "pattern",
+  ];
   return {
     ...Object.fromEntries(keys.filter((key) => Object.hasOwn(value, key)).map((key) => [key, value[key]])),
     ...(Array.isArray(value.enum) ? { enum: value.enum.slice(0, 20), enumCount: value.enum.length } : {}),
     ...(isRecord(value.properties) ? { propertyCount: Object.keys(value.properties).length } : {}),
-    ...(isRecord(value.items) ? { itemType: value.items.type } : {})
+    ...(isRecord(value.items) ? { itemType: value.items.type } : {}),
   };
 }
 
@@ -293,13 +330,21 @@ function summarizeDefinition(value: unknown): Record<string, unknown> {
 function describeApiOverview(data: unknown, input: ApiRouteInput, requestPath: string): unknown {
   const root = isRecord(data) ? data : {};
   if (requestPath === "") {
-    if (input.section === "routes" || input.search !== undefined || input.offset !== undefined || input.limit !== undefined) {
-      const { namespaces: _namespaces, ...directory } = summarizeApiRouteIndex(data, { ...input, limit: input.limit ?? 20 });
+    if (
+      input.section === "routes" ||
+      input.search !== undefined ||
+      input.offset !== undefined ||
+      input.limit !== undefined
+    ) {
+      const { namespaces: _namespaces, ...directory } = summarizeApiRouteIndex(data, {
+        ...input,
+        limit: input.limit ?? 20,
+      });
       return directory;
     }
     return {
       namespaces: readStringArray(root.namespaces),
-      routeCount: isRecord(root.routes) ? Object.keys(root.routes).length : 0
+      routeCount: isRecord(root.routes) ? Object.keys(root.routes).length : 0,
     };
   }
   const endpoints = Array.isArray(root.endpoints) ? root.endpoints.filter(isRecord) : [];
@@ -309,32 +354,40 @@ function describeApiOverview(data: unknown, input: ApiRouteInput, requestPath: s
     methods: [...new Set([...readStringArray(root.methods), ...collectRouteMethods(root)])].sort(),
     endpoints: endpoints.map((endpoint) => ({
       methods: readStringArray(endpoint.methods),
-      argumentCount: isRecord(endpoint.args) ? Object.keys(endpoint.args).length : 0
+      argumentCount: isRecord(endpoint.args) ? Object.keys(endpoint.args).length : 0,
     })),
-    fieldCount: isRecord(responseSchema.properties) ? Object.keys(responseSchema.properties).length : 0
+    fieldCount: isRecord(responseSchema.properties) ? Object.keys(responseSchema.properties).length : 0,
   };
 }
 
 /** 实时读取匿名或认证 REST 元数据，在 MCP 内完成筛选、摘要及嵌套定义提取。 */
-export async function getApiRoute(
-  client: WordPressClient,
-  input: ApiRouteInput
-): Promise<ApiRouteResult> {
+export async function getApiRoute(client: WordPressClient, input: ApiRouteInput): Promise<ApiRouteResult> {
   const authenticated = input.client !== undefined;
   const domain = authenticated ? new URL(client.siteUrl).hostname : normalizeRestApiDomain(input.domain);
   const requestPath = normalizeApiRoutePath(input.apiPath);
   validateDisclosureInput(input, requestPath);
-  if (input.propertyPath !== undefined && (!Array.isArray(input.propertyPath) || input.propertyPath.length < 1 || input.propertyPath.length > 20
-    || input.propertyPath.some((key) => typeof key !== "string" || !key || ["__proto__", "constructor", "prototype"].includes(key))
-    || input.names?.length !== 1 || input.detail !== "full" || !["fields", "arguments"].includes(input.section ?? ""))) {
-    throw new TypeError("propertyPath requires one name, fields/arguments and detail=full; use 1 to 20 safe property names.");
+  if (
+    input.propertyPath !== undefined &&
+    (!Array.isArray(input.propertyPath) ||
+      input.propertyPath.length < 1 ||
+      input.propertyPath.length > 20 ||
+      input.propertyPath.some(
+        (key) => typeof key !== "string" || !key || ["__proto__", "constructor", "prototype"].includes(key),
+      ) ||
+      input.names?.length !== 1 ||
+      input.detail !== "full" ||
+      !["fields", "arguments"].includes(input.section ?? ""))
+  ) {
+    throw new TypeError(
+      "propertyPath requires one name, fields/arguments and detail=full; use 1 to 20 safe property names.",
+    );
   }
   const apiPath = requestPath === "" ? "wp-json" : `wp-json/${requestPath}`;
   const method = requestPath === "" ? "GET" : "OPTIONS";
   const response = await client.request<unknown>({
     path: requestPath,
     authenticated,
-    method
+    method,
   });
   const detail = input.detail ?? "overview";
   const selected = input.section === "arguments" || input.section === "fields";
@@ -345,10 +398,13 @@ export async function getApiRoute(
     url: `${client.siteUrl}/${apiPath}${requestPath === "" ? "/" : ""}`,
     method,
     detail,
-    schema: selected ? selectNestedDefinitions(selectApiDefinitions(response.data, input), input.propertyPath)
-      : input.section === "routes" ? describeApiOverview(response.data, input, requestPath)
-      : detail === "overview" ? describeApiOverview(response.data, input, requestPath)
-      : response.data
+    schema: selected
+      ? selectNestedDefinitions(selectApiDefinitions(response.data, input), input.propertyPath)
+      : input.section === "routes"
+        ? describeApiOverview(response.data, input, requestPath)
+        : detail === "overview"
+          ? describeApiOverview(response.data, input, requestPath)
+          : response.data,
   };
 }
 
@@ -356,24 +412,28 @@ export async function getApiRoute(
 function selectNestedDefinitions(selection: unknown, path: string[] | undefined): unknown {
   if (!path) return selection;
   const result = selection as { items: Array<{ definition: unknown }> };
-  if (result.items.length !== 1) throw new TypeError("propertyPath must select exactly one definition; remove conflicting filters or pagination.");
-  return { ...result, items: result.items.map((entry) => {
-    let definition = entry.definition;
-    const ancestors: Record<string, unknown>[] = [];
-    for (const key of path) {
-      if (!isRecord(definition)) throw new TypeError("Invalid nested definition.");
-      const { properties: _properties, items, ...constraints } = definition;
-      ancestors.push(constraints);
-      if (definition.type === "array") {
-        if (!isRecord(items)) throw new TypeError("Array schema has no object items.");
-        const { properties: _itemProperties, ...itemConstraints } = items;
-        ancestors.push(itemConstraints);
-        definition = items;
+  if (result.items.length !== 1)
+    throw new TypeError("propertyPath must select exactly one definition; remove conflicting filters or pagination.");
+  return {
+    ...result,
+    items: result.items.map((entry) => {
+      let definition = entry.definition;
+      const ancestors: Record<string, unknown>[] = [];
+      for (const key of path) {
+        if (!isRecord(definition)) throw new TypeError("Invalid nested definition.");
+        const { properties: _properties, items, ...constraints } = definition;
+        ancestors.push(constraints);
+        if (definition.type === "array") {
+          if (!isRecord(items)) throw new TypeError("Array schema has no object items.");
+          const { properties: _itemProperties, ...itemConstraints } = items;
+          ancestors.push(itemConstraints);
+          definition = items;
+        }
+        const properties = isRecord(definition) && isRecord(definition.properties) ? definition.properties : {};
+        if (!Object.hasOwn(properties, key)) throw new TypeError(`Unknown nested property: ${key}.`);
+        definition = properties[key];
       }
-      const properties = isRecord(definition) && isRecord(definition.properties) ? definition.properties : {};
-      if (!Object.hasOwn(properties, key)) throw new TypeError(`Unknown nested property: ${key}.`);
-      definition = properties[key];
-    }
-    return { ...entry, propertyPath: path, ancestors, definition };
-  }) };
+      return { ...entry, propertyPath: path, ancestors, definition };
+    }),
+  };
 }

@@ -1,9 +1,4 @@
-import type {
-  CommunicationOptions,
-  NormalizedRequest,
-  HttpMethod,
-  RestRequest,
-} from "../contracts/request.js";
+import type { CommunicationOptions, NormalizedRequest, HttpMethod, RestRequest } from "../contracts/request.js";
 import { HttpTransport } from "../transport/http.js";
 import { executeWithRetry } from "../transport/retry.js";
 import type { RestResponse } from "../contracts/response.js";
@@ -36,18 +31,11 @@ export class RequestDispatcher {
   }
 
   /** 执行一个规范化请求，并返回解析后的统一响应。 */
-  async dispatch<TData = unknown>(
-    request: NormalizedRequest,
-  ): Promise<RestResponse<TData>> {
+  async dispatch<TData = unknown>(request: NormalizedRequest): Promise<RestResponse<TData>> {
     return executeWithRetry(
       async () =>
         this.transport.send(request, (response, signal) =>
-          parseResponse<TData>(
-            response,
-            request.maxResponseBytes,
-            signal,
-            request.responseType,
-          ),
+          parseResponse<TData>(response, request.maxResponseBytes, signal, request.responseType),
         ),
       {
         attempts: request.retryAttempts,
@@ -80,9 +68,7 @@ function isReadMethod(method: HttpMethod): boolean {
 /** 校验请求级数值选项是否为指定范围内的安全整数。 */
 function assertInteger(name: string, value: number, minimum: number): void {
   if (!Number.isSafeInteger(value) || value < minimum) {
-    throw new TypeError(
-      `${name} must be an integer greater than or equal to ${minimum}.`,
-    );
+    throw new TypeError(`${name} must be an integer greater than or equal to ${minimum}.`);
   }
 }
 
@@ -91,18 +77,11 @@ export function normalizeRequest<TBody>(
   request: RestRequest<TBody>,
   options: RequestBuilderOptions,
 ): NormalizedRequest {
-  if (
-    request.responseType !== undefined &&
-    !["auto", "json", "text", "bytes"].includes(request.responseType)
-  ) {
+  if (request.responseType !== undefined && !["auto", "json", "text", "bytes"].includes(request.responseType)) {
     throw new TypeError("Invalid response type.");
   }
   const method = request.method.toUpperCase() as HttpMethod;
-  if (
-    !["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"].includes(
-      method,
-    )
-  ) {
+  if (!["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"].includes(method)) {
     throw new TypeError("Unsupported HTTP method.");
   }
   if ((method === "GET" || method === "HEAD") && request.body !== undefined) {
@@ -110,9 +89,7 @@ export function normalizeRequest<TBody>(
   }
 
   const timeoutMs = request.timeoutMs ?? options.communication.requestTimeoutMs;
-  const retryAttempts =
-    request.retryAttempts ??
-    (isReadMethod(method) ? options.communication.retryAttempts : 0);
+  const retryAttempts = request.retryAttempts ?? (isReadMethod(method) ? options.communication.retryAttempts : 0);
   const maxResponseBytes = request.maxResponseBytes ?? options.maxResponseBytes;
   assertInteger("Request timeout", timeoutMs, 1);
   assertInteger("Retry attempts", retryAttempts, 0);
@@ -120,15 +97,9 @@ export function normalizeRequest<TBody>(
 
   const initialHeaders = mergeHeaders(options.defaultHeaders, request.headers);
   if (hasHeader(initialHeaders, "authorization")) {
-    throw new TypeError(
-      "Authorization header must be configured on the WordPress REST client.",
-    );
+    throw new TypeError("Authorization header must be configured on the WordPress REST client.");
   }
-  const serialized = serializeRequestBody(
-    request.body,
-    initialHeaders,
-    request.bodyFormat,
-  );
+  const serialized = serializeRequestBody(request.body, initialHeaders, request.bodyFormat);
   if (serialized.body instanceof ReadableStream && retryAttempts > 0) {
     throw new TypeError("Streaming request bodies cannot be retried.");
   }

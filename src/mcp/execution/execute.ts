@@ -22,8 +22,11 @@ async function executeScopedTool(toolName: WpApiToolName, input: WpApiToolInput,
     throw new TypeError("detail must be overview or full.");
   }
   if (input.fields !== undefined) {
-    if (!["wp_resource_query", "wp_media_query"].includes(toolName)
-      || !["get", "list"].includes(String(input.operation)) || input.exportOnly === true) {
+    if (
+      !["wp_resource_query", "wp_media_query"].includes(toolName) ||
+      !["get", "list"].includes(String(input.operation)) ||
+      input.exportOnly === true
+    ) {
       throw new TypeError("fields requires resource/media get or list with an inline result.");
     }
     resolveProjection({ fields: input.fields as string[] }, [], "full");
@@ -47,8 +50,16 @@ async function executeScopedTool(toolName: WpApiToolName, input: WpApiToolInput,
 }
 
 /** 在当前拓展启用范围内执行工具，隔离并发服务的资源与模式 Hook。 */
-export function executeWpApiTool(toolName: WpApiToolName, input: WpApiToolInput = {}, context: WpApiToolContext = {}): Promise<unknown> {
+export function executeWpApiTool(
+  toolName: WpApiToolName,
+  input: WpApiToolInput = {},
+  context: WpApiToolContext = {},
+): Promise<unknown> {
   validateExtensions(context.extensions);
   const extensions = context.extensions === undefined ? undefined : [...context.extensions];
-  return withExtensionScope(extensions, name => isToolEnabled(name, extensions), () => executeScopedTool(toolName, input, { ...context, extensions }));
+  return withExtensionScope(
+    extensions,
+    (name) => isToolEnabled(name, extensions),
+    () => executeScopedTool(toolName, input, { ...context, extensions }),
+  );
 }

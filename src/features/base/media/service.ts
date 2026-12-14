@@ -45,8 +45,13 @@ export function validateMediaBatchImport(input: MediaBatchImportInput): void {
     throw new TypeError("Media import items must contain 1 to 100 entries.");
   }
   for (const item of input.items) {
-    if (!item || typeof item !== "object" || Array.isArray(item)
-      || typeof item.filePath !== "string" || !item.filePath.trim()) {
+    if (
+      !item ||
+      typeof item !== "object" ||
+      Array.isArray(item) ||
+      typeof item.filePath !== "string" ||
+      !item.filePath.trim()
+    ) {
       throw new TypeError("Each media import item requires a non-blank filePath.");
     }
     for (const [key, value] of Object.entries(item)) {
@@ -62,7 +67,10 @@ export function validateMediaBatchImport(input: MediaBatchImportInput): void {
 }
 
 /** 顺序导入媒体，复用单文件上传与失败清理；单项失败后继续，不自动重试写入。 */
-export async function batchImportMedia(client: WordPressClient, input: MediaBatchImportInput): Promise<MediaBatchImportResult> {
+export async function batchImportMedia(
+  client: WordPressClient,
+  input: MediaBatchImportInput,
+): Promise<MediaBatchImportResult> {
   validateMediaBatchImport(input);
   const items: MediaImportItemResult[] = [];
   for (const [index, item] of input.items.entries()) {
@@ -71,14 +79,28 @@ export async function batchImportMedia(client: WordPressClient, input: MediaBatc
       assertPositiveId(media.id, "Uploaded media id");
       items.push({ index, filePath: item.filePath, success: true, id: media.id, source_url: media.source_url });
     } catch (error) {
-      items.push({ index, filePath: item.filePath, success: false,
-        error: (error instanceof Error ? error.message : "Media import failed.") });
+      items.push({
+        index,
+        filePath: item.filePath,
+        success: false,
+        error: error instanceof Error ? error.message : "Media import failed.",
+      });
     }
   }
   const succeeded = items.filter((item) => item.success).length;
   const failed = items.length - succeeded;
-  return { total: items.length, succeeded, failed, items,
-    ...(failed ? { recovery: "Failed items may have left attachments after timeouts or incomplete cleanup; successful items are already imported." } : {}) };
+  return {
+    total: items.length,
+    succeeded,
+    failed,
+    items,
+    ...(failed
+      ? {
+          recovery:
+            "Failed items may have left attachments after timeouts or incomplete cleanup; successful items are already imported.",
+        }
+      : {}),
+  };
 }
 
 /** 媒体列表的分页与筛选条件。 */
@@ -156,7 +178,7 @@ export type MediaQueryInput = MediaListInput & {
 };
 
 /** 媒体批量更新中的单个条目。 */
-export interface MediaBatchUpdateItem extends MediaUpdateInput {}
+export type MediaBatchUpdateItem = MediaUpdateInput;
 
 /** 统一媒体更新工具的输入，支持单条参数或批量 items，二者互斥。 */
 export interface MediaUpdateToolInput {
@@ -212,7 +234,10 @@ function assertMediaParent(value: unknown): void {
 }
 
 /** 分页读取媒体库，保留 WordPress 返回的实体及分页信息。 */
-export async function listMedia(client: WordPressClient, input: MediaListInput): Promise<ListResult<MediaUploadPayload>> {
+export async function listMedia(
+  client: WordPressClient,
+  input: MediaListInput,
+): Promise<ListResult<MediaUploadPayload>> {
   const fields = resolveProjection({ fields: input.fields }, [], "full");
   if (input.page !== undefined) assertPositiveId(input.page, "Media page");
   assertPerPage(input.perPage);
@@ -223,23 +248,27 @@ export async function listMedia(client: WordPressClient, input: MediaListInput):
     throw new TypeError("Unsupported mediaType.");
   }
   for (const value of [input.search, input.mimeType]) {
-    if (value !== undefined && typeof value !== "string") throw new TypeError("Media search and mimeType must be strings.");
+    if (value !== undefined && typeof value !== "string")
+      throw new TypeError("Media search and mimeType must be strings.");
   }
-  return client.request<MediaUploadPayload[]>({
-    method: "GET",
-    path: "wp/v2/media",
-    query: {
-      _fields: toRestFields(fields),
-      page: input.page ?? 1,
-      per_page: input.perPage ?? 20,
-      search: input.search,
-      include: input.include?.join(","),
-      exclude: input.exclude?.join(","),
-      parent: input.parent,
-      media_type: input.mediaType,
-      mime_type: input.mimeType,
-    }
-  }).then(toListResult).then((result) => ({ ...result, items: result.items.map((item) => projectResource(item, fields)) }));
+  return client
+    .request<MediaUploadPayload[]>({
+      method: "GET",
+      path: "wp/v2/media",
+      query: {
+        _fields: toRestFields(fields),
+        page: input.page ?? 1,
+        per_page: input.perPage ?? 20,
+        search: input.search,
+        include: input.include?.join(","),
+        exclude: input.exclude?.join(","),
+        parent: input.parent,
+        media_type: input.mediaType,
+        mime_type: input.mimeType,
+      },
+    })
+    .then(toListResult)
+    .then((result) => ({ ...result, items: result.items.map((item) => projectResource(item, fields)) }));
 }
 
 /** 按附件 ID 读取媒体；仅显式 edit 时请求可编辑原始字段。 */
@@ -249,11 +278,13 @@ export async function getMedia(client: WordPressClient, input: MediaGetInput): P
   if (input.context !== undefined && input.context !== "view" && input.context !== "edit") {
     throw new TypeError("Media context must be view or edit.");
   }
-  return client.request<MediaUploadPayload>({
-    method: "GET",
-    path: `wp/v2/media/${input.mediaId}`,
-    query: { context: input.context ?? "view", _fields: toRestFields(fields) }
-  }).then((response) => projectResource(response.data, fields));
+  return client
+    .request<MediaUploadPayload>({
+      method: "GET",
+      path: `wp/v2/media/${input.mediaId}`,
+      query: { context: input.context ?? "view", _fields: toRestFields(fields) },
+    })
+    .then((response) => projectResource(response.data, fields));
 }
 
 /** 更新附件元数据，保留显式清空值，拒绝空更新及无法识别的字段。 */
@@ -273,33 +304,50 @@ export async function updateMedia(client: WordPressClient, input: MediaUpdateInp
     body[key === "altText" ? "alt_text" : key] = value;
   }
   if (Object.keys(body).length === 0) throw new TypeError("Media update requires at least one data field.");
-  return client.request<MediaUploadPayload>({
-    method: "POST",
-    path: `wp/v2/media/${input.mediaId}`,
-    body
-  }).then((response) => response.data);
+  return client
+    .request<MediaUploadPayload>({
+      method: "POST",
+      path: `wp/v2/media/${input.mediaId}`,
+      body,
+    })
+    .then((response) => response.data);
 }
 
 /** 永久删除附件及关联文件，不把未显式确认的请求升级为强制删除。 */
 export async function deleteMedia(client: WordPressClient, input: MediaDeleteInput): Promise<unknown> {
   assertPositiveId(input.mediaId, "Media id");
-  if (input.force !== true) throw new TypeError("Media deletion requires force: true and permanently deletes the attachment and files.");
-  return client.request<unknown>({
-    method: "DELETE",
-    path: `wp/v2/media/${input.mediaId}`,
-    query: { force: true }
-  }).then((response) => response.data);
+  if (input.force !== true)
+    throw new TypeError("Media deletion requires force: true and permanently deletes the attachment and files.");
+  return client
+    .request<unknown>({
+      method: "DELETE",
+      path: `wp/v2/media/${input.mediaId}`,
+      query: { force: true },
+    })
+    .then((response) => response.data);
 }
 
 /** 根据 operation 统一执行媒体列表查询或单条读取。 */
 export async function queryMedia(client: WordPressClient, input: MediaQueryInput): Promise<unknown> {
   if (input.operation === "list") {
-    if (input.mediaId !== undefined || input.context !== undefined) throw new TypeError("Media list does not accept mediaId or context.");
+    if (input.mediaId !== undefined || input.context !== undefined)
+      throw new TypeError("Media list does not accept mediaId or context.");
     return listMedia(client, input);
   }
   if (input.operation === "get") {
     if (input.mediaId === undefined) throw new TypeError("mediaId is required for media get.");
-    if ([input.page, input.perPage, input.search, input.include, input.exclude, input.parent, input.mediaType, input.mimeType].some((value) => value !== undefined)) {
+    if (
+      [
+        input.page,
+        input.perPage,
+        input.search,
+        input.include,
+        input.exclude,
+        input.parent,
+        input.mediaType,
+        input.mimeType,
+      ].some((value) => value !== undefined)
+    ) {
       throw new TypeError("Media get accepts only mediaId and context query fields.");
     }
     return getMedia(client, { mediaId: input.mediaId, context: input.context, fields: input.fields });
@@ -313,7 +361,8 @@ export async function updateMediaItems(client: WordPressClient, input: MediaUpda
   const hasBatch = input.items !== undefined;
   if (hasSingle === hasBatch) throw new TypeError("Provide either mediaId with data or items.");
   if (hasSingle) {
-    if (input.mediaId === undefined || input.data === undefined) throw new TypeError("Single media update requires mediaId and data.");
+    if (input.mediaId === undefined || input.data === undefined)
+      throw new TypeError("Single media update requires mediaId and data.");
     return updateMedia(client, { mediaId: input.mediaId, data: input.data });
   }
   if (!Array.isArray(input.items) || input.items.length < 1 || input.items.length > 100) {
@@ -324,7 +373,12 @@ export async function updateMediaItems(client: WordPressClient, input: MediaUpda
     try {
       items.push({ index, id: item.mediaId, success: true, result: await updateMedia(client, item) });
     } catch (error) {
-      items.push({ index, id: item.mediaId, success: false, error: (error instanceof Error ? error.message : "Media update failed.") });
+      items.push({
+        index,
+        id: item.mediaId,
+        success: false,
+        error: error instanceof Error ? error.message : "Media update failed.",
+      });
     }
   }
   const succeeded = items.filter((item) => item.success).length;
@@ -347,7 +401,12 @@ export async function deleteMediaItems(client: WordPressClient, input: MediaDele
     try {
       items.push({ index, id, success: true, result: await deleteMedia(client, { mediaId: id, force: true }) });
     } catch (error) {
-      items.push({ index, id, success: false, error: (error instanceof Error ? error.message : "Media deletion failed.") });
+      items.push({
+        index,
+        id,
+        success: false,
+        error: error instanceof Error ? error.message : "Media deletion failed.",
+      });
     }
   }
   const succeeded = items.filter((item) => item.success).length;
@@ -390,11 +449,12 @@ export interface MediaUploadPayload {
 }
 
 /** 从本地文件上传媒体，并把 MCP camelCase 元数据映射为 WordPress client 选项。 */
-export async function uploadMedia(
-  client: WordPressClient,
-  input: MediaUploadInput
-): Promise<MediaUploadPayload> {
-  const fields = resolveProjection({ detail: input.detail }, ["id", "source_url", "alt_text", "media_type", "mime_type", "post"], "overview");
+export async function uploadMedia(client: WordPressClient, input: MediaUploadInput): Promise<MediaUploadPayload> {
+  const fields = resolveProjection(
+    { detail: input.detail },
+    ["id", "source_url", "alt_text", "media_type", "mime_type", "post"],
+    "overview",
+  );
   if (!input.filePath) {
     throw new Error("Media filePath is required.");
   }

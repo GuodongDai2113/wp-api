@@ -1,21 +1,16 @@
-# Node
 node_modules/
-db.json
-.worktrees/
 build/
-build/bin/
+coverage/
+.eslintcache
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db
 docs/
-.wp-api-results/
 
-# 旧版本地明文 WordPress 凭据，禁止提交版本库。
-config/config.json
-*.plaintext-backup
-
-# 忽略历史环境文件，避免意外提交旧凭据。
 .env
 .env.*
-
-# 本机账号与加密密钥不得提交。
+!.env.example
 accounts.json
 accounts.key
 accounts.lock

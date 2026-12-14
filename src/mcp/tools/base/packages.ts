@@ -34,9 +34,9 @@ export const packagesTools = [
       /** 列表页码，从 1 开始。 */
       page: z.number().int().positive().optional(),
       /** 每页软件包数量，范围 1 至 100。 */
-      perPage: z.number().int().min(1).max(100).optional()
+      perPage: z.number().int().min(1).max(100).optional(),
     }),
     /** 调用对应的领域服务。 */
-    handler: remote(queryPackages)
-  }
+    handler: remote(queryPackages),
+  },
 ] as const satisfies readonly ToolDefinition[];

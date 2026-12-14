@@ -6,7 +6,7 @@ export type WpApiToolInput = Record<string, unknown>;
 /** 可注入的 WordPress 连接解析函数签名，包含客户端与业务上下文。 */
 export type ResolveWordPressClientImpl = (
   input: WordPressClientInput,
-  context?: WordPressClientContext
+  context?: WordPressClientContext,
 ) => Promise<WordPressClient>;
 
 /** 执行 MCP 工具时允许注入的运行上下文。 */

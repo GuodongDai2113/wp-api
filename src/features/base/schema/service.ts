@@ -9,13 +9,13 @@ const hookOwners = new Map<string, string | undefined>();
 export const WP_SCHEMA_NAMES: [string, ...string[]] = ["post", "page", "category", "menu", "settings", "media"];
 
 /** 可通过本地模式目录查询的模式名称联合类型。 */
-export type WpSchemaName = typeof WP_SCHEMA_NAMES[number];
+export type WpSchemaName = (typeof WP_SCHEMA_NAMES)[number];
 
 /** 本地模式定义可按需返回的片段名称。 */
 export const WP_SCHEMA_SECTIONS = ["write", "response", "example"] as const;
 
 /** 本地模式定义片段名称联合类型。 */
-export type WpSchemaSection = typeof WP_SCHEMA_SECTIONS[number];
+export type WpSchemaSection = (typeof WP_SCHEMA_SECTIONS)[number];
 
 /** 本地模式目录工具接收的输入。 */
 export interface SchemaQueryInput {
@@ -89,7 +89,7 @@ export function createContentResponseShape(): Record<string, unknown> {
     content: "{raw?:string, rendered:string, protected?:boolean}",
     excerpt: "{raw?:string, rendered:string, protected?:boolean}",
     featured_media: "integer; attachment ID",
-    meta: "object; fields registered by WordPress and active plugins"
+    meta: "object; fields registered by WordPress and active plugins",
   };
 }
 
@@ -105,7 +105,7 @@ export function createContentDataShape(): Record<string, unknown> {
     gutenberg: "boolean; convert resolved HTML to Gutenberg block markup",
     featuredMedia: "non-negative integer; 0 clears the featured image",
     meta: "object; only fields registered with show_in_rest are writable; do not combine with metaFile",
-    metaFile: "string; local JSON meta object; mutually exclusive with meta"
+    metaFile: "string; local JSON meta object; mutually exclusive with meta",
   };
 }
 
@@ -120,7 +120,7 @@ export function createTaxonomyResponseShape(): Record<string, unknown> {
     slug: "string",
     taxonomy: "string",
     parent: "integer; present for hierarchical taxonomies",
-    meta: "object; registered term meta fields"
+    meta: "object; registered term meta fields",
   };
 }
 
@@ -136,9 +136,9 @@ export function createTaxonomyWriteShape(resource: string): Record<string, unkno
       description: "string",
       parent: "non-negative integer; 0 removes the parent",
       meta: "object; only registered REST term meta fields are writable; do not combine with metaFile",
-      metaFile: "string; local JSON file containing the complete term meta object"
+      metaFile: "string; local JSON file containing the complete term meta object",
     },
-    force: "delete only; must be true because taxonomy terms have no trash"
+    force: "delete only; must be true because taxonomy terms have no trash",
   };
 }
 
@@ -154,20 +154,27 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
       title: "WordPress post",
       description: "WordPress posts with categories and registered meta.",
       remoteSchemaPath: "wp-json/wp/v2/posts",
-      mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_link_query", "wp_link_replace"],
+      mcpTools: [
+        "wp_resource_query",
+        "wp_resource_create",
+        "wp_resource_update",
+        "wp_resource_delete",
+        "wp_link_query",
+        "wp_link_replace",
+      ],
       writeShape: {
-        target: "{type:\"post\",resource:\"posts\"}",
+        target: '{type:"post",resource:"posts"}',
         id: "required positive integer for update/get/delete; omit for create",
         jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
         data: {
           ...contentData,
-          categories: "positive integer[]; [] clears all post categories"
-        }
+          categories: "positive integer[]; [] clears all post categories",
+        },
       },
       responseShape: {
         ...contentResponse,
         categories: "integer[]; post category term IDs",
-        tags: "integer[]; native post tag IDs"
+        tags: "integer[]; native post tag IDs",
       },
       example: {
         target: { type: "post", resource: "posts" },
@@ -177,32 +184,37 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
           content: "<p>Article body</p>",
           gutenberg: true,
           featuredMedia: 42,
-          categories: [3]
-        }
+          categories: [3],
+        },
       },
-      notes: [
-        "Raw title/content/excerpt require context=edit and edit permission. Plugin fields vary by site."
-      ]
+      notes: ["Raw title/content/excerpt require context=edit and edit permission. Plugin fields vary by site."],
     },
     page: {
       name: "page",
       title: "WordPress page",
       description: "WordPress pages with registered REST meta.",
       remoteSchemaPath: "wp-json/wp/v2/pages",
-      mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_link_query", "wp_link_replace"],
+      mcpTools: [
+        "wp_resource_query",
+        "wp_resource_create",
+        "wp_resource_update",
+        "wp_resource_delete",
+        "wp_link_query",
+        "wp_link_replace",
+      ],
       writeShape: {
-        target: "{type:\"post\",resource:\"pages\"}",
+        target: '{type:"post",resource:"pages"}',
         id: "required positive integer for update/get/delete; omit for create",
         jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
         data: {
-          ...contentData
-        }
+          ...contentData,
+        },
       },
       responseShape: {
         ...contentResponse,
         parent: "integer; parent page ID",
         menu_order: "integer",
-        template: "string; page template filename"
+        template: "string; page template filename",
       },
       example: {
         target: { type: "post", resource: "pages" },
@@ -210,12 +222,12 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
           title: "Landing page",
           status: "draft",
           content: "<h1>Landing page</h1>",
-          featuredMedia: 42
-        }
+          featuredMedia: 42,
+        },
       },
       notes: [
-        "Resource writes support the listed fields; parent, template, menu_order and author are not exposed as write parameters."
-      ]
+        "Resource writes support the listed fields; parent, template, menu_order and author are not exposed as write parameters.",
+      ],
     },
     category: {
       name: "category",
@@ -225,10 +237,11 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
       mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete"],
       writeShape: createTaxonomyWriteShape("categories"),
       responseShape: taxonomyResponse,
-      example: { target: { type: "taxonomy", resource: "categories" }, data: { name: "Guides", slug: "guides", parent: 0 } },
-      notes: [
-        "Deletion requires force=true; meta must be registered for this taxonomy."
-      ]
+      example: {
+        target: { type: "taxonomy", resource: "categories" },
+        data: { name: "Guides", slug: "guides", parent: 0 },
+      },
+      notes: ["Deletion requires force=true; meta must be registered for this taxonomy."],
     },
     settings: {
       name: "settings",
@@ -236,13 +249,17 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
       description: "Read and partially update settings exposed by /wp/v2/settings.",
       remoteSchemaPath: "wp-json/wp/v2/settings",
       mcpTools: ["wp_settings_query", "wp_settings_update"],
-      writeShape: { data: "required non-empty object; native REST setting names such as title, description, timezone, posts_per_page, show_on_front, page_on_front, site_logo, site_icon; plugin fields are accepted" },
-      responseShape: { "[setting]": "value returned by WordPress; available fields and types depend on the site's REST schema" },
+      writeShape: {
+        data: "required non-empty object; native REST setting names such as title, description, timezone, posts_per_page, show_on_front, page_on_front, site_logo, site_icon; plugin fields are accepted",
+      },
+      responseShape: {
+        "[setting]": "value returned by WordPress; available fields and types depend on the site's REST schema",
+      },
       example: { client: "example", data: { title: "My site", posts_per_page: 10 } },
       notes: [
         "Requires settings-management permission. Only REST-exposed settings are supported.",
-        "Omitted settings remain unchanged; WordPress validates and sanitizes submitted values."
-      ]
+        "Omitted settings remain unchanged; WordPress validates and sanitizes submitted values.",
+      ],
     },
     menu: {
       name: "menu",
@@ -259,8 +276,8 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
             slug: "string",
             description: "string",
             locations: "string[]; replaces this menu's complete theme-location assignment; [] clears assignments",
-            autoAdd: "boolean; automatically add new top-level pages"
-          }
+            autoAdd: "boolean; automatically add new top-level pages",
+          },
         },
         menuItem: {
           data: {
@@ -278,25 +295,32 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
             description: "string",
             attrTitle: "string",
             status: "publish | draft",
-            meta: "object; registered menu-item REST meta"
-          }
-        }
+            meta: "object; registered menu-item REST meta",
+          },
+        },
       },
       responseShape: {
         menu: "{id,name,locations:string[]}",
-        locations: "object keyed by active-theme location name; each value contains name, description, and assigned menu ID",
-        items: "complete ordered tree of {id,title:string,url,children}; non-published items also include status"
+        locations:
+          "object keyed by active-theme location name; each value contains name, description, and assigned menu ID",
+        items: "complete ordered tree of {id,title:string,url,children}; non-published items also include status",
       },
       example: {
         createMenu: { data: { name: "Primary navigation", locations: ["primary"] } },
-        createCustomItem: { item: true, data: { menuId: 12, title: "Contact", type: "custom", url: "https://example.com/contact/", menuOrder: 1 } },
-        createCategoryItem: { item: true, data: { menuId: 12, title: "Pumps", type: "taxonomy", object: "category", objectId: 8, parent: 0 } }
+        createCustomItem: {
+          item: true,
+          data: { menuId: 12, title: "Contact", type: "custom", url: "https://example.com/contact/", menuOrder: 1 },
+        },
+        createCategoryItem: {
+          item: true,
+          data: { menuId: 12, title: "Pumps", type: "taxonomy", object: "category", objectId: 8, parent: 0 },
+        },
       },
       notes: [
         "list paginates menus; each tree is complete. get returns one complete tree. detail=full retains the compact tree.",
         "Sibling order is array order; node IDs identify menu items. includeLocations=true adds theme locations to list.",
-        "locations replaces all assignments; omission preserves them. Menus require force=true for deletion; items support trash."
-      ]
+        "locations replaces all assignments; omission preserves them. Menus require force=true for deletion; items support trash.",
+      ],
     },
     media: {
       name: "media",
@@ -315,7 +339,7 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
         title: "string",
         altText: "string; mapped to REST alt_text; empty string clears it when updating",
         caption: "string",
-        description: "string"
+        description: "string",
       },
       responseShape: {
         id: "integer; reuse this attachment ID in featuredMedia or registered attachment fields",
@@ -335,8 +359,8 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
       example: { filePath: "C:/content/image.jpg", title: "Uploaded image", altText: "Uploaded image" },
       notes: [
         "JPEG/PNG up to 32 MiB may be optimized to WebP; other files and failed optimizations retain the original.",
-        "WordPress controls allowed types and sizes. Unknown extensions use application/octet-stream."
-      ]
+        "WordPress controls allowed types and sizes. Unknown extensions use application/octet-stream.",
+      ],
     },
   };
 }
@@ -352,7 +376,9 @@ export function registerSchemaHook(id: string, hook: (definition: SchemaDefiniti
   if (!id.trim()) throw new TypeError("Schema hook id must not be blank.");
   schemaHooks.set(id, hook);
   hookOwners.set(id, registrationOwner() ?? hookOwners.get(id));
-  return () => { if (schemaHooks.get(id) === hook) schemaHooks.delete(id); };
+  return () => {
+    if (schemaHooks.get(id) === hook) schemaHooks.delete(id);
+  };
 }
 
 /** 从原始定义创建独立快照并顺序运行 Hook，防止查询污染基础模式或其他查询。 */
@@ -369,7 +395,7 @@ function resolveSchema(name: string): SchemaDefinition {
 
 /** 返回当前实例启用的模式名称，供 MCP 参数和目录查询共用。 */
 export function getSchemaNames(): [string, ...string[]] {
-  return WP_SCHEMA_NAMES.filter(name => isDefinitionEnabled(schemaOwners.get(name))) as [string, ...string[]];
+  return WP_SCHEMA_NAMES.filter((name) => isDefinitionEnabled(schemaOwners.get(name))) as [string, ...string[]];
 }
 
 /** 判断字符串是否是受支持的本地模式名称。 */
@@ -384,7 +410,7 @@ function isWpSchemaSection(value: string): value is WpSchemaSection {
 
 /** 查询本地模式目录；默认只返回概览，并允许按需获取写入、响应、示例或完整定义。 */
 export function queryWpSchema(
-  input: SchemaQueryInput = {}
+  input: SchemaQueryInput = {},
 ): SchemaDefinition | SchemaOverview | SchemaSectionResult | { schemas: SchemaSummary[] } {
   if (input.detail !== undefined && input.detail !== "overview" && input.detail !== "full") {
     throw new TypeError("detail must be overview or full.");
@@ -396,17 +422,23 @@ export function queryWpSchema(
     return {
       schemas: getSchemaNames().map((name) => {
         const definition = resolveSchema(name);
-        return input.detail === "full" ? definition : {
-          name, title: definition.title, remoteSchemaPath: definition.remoteSchemaPath
-        };
-      })
+        return input.detail === "full"
+          ? definition
+          : {
+              name,
+              title: definition.title,
+              remoteSchemaPath: definition.remoteSchemaPath,
+            };
+      }),
     };
   }
   if (typeof input.schema !== "string" || !isWpSchemaName(input.schema)) {
     throw new Error(`Unknown schema: ${String(input.schema)}. Supported schemas: ${getSchemaNames().join(", ")}.`);
   }
   if (input.section !== undefined && (typeof input.section !== "string" || !isWpSchemaSection(input.section))) {
-    throw new TypeError(`Unknown schema section: ${String(input.section)}. Supported sections: ${WP_SCHEMA_SECTIONS.join(", ")}.`);
+    throw new TypeError(
+      `Unknown schema section: ${String(input.section)}. Supported sections: ${WP_SCHEMA_SECTIONS.join(", ")}.`,
+    );
   }
 
   const definition = resolveSchema(input.schema);
@@ -417,19 +449,19 @@ export function queryWpSchema(
       name: definition.name,
       title: definition.title,
       description: definition.description,
-      remoteSchemaPath: definition.remoteSchemaPath
+      remoteSchemaPath: definition.remoteSchemaPath,
     };
   }
 
   const values = {
     write: definition.writeShape,
     response: definition.responseShape,
-    example: definition.example
+    example: definition.example,
   } satisfies Record<WpSchemaSection, Record<string, unknown>>;
   return {
     name: definition.name,
     section,
-    value: values[section]
+    value: values[section],
   };
 }
 /** 提供原生 WordPress 模式目录及通用注册、转换机制。 */

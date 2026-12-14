@@ -28,12 +28,10 @@ function normalizePathForComparison(filePath: string): string {
 
 /** 判断目标路径是否等于指定根目录，或严格位于该根目录之下。 */
 function isPathWithinRoot(rootPath: string, targetPath: string): boolean {
-  const pathFromRoot = relative(
-    normalizePathForComparison(rootPath),
-    normalizePathForComparison(targetPath)
+  const pathFromRoot = relative(normalizePathForComparison(rootPath), normalizePathForComparison(targetPath));
+  return (
+    pathFromRoot === "" || (pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`) && !isAbsolute(pathFromRoot))
   );
-  return pathFromRoot === ""
-    || (pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`) && !isAbsolute(pathFromRoot));
 }
 
 /** 解析默认工作目录和显式扩展目录，确保每个允许根目录都真实存在且为目录。 */
@@ -45,7 +43,7 @@ async function resolveAllowedLocalRoots(context: WpApiToolContext): Promise<Allo
   const configuredRoots = [
     process.cwd(),
     ...(context.allowedLocalRoots ?? []),
-    ...(trustedResultDirectory ? [trustedResultDirectory] : [])
+    ...(trustedResultDirectory ? [trustedResultDirectory] : []),
   ];
   const roots: AllowedLocalRoot[] = [];
 
@@ -75,20 +73,21 @@ async function resolveAllowedLocalRoots(context: WpApiToolContext): Promise<Allo
 function assertPathWithinAllowedRoots(
   fieldName: string,
   validatedPath: ValidatedLocalPath,
-  allowedRoots: AllowedLocalRoot[]
+  allowedRoots: AllowedLocalRoot[],
 ): void {
-  const isAllowed = allowedRoots.some((root) => (
-    isPathWithinRoot(root.resolvedPath, validatedPath.resolvedPath)
-    && isPathWithinRoot(root.realPath, validatedPath.realPath)
-  ));
+  const isAllowed = allowedRoots.some(
+    (root) =>
+      isPathWithinRoot(root.resolvedPath, validatedPath.resolvedPath) &&
+      isPathWithinRoot(root.realPath, validatedPath.realPath),
+  );
   if (isAllowed) {
     return;
   }
 
   const allowedRootList = allowedRoots.map((root) => root.resolvedPath).join(", ");
   throw new Error(
-    `MCP local path '${fieldName}' is outside the allowed local roots: ${validatedPath.resolvedPath}. `
-    + `Allowed roots: ${allowedRootList}`
+    `MCP local path '${fieldName}' is outside the allowed local roots: ${validatedPath.resolvedPath}. ` +
+      `Allowed roots: ${allowedRootList}`,
   );
 }
 
@@ -96,7 +95,7 @@ function assertPathWithinAllowedRoots(
 async function validateExistingLocalPath(
   fieldName: string,
   inputPath: string,
-  allowedRoots: AllowedLocalRoot[]
+  allowedRoots: AllowedLocalRoot[],
 ): Promise<ValidatedLocalPath> {
   const resolvedPath = resolve(inputPath);
   let realPath: string;
@@ -122,17 +121,17 @@ async function resolvePotentialOutputPath(outputPath: string): Promise<Validated
       const existingRealPath = await realpath(currentPath);
       return {
         resolvedPath,
-        realPath: resolve(existingRealPath, ...missingSegments)
+        realPath: resolve(existingRealPath, ...missingSegments),
       };
     } catch (error) {
       const errorCode = (error as NodeJS.ErrnoException).code;
       if (errorCode !== "ENOENT") {
-        throw new Error(`MCP local output path cannot be resolved: ${resolvedPath}`);
+        throw new Error(`MCP local output path cannot be resolved: ${resolvedPath}`, { cause: error });
       }
 
       const parentPath = dirname(currentPath);
       if (parentPath === currentPath) {
-        throw new Error(`MCP local output path has no resolvable existing parent: ${resolvedPath}`);
+        throw new Error(`MCP local output path has no resolvable existing parent: ${resolvedPath}`, { cause: error });
       }
       missingSegments.unshift(basename(currentPath));
       currentPath = parentPath;
@@ -144,7 +143,7 @@ async function resolvePotentialOutputPath(outputPath: string): Promise<Validated
 async function validateLocalOutputPath(
   fieldName: string,
   outputPath: string,
-  allowedRoots: AllowedLocalRoot[]
+  allowedRoots: AllowedLocalRoot[],
 ): Promise<ValidatedLocalPath> {
   const validatedPath = await resolvePotentialOutputPath(outputPath);
   assertPathWithinAllowedRoots(fieldName, validatedPath, allowedRoots);
@@ -164,32 +163,51 @@ function readRequiredString(input: WpApiToolInput, key: string): string {
 export async function validateToolLocalPaths(
   toolName: WpApiToolName,
   input: WpApiToolInput,
-  context: WpApiToolContext
+  context: WpApiToolContext,
 ): Promise<WpApiToolInput> {
   const policy = tools.get(toolName)?.localPath;
   const validatedInput = { ...input };
   const pathFields: Array<"contentFile" | "metaFile" | "filePath" | "file" | "jsonFile"> = [];
 
-  if ((toolName === "wp_resource_create" || toolName === "wp_resource_update")
-    && typeof input.data === "object" && input.data !== null && !Array.isArray(input.data)) {
-    const resourceData = { ...input.data as Record<string, unknown> };
+  if (
+    (toolName === "wp_resource_create" || toolName === "wp_resource_update") &&
+    typeof input.data === "object" &&
+    input.data !== null &&
+    !Array.isArray(input.data)
+  ) {
+    const resourceData = { ...(input.data as Record<string, unknown>) };
     const allowedRoots = await resolveAllowedLocalRoots(context);
     for (const pathField of ["contentFile", "metaFile"] as const) {
       if (resourceData[pathField] !== undefined) {
         const inputPath = readRequiredString(resourceData, pathField);
-        resourceData[pathField] = (await validateExistingLocalPath(`data.${pathField}`, inputPath, allowedRoots)).realPath;
+        resourceData[pathField] = (
+          await validateExistingLocalPath(`data.${pathField}`, inputPath, allowedRoots)
+        ).realPath;
       }
     }
     validatedInput.data = resourceData;
     return validatedInput;
-  } else if ((policy === "jsonFile" || ["wp_resource_create", "wp_resource_update", "wp_resource_delete", "wp_menu_create", "wp_menu_update", "wp_menu_delete"].includes(toolName)) && input.jsonFile !== undefined) {
+  } else if (
+    (policy === "jsonFile" ||
+      [
+        "wp_resource_create",
+        "wp_resource_update",
+        "wp_resource_delete",
+        "wp_menu_create",
+        "wp_menu_update",
+        "wp_menu_delete",
+      ].includes(toolName)) &&
+    input.jsonFile !== undefined
+  ) {
     pathFields.push("jsonFile");
   } else if (policy === "file") {
     pathFields.push("file");
   } else if (toolName === "wp_media_upload") {
     if (input.items !== undefined) {
       if (["filePath", "post", "title", "altText", "caption", "description"].some((key) => input[key] !== undefined)) {
-        throw new Error("Provide either single-file fields or items, not both. Put each file's metadata inside its items entry.");
+        throw new Error(
+          "Provide either single-file fields or items, not both. Put each file's metadata inside its items entry.",
+        );
       }
       const batch = input as unknown as MediaBatchImportInput;
       validateMediaBatchImport(batch);
@@ -203,7 +221,6 @@ export async function validateToolLocalPaths(
       return validatedInput;
     }
     pathFields.push("filePath");
-
   }
 
   if (pathFields.length > 0) {
@@ -216,8 +233,9 @@ export async function validateToolLocalPaths(
   }
 
   if (
-    (policy === "listOutput" || toolName === "wp_resource_query") && input.operation === "list"
-    && input.outputFile !== undefined
+    (policy === "listOutput" || toolName === "wp_resource_query") &&
+    input.operation === "list" &&
+    input.outputFile !== undefined
   ) {
     const allowedRoots = await resolveAllowedLocalRoots(context);
     const outputFile = readRequiredString(input, "outputFile");

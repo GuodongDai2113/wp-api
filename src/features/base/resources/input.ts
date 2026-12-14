@@ -31,11 +31,9 @@ function assertContentWithinLimit(content: string, maxBytes: number, source: str
 }
 
 /** 校验资源正文输入，优先使用内联值，否则有界读取本地文件。 */
-export async function resolveContentInput({
-  content,
-  contentFile,
-  maxBytes
-}: ContentInputOptions = {}): Promise<string | undefined> {
+export async function resolveContentInput({ content, contentFile, maxBytes }: ContentInputOptions = {}): Promise<
+  string | undefined
+> {
   const contentLimit = normalizeMaxContentBytes(maxBytes);
   if (content !== undefined && typeof content !== "string") {
     throw new TypeError("Content must be a string.");

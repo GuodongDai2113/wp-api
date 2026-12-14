@@ -7,31 +7,43 @@ import { ConfigStore, WordPressClient, queryStoredClients, type StoredClient } f
 
 /** 构造仅用于本地测试的账号，不访问真实站点。 */
 function account(name = "demo"): StoredClient {
-  return { name, siteUrl: "https://example.test/site", username: "editor", appPassword: "应用密码-secret" };
+  return { name, siteUrl: "https://example.test/site", username: "editor", appPassword: "app-password-secret" };
 }
 
 /** 为每个测试创建独立目录，并仅清理由 mkdtemp 返回的测试目录。 */
 async function fixture(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), "wp-core-accounts-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  return { directory, store: new ConfigStore({ directory }), file: join(directory, "accounts.json"), key: join(directory, "accounts.key") };
+  return {
+    directory,
+    store: new ConfigStore({ directory }),
+    file: join(directory, "accounts.json"),
+    key: join(directory, "accounts.key"),
+  };
 }
 
-test("账号初始化、加密落盘及重新实例化后解密", async (t) => {
+test("Account passwords survive encrypted storage and reload", async (t) => {
   const { directory, store, file, key } = await fixture(t);
   assert.deepEqual(await store.listClients(), []);
   await store.saveClient(account());
   assert.equal((await readFile(key)).length, 32);
   const raw = await readFile(file, "utf8");
-  assert.doesNotMatch(raw, /应用密码|secret/);
+  assert.doesNotMatch(raw, /app-password|secret/);
   assert.deepEqual(await new ConfigStore({ directory }).getClient("demo"), account());
-  assert.deepEqual(await store.listClientsForConfiguration(), [{ name: "demo", siteUrl: account().siteUrl, username: "editor", passwordSet: true }]);
+  assert.deepEqual(await store.listClientsForConfiguration(), [
+    { name: "demo", siteUrl: account().siteUrl, username: "editor", passwordSet: true },
+  ]);
   assert.deepEqual(await readdir(directory), ["accounts.json", "accounts.key"]);
 });
 
-test("加密前规范化名称，保留密码原文并支持带空格名称查询和重命名", async (t) => {
+test("Account names are trimmed on save, lookup and rename while passwords stay intact", async (t) => {
   const { store } = await fixture(t);
-  await store.saveClient({ ...account(" demo "), username: " editor ", siteUrl: "https://example.test/site/", appPassword: " secret " });
+  await store.saveClient({
+    ...account(" demo "),
+    username: " editor ",
+    siteUrl: "https://example.test/site/",
+    appPassword: " secret ",
+  });
   assert.deepEqual(await store.getClient(" demo "), { ...account(), appPassword: " secret " });
   await store.saveClient(account(" renamed "), " demo ");
   assert.equal(await store.getClient("demo"), null);
@@ -40,7 +52,7 @@ test("加密前规范化名称，保留密码原文并支持带空格名称查�
   assert.deepEqual(await store.listClients(), []);
 });
 
-test("顺序保存保留已有账号，冲突失败后仍可继续读写", async (t) => {
+test("Saving accounts preserves earlier entries and recovers from conflicts", async (t) => {
   const { directory, store, file } = await fixture(t);
   for (let i = 0; i < 8; i++) await new ConfigStore({ directory }).saveClient(account(`client-${i}`));
   assert.equal((await store.listClients()).length, 8);
@@ -56,11 +68,15 @@ test("顺序保存保留已有账号，冲突失败后仍可继续读写", async
 
 /** 覆盖不能持久化的账号输入，确保失败发生在创建文件之前。 */
 for (const [label, patch] of Object.entries({
-  空名称: { name: " " }, 过长名称: { name: "a".repeat(101) }, 空用户名: { username: " " },
-  空密码: { appPassword: " " }, 非HTTP地址: { siteUrl: "ftp://example.test" },
-  内嵌凭据: { siteUrl: "https://user:secret@example.test" }, 查询串: { siteUrl: "https://example.test/?token=secret" }
+  blankName: { name: " " },
+  longName: { name: "a".repeat(101) },
+  blankUsername: { username: " " },
+  blankPassword: { appPassword: " " },
+  unsupportedProtocol: { siteUrl: "ftp://example.test" },
+  embeddedCredentials: { siteUrl: "https://user:secret@example.test" },
+  queryString: { siteUrl: "https://example.test/?token=secret" },
 })) {
-  test(`非法账号输入不写文件：${label}`, async (t) => {
+  test(`Invalid accounts leave files untouched: ${label}`, async (t) => {
     const { directory, store } = await fixture(t);
     await assert.rejects(store.saveClient({ ...account(), ...patch }));
     assert.deepEqual(await readdir(directory), []);
@@ -68,8 +84,17 @@ for (const [label, patch] of Object.entries({
 }
 
 /** 覆盖文件完整性错误，验证失败不会偷偷初始化或覆盖用户数据。 */
-for (const corruption of ["json", "duplicate", "ciphertext", "rename", "missing-key", "wrong-key", "short-key", "unknown-field"] as const) {
-  test(`损坏账号数据保持原文件：${corruption}`, async (t) => {
+for (const corruption of [
+  "json",
+  "duplicate",
+  "ciphertext",
+  "rename",
+  "missing-key",
+  "wrong-key",
+  "short-key",
+  "unknown-field",
+] as const) {
+  test(`Corrupt account files remain unchanged: ${corruption}`, async (t) => {
     const { store, file, key } = await fixture(t);
     await store.saveClient(account());
     const data = JSON.parse(await readFile(file, "utf8"));
@@ -87,7 +112,7 @@ for (const corruption of ["json", "duplicate", "ciphertext", "rename", "missing-
   });
 }
 
-test("保存操作先复制输入，异步写入期间的调用方修改不影响结果", async (t) => {
+test("Saving snapshots the input before asynchronous writes", async (t) => {
   const { store } = await fixture(t);
   const input = account();
   const saved = store.saveClient(input);
@@ -97,31 +122,45 @@ test("保存操作先复制输入，异步写入期间的调用方修改不影�
   assert.deepEqual(await store.getClient("demo"), account());
 });
 
-test("客户实体重新加载最新账号，旧实例保持原身份且支持批量请求", async (t) => {
+test("New clients reload credentials while existing clients retain their identity for batches", async (t) => {
   const { store, directory } = await fixture(t);
   await store.saveClient(account());
   const first = await WordPressClient.fromSaved({ client: "demo" }, { accountDirectory: directory });
   await store.saveClient({ ...account(), siteUrl: "https://example.test/new", appPassword: "updated" }, "demo");
-  const client = await WordPressClient.fromSaved({ client: " demo " }, {
-    accountDirectory: directory,
-    /** 检查从文件加载的认证与批量请求地址。 */
-    fetchImpl: async (url, init) => {
-      assert.equal(String(url), "https://example.test/new/wp-json/batch/v1");
-      assert.equal(new Headers(init?.headers).get("authorization"), `Basic ${Buffer.from("editor:updated").toString("base64")}`);
-      return Response.json({ responses: [{ status: 200, headers: {}, body: { id: 7 } }] });
-    }
-  });
+  const client = await WordPressClient.fromSaved(
+    { client: " demo " },
+    {
+      accountDirectory: directory,
+      /** 检查从文件加载的认证与批量请求地址。 */
+      fetchImpl: async (url, init) => {
+        assert.equal(String(url), "https://example.test/new/wp-json/batch/v1");
+        assert.equal(
+          new Headers(init?.headers).get("authorization"),
+          `Basic ${Buffer.from("editor:updated").toString("base64")}`,
+        );
+        return Response.json({ responses: [{ status: 200, headers: {}, body: { id: 7 } }] });
+      },
+    },
+  );
   assert.equal(first.siteUrl, account().siteUrl);
   assert.equal(client.name, "demo");
   assert.equal((await client.batch([{ id: "read", request: { method: "GET", path: "wp/v2/posts/7" } }])).succeeded, 1);
-  await assert.rejects(WordPressClient.fromSaved({ client: "demo", siteUrl: "https://other.test" }, { accountDirectory: directory }), /same origin/);
+  await assert.rejects(
+    WordPressClient.fromSaved({ client: "demo", siteUrl: "https://other.test" }, { accountDirectory: directory }),
+    /same origin/,
+  );
   await assert.rejects(WordPressClient.fromSaved({ client: "missing" }, { accountDirectory: directory }), /not found/);
-  assert.deepEqual(await queryStoredClients({ operation: "get", name: "demo" }, { accountDirectory: directory }), { name: "demo", siteUrl: client.siteUrl });
-  await assert.rejects(queryStoredClients({ operation: "list", name: "demo" }, { accountDirectory: directory }), /does not accept/);
+  assert.deepEqual(await queryStoredClients({ operation: "get", name: "demo" }, { accountDirectory: directory }), {
+    name: "demo",
+    siteUrl: client.siteUrl,
+  });
+  await assert.rejects(
+    queryStoredClients({ operation: "list", name: "demo" }, { accountDirectory: directory }),
+    /does not accept/,
+  );
 });
 
-
-test("遗留进程锁不影响账号读写，也不会创建或删除锁文件", async (t) => {
+test("Account operations ignore stale locks and leave lock files untouched", async (t) => {
   const { store, directory, file, key } = await fixture(t);
   const lock = join(directory, "accounts.lock");
   await writeFile(lock, "legacy-lock");

@@ -14,18 +14,22 @@ export function resourceSchemas() {
 
   /** 使用 type 判别 post 与 taxonomy 的资源目标 schema。 */
   const resourceTargetSchema = z.discriminatedUnion("type", [
-    z.object({
-      /** 资源类别判别字段。 */
-      type: z.literal("post"),
-      /** 当前实例允许的资源名称。 */
-      resource: postResourceSchema
-    }).strict(),
-    z.object({
-      /** 资源类别判别字段。 */
-      type: z.literal("taxonomy"),
-      /** 当前实例允许的资源名称。 */
-      resource: taxonomyResourceSchema
-    }).strict()
+    z
+      .object({
+        /** 资源类别判别字段。 */
+        type: z.literal("post"),
+        /** 当前实例允许的资源名称。 */
+        resource: postResourceSchema,
+      })
+      .strict(),
+    z
+      .object({
+        /** 资源类别判别字段。 */
+        type: z.literal("taxonomy"),
+        /** 当前实例允许的资源名称。 */
+        resource: taxonomyResourceSchema,
+      })
+      .strict(),
   ]);
 
   return { resourceSchema, postResourceSchema, resourceTargetSchema };

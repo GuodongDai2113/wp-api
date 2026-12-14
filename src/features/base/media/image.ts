@@ -46,14 +46,14 @@ export function calculateWebpDimensions(width: number, height: number): ImageDim
   if (width >= 4000 || height >= 4000) {
     return {
       width: Math.trunc(width * 0.5),
-      height: Math.trunc(height * 0.5)
+      height: Math.trunc(height * 0.5),
     };
   }
 
   if (width >= 2000 || height >= 2000) {
     return {
       width: Math.trunc(width * 0.8),
-      height: Math.trunc(height * 0.8)
+      height: Math.trunc(height * 0.8),
     };
   }
 
@@ -66,9 +66,7 @@ function readOrientedDimensions(metadata: Metadata): ImageDimensions {
     throw new Error("The local image does not contain readable width and height metadata.");
   }
 
-  const swapsAxes = metadata.orientation !== undefined
-    && metadata.orientation >= 5
-    && metadata.orientation <= 8;
+  const swapsAxes = metadata.orientation !== undefined && metadata.orientation >= 5 && metadata.orientation <= 8;
 
   return swapsAxes
     ? { width: metadata.height, height: metadata.width }
@@ -92,35 +90,32 @@ function buildWebpFilename(filename: string): string {
 export async function prepareMediaImage(
   bytes: Buffer,
   filename: string,
-  sourceContentType: string
+  sourceContentType: string,
 ): Promise<PreparedMediaImage> {
   if (!WEBP_SOURCE_CONTENT_TYPES.has(sourceContentType)) {
     return {
       filename,
       contentType: sourceContentType,
       bytes,
-      convertedToWebp: false
+      convertedToWebp: false,
     };
   }
 
   try {
     const image = sharp(bytes, {
       failOn: "error",
-      limitInputPixels: MAX_INPUT_PIXELS
+      limitInputPixels: MAX_INPUT_PIXELS,
     });
     const metadata = await image.metadata();
     const orientedDimensions = readOrientedDimensions(metadata);
-    const outputDimensions = calculateWebpDimensions(
-      orientedDimensions.width,
-      orientedDimensions.height
-    );
-    const shouldResize = outputDimensions.width !== orientedDimensions.width
-      || outputDimensions.height !== orientedDimensions.height;
+    const outputDimensions = calculateWebpDimensions(orientedDimensions.width, orientedDimensions.height);
+    const shouldResize =
+      outputDimensions.width !== orientedDimensions.width || outputDimensions.height !== orientedDimensions.height;
 
     let pipeline = image.autoOrient();
     if (shouldResize) {
       pipeline = pipeline.resize(outputDimensions.width, outputDimensions.height, {
-        fit: "fill"
+        fit: "fill",
       });
     }
 
@@ -129,7 +124,7 @@ export async function prepareMediaImage(
       filename: buildWebpFilename(filename),
       contentType: "image/webp",
       bytes: webpBytes,
-      convertedToWebp: true
+      convertedToWebp: true,
     };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

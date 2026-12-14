@@ -115,25 +115,19 @@ export function validateRequiredString(value: unknown, fieldName: string): strin
  * 校验插件文件标识或主题 stylesheet 标识只包含 WordPress slug 安全字符。
  * 该限制会阻止 `..` 和额外斜杠改变后续 REST API 路由。
  */
-export function validatePackageIdentifier(
-  packageType: WordPressPackageType,
-  value: unknown
-): string {
+export function validatePackageIdentifier(packageType: WordPressPackageType, value: unknown): string {
   const identifier = validateRequiredString(value, "package");
   const segments = identifier.split("/");
   const expectedSegmentCount = packageType === "plugin" ? [1, 2] : [1];
-  const hasSafeSegments = expectedSegmentCount.includes(segments.length)
-    && segments.every((segment) => (
-      segment !== "."
-      && segment !== ".."
-      && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(segment)
-    ));
+  const hasSafeSegments =
+    expectedSegmentCount.includes(segments.length) &&
+    segments.every((segment) => segment !== "." && segment !== ".." && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(segment));
 
   if (!hasSafeSegments) {
     throw new Error(
       packageType === "plugin"
         ? "Plugin package must be a safe plugin slug or directory/file identifier."
-        : "Theme package must be a safe stylesheet slug."
+        : "Theme package must be a safe stylesheet slug.",
     );
   }
   return identifier;
@@ -147,7 +141,7 @@ function packageRoute(packageType: WordPressPackageType): "plugins" | "themes" {
 /** 直接列出 WordPress 插件或主题。 */
 export async function listPackages(
   client: WordPressClient,
-  input: PackageListInput
+  input: PackageListInput,
 ): Promise<ListResult<PluginEntity | ThemeEntity>> {
   const packageType = validatePackageType(input.packageType);
   const query: Record<string, string> = {};
@@ -169,39 +163,40 @@ export async function listPackages(
     query.search = input.search;
   }
 
-  return client.request<(PluginEntity | ThemeEntity)[]>({
-    method: "GET",
-    path: `wp/v2/${packageRoute(packageType)}`,
-    query
-  }).then(toPackageListResult);
+  return client
+    .request<(PluginEntity | ThemeEntity)[]>({
+      method: "GET",
+      path: `wp/v2/${packageRoute(packageType)}`,
+      query,
+    })
+    .then(toPackageListResult);
 }
 
 /** 直接读取单个 WordPress 插件或主题。 */
-export async function getPackage(
-  client: WordPressClient,
-  input: PackageGetInput
-): Promise<PluginEntity | ThemeEntity> {
+export async function getPackage(client: WordPressClient, input: PackageGetInput): Promise<PluginEntity | ThemeEntity> {
   const packageType = validatePackageType(input.packageType);
   const packageName = validatePackageIdentifier(packageType, input.package);
   const result = await client.request<PluginEntity | ThemeEntity>({
     method: "GET",
-    path: `wp/v2/${packageRoute(packageType)}/${packageName}`
+    path: `wp/v2/${packageRoute(packageType)}/${packageName}`,
   });
   return result.data;
 }
 
 /** 根据 operation 统一执行插件或主题列表查询和单条读取。 */
-export async function queryPackages(
-  client: WordPressClient,
-  input: PackageQueryInput
-): Promise<unknown> {
+export async function queryPackages(client: WordPressClient, input: PackageQueryInput): Promise<unknown> {
   if (input.operation === "list") {
     if (input.package !== undefined) throw new TypeError("Package list does not accept package.");
     return listPackages(client, input);
   }
   if (input.operation === "get") {
     if (input.package === undefined) throw new TypeError("package is required for package get.");
-    if (input.status !== undefined || input.search !== undefined || input.page !== undefined || input.perPage !== undefined) {
+    if (
+      input.status !== undefined ||
+      input.search !== undefined ||
+      input.page !== undefined ||
+      input.perPage !== undefined
+    ) {
       throw new TypeError("Package get does not accept list filters or pagination.");
     }
     return getPackage(client, { packageType: input.packageType, package: input.package });

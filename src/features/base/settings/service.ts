@@ -13,11 +13,22 @@ export async function querySettings(client: WordPressClient): Promise<Record<str
 }
 
 /** 校验更新对象并提交指定设置；直接返回远端结果，不根据输入推断保存成功。 */
-export async function updateSettings(client: WordPressClient, input: SettingsUpdateInput): Promise<Record<string, unknown>> {
-  if (typeof input.data !== "object" || input.data === null || Array.isArray(input.data)
-    || Object.keys(input.data).length === 0) {
+export async function updateSettings(
+  client: WordPressClient,
+  input: SettingsUpdateInput,
+): Promise<Record<string, unknown>> {
+  if (
+    typeof input.data !== "object" ||
+    input.data === null ||
+    Array.isArray(input.data) ||
+    Object.keys(input.data).length === 0
+  ) {
     throw new TypeError("Settings update requires a non-empty data object.");
   }
-  const response = await client.request<Record<string, unknown>>({ method: "POST", path: "wp/v2/settings", body: input.data });
+  const response = await client.request<Record<string, unknown>>({
+    method: "POST",
+    path: "wp/v2/settings",
+    body: input.data,
+  });
   return response.data;
 }

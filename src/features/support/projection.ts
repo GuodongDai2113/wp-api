@@ -7,12 +7,24 @@ export interface ResourceProjectionInput {
 }
 
 /** 校验读取选项并解析实际字段集合；undefined 表示完整返回。 */
-export function resolveProjection(input: ResourceProjectionInput, defaults: readonly string[], defaultDetail: "overview" | "full"): string[] | undefined {
-  if (input.detail !== undefined && input.detail !== "overview" && input.detail !== "full") throw new TypeError("detail must be overview or full.");
+export function resolveProjection(
+  input: ResourceProjectionInput,
+  defaults: readonly string[],
+  defaultDetail: "overview" | "full",
+): string[] | undefined {
+  if (input.detail !== undefined && input.detail !== "overview" && input.detail !== "full")
+    throw new TypeError("detail must be overview or full.");
   if (input.fields !== undefined) {
-    if (!Array.isArray(input.fields) || input.fields.length === 0
-      || input.fields.some((field) => typeof field !== "string" || !/^[a-zA-Z_][a-zA-Z0-9_-]*(\.[a-zA-Z_][a-zA-Z0-9_-]*)*$/.test(field)
-        || field.split(".").some((part) => ["__proto__", "prototype", "constructor"].includes(part)))) {
+    if (
+      !Array.isArray(input.fields) ||
+      input.fields.length === 0 ||
+      input.fields.some(
+        (field) =>
+          typeof field !== "string" ||
+          !/^[a-zA-Z_][a-zA-Z0-9_-]*(\.[a-zA-Z_][a-zA-Z0-9_-]*)*$/.test(field) ||
+          field.split(".").some((part) => ["__proto__", "prototype", "constructor"].includes(part)),
+      )
+    ) {
       throw new TypeError("fields must contain one or more safe dot-separated object field paths.");
     }
     return [...new Set(input.fields)];
@@ -24,7 +36,10 @@ export function resolveProjection(input: ResourceProjectionInput, defaults: read
  * 按字段路径进行本地兜底投影，不依赖上游支持 _fields。
  * 保留缺失与 null 的区别、raw/rendered 原值；禁止原型链读取，不展开数组子字段。
  */
-export function projectResource<T extends Record<string, unknown>>(entity: T, fields: readonly string[] | undefined): T {
+export function projectResource<T extends Record<string, unknown>>(
+  entity: T,
+  fields: readonly string[] | undefined,
+): T {
   if (!fields) return entity;
   const output: Record<string, unknown> = {};
   for (const field of [...fields].sort((a, b) => a.split(".").length - b.split(".").length)) {
@@ -32,7 +47,10 @@ export function projectResource<T extends Record<string, unknown>>(entity: T, fi
     let source: unknown = entity;
     let found = true;
     for (const part of parts) {
-      if (typeof source !== "object" || source === null || Array.isArray(source) || !Object.hasOwn(source, part)) { found = false; break; }
+      if (typeof source !== "object" || source === null || Array.isArray(source) || !Object.hasOwn(source, part)) {
+        found = false;
+        break;
+      }
       source = (source as Record<string, unknown>)[part];
     }
     if (!found) continue;
@@ -44,13 +62,15 @@ export function projectResource<T extends Record<string, unknown>>(entity: T, fi
         if (fields.includes(parts.slice(0, index + 1).join("."))) break;
       }
       if (index === parts.length - 1) target[part] = source;
-      else { target[part] ??= {}; target = target[part] as Record<string, unknown>; }
+      else {
+        target[part] ??= {};
+        target = target[part] as Record<string, unknown>;
+      }
     }
   }
   return output as T;
 }
 /** 处理 MCP 结果字段投影。 */
-
 
 /**
  * 将本地精确路径转换为上游顶层字段集合。

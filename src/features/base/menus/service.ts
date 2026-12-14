@@ -7,7 +7,7 @@ import {
   executeWordPressBatch,
   normalizeWordPressBatchError,
   type WordPressBatchError,
-  type WordPressBatchRequest
+  type WordPressBatchRequest,
 } from "../../support/wordpress.js";
 
 /** 菜单批量 JSON 文件允许占用的最大字节数。 */
@@ -246,7 +246,7 @@ function buildMenuBody(data: MenuDataInput): Record<string, unknown> {
     slug: data.slug,
     description: data.description,
     locations: data.locations,
-    auto_add: data.autoAdd
+    auto_add: data.autoAdd,
   });
 }
 
@@ -267,7 +267,7 @@ function buildMenuItemBody(data: MenuItemDataInput): Record<string, unknown> {
     description: data.description,
     attr_title: data.attrTitle,
     status: data.status,
-    meta: data.meta
+    meta: data.meta,
   });
 }
 
@@ -330,27 +330,56 @@ function parseMenuBatchData(value: unknown, item: boolean, index: number): MenuD
   const label = `Menu batch item ${index + 1} data`;
   if (!isJsonObject(value)) throw new Error(`${label} must be a JSON object.`);
   const menuFields = new Set(["name", "slug", "description", "locations", "autoAdd"]);
-  const itemFields = new Set(["menuId", "title", "type", "url", "object", "objectId", "parent", "menuOrder", "target", "classes", "xfn", "description", "attrTitle", "status", "meta"]);
+  const itemFields = new Set([
+    "menuId",
+    "title",
+    "type",
+    "url",
+    "object",
+    "objectId",
+    "parent",
+    "menuOrder",
+    "target",
+    "classes",
+    "xfn",
+    "description",
+    "attrTitle",
+    "status",
+    "meta",
+  ]);
   assertExactFields(value, item ? itemFields : menuFields, label);
   if (!item) {
     for (const field of ["name", "slug", "description"] as const) {
-      if (value[field] !== undefined && typeof value[field] !== "string") throw new Error(`${label}.${field} must be a string.`);
+      if (value[field] !== undefined && typeof value[field] !== "string")
+        throw new Error(`${label}.${field} must be a string.`);
     }
     assertOptionalStringArray(value.locations, `${label}.locations`);
-    if (value.autoAdd !== undefined && typeof value.autoAdd !== "boolean") throw new Error(`${label}.autoAdd must be a boolean.`);
+    if (value.autoAdd !== undefined && typeof value.autoAdd !== "boolean")
+      throw new Error(`${label}.autoAdd must be a boolean.`);
     return value as MenuDataInput;
   }
   for (const field of ["title", "url", "object", "description", "attrTitle"] as const) {
-    if (value[field] !== undefined && typeof value[field] !== "string") throw new Error(`${label}.${field} must be a string.`);
+    if (value[field] !== undefined && typeof value[field] !== "string")
+      throw new Error(`${label}.${field} must be a string.`);
   }
   for (const field of ["menuId", "objectId", "parent", "menuOrder"] as const) {
-    if (value[field] !== undefined && (!Number.isSafeInteger(value[field]) || (field === "parent" ? Number(value[field]) < 0 : Number(value[field]) <= 0))) {
+    if (
+      value[field] !== undefined &&
+      (!Number.isSafeInteger(value[field]) ||
+        (field === "parent" ? Number(value[field]) < 0 : Number(value[field]) <= 0))
+    ) {
       throw new Error(`${label}.${field} must be ${field === "parent" ? "a non-negative" : "a positive"} integer.`);
     }
   }
-  if (value.type !== undefined && !["custom", "post_type", "taxonomy", "post_type_archive"].includes(String(value.type))) throw new Error(`${label}.type is invalid.`);
-  if (value.target !== undefined && value.target !== "" && value.target !== "_blank") throw new Error(`${label}.target is invalid.`);
-  if (value.status !== undefined && value.status !== "publish" && value.status !== "draft") throw new Error(`${label}.status is invalid.`);
+  if (
+    value.type !== undefined &&
+    !["custom", "post_type", "taxonomy", "post_type_archive"].includes(String(value.type))
+  )
+    throw new Error(`${label}.type is invalid.`);
+  if (value.target !== undefined && value.target !== "" && value.target !== "_blank")
+    throw new Error(`${label}.target is invalid.`);
+  if (value.status !== undefined && value.status !== "publish" && value.status !== "draft")
+    throw new Error(`${label}.status is invalid.`);
   assertOptionalStringArray(value.classes, `${label}.classes`);
   assertOptionalStringArray(value.xfn, `${label}.xfn`);
   if (value.meta !== undefined && !isJsonObject(value.meta)) throw new Error(`${label}.meta must be a JSON object.`);
@@ -358,8 +387,16 @@ function parseMenuBatchData(value: unknown, item: boolean, index: number): MenuD
 }
 
 /** 从对象数组 JSON 文件读取菜单批量操作输入。 */
-async function readMenuBatchItems(jsonFile: string, item: boolean, operation: "create" | "update" | "delete"): Promise<MenuBatchInputItem[]> {
-  const values = await readJsonObjectArrayFile(jsonFile, { label: `Menu batch ${operation} JSON file`, maxBytes: MAX_MENU_JSON_BYTES, minItems: 1 });
+async function readMenuBatchItems(
+  jsonFile: string,
+  item: boolean,
+  operation: "create" | "update" | "delete",
+): Promise<MenuBatchInputItem[]> {
+  const values = await readJsonObjectArrayFile(jsonFile, {
+    label: `Menu batch ${operation} JSON file`,
+    maxBytes: MAX_MENU_JSON_BYTES,
+    minItems: 1,
+  });
   const seenIds = new Set<number>();
   return values.map((value, index) => {
     const label = `Menu batch ${operation} item ${index + 1}`;
@@ -372,46 +409,75 @@ async function readMenuBatchItems(jsonFile: string, item: boolean, operation: "c
     }
     return {
       id: value.id as number | undefined,
-      ...(operation === "delete" ? {} : { data: parseMenuBatchData(value.data, item, index) })
+      ...(operation === "delete" ? {} : { data: parseMenuBatchData(value.data, item, index) }),
     };
   });
 }
 
 /** 汇总菜单批量操作结果。 */
 function summarizeMenuBatch(item: boolean, items: MenuBatchItemResult[]): MenuBatchResult {
-  return { item, total: items.length,
+  return {
+    item,
+    total: items.length,
     succeeded: items.filter((entry) => entry.success === true).length,
     failed: items.filter((entry) => entry.success === false).length,
     unknown: items.filter((entry) => entry.state === "unknown").length,
     notExecuted: items.filter((entry) => entry.state === "not_executed").length,
-    ...(items.some((entry) => entry.state === "unknown") ? { recovery: "Unknown entries may have been applied; repeating them can duplicate effects. not_executed entries were not sent." } : {}),
-    items };
+    ...(items.some((entry) => entry.state === "unknown")
+      ? {
+          recovery:
+            "Unknown entries may have been applied; repeating them can duplicate effects. not_executed entries were not sent.",
+        }
+      : {}),
+    items,
+  };
 }
 
 /** 读取一页菜单及各自完整树；只有显式请求时读取主题位置目录。 */
 export async function listMenus(client: WordPressClient, input: MenuListInput): Promise<MenuListResult> {
   assertMenuPagination(input);
   assertOptionalBoolean(input.includeLocations, "includeLocations");
-  const menus = await client.request<Record<string, unknown>[]>({
-    method: "GET", path: "wp/v2/menus",
-    query: compactObject({ search: input.search, page: input.page, per_page: input.perPage,
-      _fields: "id,name,locations" })
-  }).then(toListResult);
+  const menus = await client
+    .request<Record<string, unknown>[]>({
+      method: "GET",
+      path: "wp/v2/menus",
+      query: compactObject({
+        search: input.search,
+        page: input.page,
+        per_page: input.perPage,
+        _fields: "id,name,locations",
+      }),
+    })
+    .then(toListResult);
   const trees: MenuGetResult[] = [];
   for (const menu of menus.items) {
     assertPositiveId(menu.id, "Menu id");
-    trees.push({ menu: projectResource(menu, ["id", "name", "locations"]), items: await readMenuTree(client, menu.id) });
+    trees.push({
+      menu: projectResource(menu, ["id", "name", "locations"]),
+      items: await readMenuTree(client, menu.id),
+    });
   }
-  const locations = input.includeLocations === true
-    ? await client.request<Record<string, unknown>>({ method: "GET", path: "wp/v2/menu-locations" }) : undefined;
-  return { menus: trees, pagination: menus.pagination, ...(locations === undefined ? {} : { locations: locations.data }) };
+  const locations =
+    input.includeLocations === true
+      ? await client.request<Record<string, unknown>>({ method: "GET", path: "wp/v2/menu-locations" })
+      : undefined;
+  return {
+    menus: trees,
+    pagination: menus.pagination,
+    ...(locations === undefined ? {} : { locations: locations.data }),
+  };
 }
 
 /** 读取单个菜单和全部菜单项，统一返回精简树，不受 detail 模式影响。 */
 export async function getMenu(client: WordPressClient, input: MenuGetInput): Promise<MenuGetResult> {
   assertPositiveId(input.id, "Menu id");
-  const menu = await client.request<Record<string, unknown>>({ method: "GET", path: `wp/v2/menus/${input.id}`,
-    query: { context: "edit", _fields: "id,name,locations" } }).then((response) => response.data);
+  const menu = await client
+    .request<Record<string, unknown>>({
+      method: "GET",
+      path: `wp/v2/menus/${input.id}`,
+      query: { context: "edit", _fields: "id,name,locations" },
+    })
+    .then((response) => response.data);
   return { menu: projectResource(menu, ["id", "name", "locations"]), items: await readMenuTree(client, input.id) };
 }
 
@@ -421,11 +487,13 @@ export async function createMenu(client: WordPressClient, input: MenuCreateInput
   if (typeof input.data.name !== "string" || input.data.name.trim() === "") {
     throw new TypeError("Menu creation requires a non-blank name.");
   }
-  return client.request<unknown>({
-    method: "POST",
-    path: "wp/v2/menus",
-    body
-  }).then((response) => response.data);
+  return client
+    .request<unknown>({
+      method: "POST",
+      path: "wp/v2/menus",
+      body,
+    })
+    .then((response) => response.data);
 }
 
 /** 更新 WordPress 导航菜单及其主题位置分配。 */
@@ -433,11 +501,13 @@ export async function updateMenu(client: WordPressClient, input: MenuUpdateInput
   assertPositiveId(input.id, "Menu id");
   const body = buildMenuBody(input.data);
   if (Object.keys(body).length === 0) throw new Error("No menu update fields were provided.");
-  return client.request<unknown>({
-    method: "POST",
-    path: `wp/v2/menus/${input.id}`,
-    body
-  }).then((response) => response.data);
+  return client
+    .request<unknown>({
+      method: "POST",
+      path: `wp/v2/menus/${input.id}`,
+      body,
+    })
+    .then((response) => response.data);
 }
 
 /** 永久删除 WordPress 导航菜单。 */
@@ -446,21 +516,25 @@ export async function deleteMenu(client: WordPressClient, input: MenuDeleteInput
   if (input.force !== true) {
     throw new Error("Menus do not support trash; set force to true to confirm permanent deletion.");
   }
-  return client.request<unknown>({
-    method: "DELETE",
-    path: `wp/v2/menus/${input.id}`,
-    query: { force: true }
-  }).then((response) => response.data);
+  return client
+    .request<unknown>({
+      method: "DELETE",
+      path: `wp/v2/menus/${input.id}`,
+      query: { force: true },
+    })
+    .then((response) => response.data);
 }
 
 /** 创建 WordPress 导航菜单项。 */
 export async function createMenuItem(client: WordPressClient, input: MenuItemCreateInput): Promise<unknown> {
   assertCreatableMenuItem(input.data);
-  return client.request<unknown>({
-    method: "POST",
-    path: "wp/v2/menu-items",
-    body: buildMenuItemBody(input.data)
-  }).then((response) => response.data);
+  return client
+    .request<unknown>({
+      method: "POST",
+      path: "wp/v2/menu-items",
+      body: buildMenuItemBody(input.data),
+    })
+    .then((response) => response.data);
 }
 
 /** 更新 WordPress 导航菜单项，并支持调整父级、顺序或所属菜单。 */
@@ -469,27 +543,35 @@ export async function updateMenuItem(client: WordPressClient, input: MenuItemUpd
   if (input.data.menuId !== undefined) assertPositiveId(input.data.menuId, "Menu item menuId");
   const body = buildMenuItemBody(input.data);
   if (Object.keys(body).length === 0) throw new Error("No menu item update fields were provided.");
-  return client.request<unknown>({
-    method: "POST",
-    path: `wp/v2/menu-items/${input.id}`,
-    body
-  }).then((response) => response.data);
+  return client
+    .request<unknown>({
+      method: "POST",
+      path: `wp/v2/menu-items/${input.id}`,
+      body,
+    })
+    .then((response) => response.data);
 }
 
 /** 删除 WordPress 导航菜单项；可选择移入回收站或永久删除。 */
 export async function deleteMenuItem(client: WordPressClient, input: MenuItemDeleteInput): Promise<unknown> {
   assertPositiveId(input.id, "Menu item id");
-  return client.request<unknown>({
-    method: "DELETE",
-    path: `wp/v2/menu-items/${input.id}`,
-    query: { force: input.force === true }
-  }).then((response) => response.data);
+  return client
+    .request<unknown>({
+      method: "DELETE",
+      path: `wp/v2/menu-items/${input.id}`,
+      query: { force: input.force === true },
+    })
+    .then((response) => response.data);
 }
 
 /** 根据 operation 统一执行菜单列表或单条查询。 */
-export async function queryMenus(client: WordPressClient, input: MenuQueryInput): Promise<MenuListResult | MenuGetResult> {
+export async function queryMenus(
+  client: WordPressClient,
+  input: MenuQueryInput,
+): Promise<MenuListResult | MenuGetResult> {
   for (const field of ["itemId", "includeItems", "allItems"]) {
-    if (Object.hasOwn(input, field)) throw new Error(`${field} is no longer supported; menu queries return complete trees.`);
+    if (Object.hasOwn(input, field))
+      throw new Error(`${field} is no longer supported; menu queries return complete trees.`);
   }
   if (input.operation === "list") {
     if (input.id !== undefined) {
@@ -499,7 +581,15 @@ export async function queryMenus(client: WordPressClient, input: MenuQueryInput)
   }
   if (input.operation === "get") {
     if (input.id === undefined) throw new Error("Menu get requires id.");
-    if (input.search !== undefined || input.includeLocations !== undefined || input.page !== undefined || input.perPage !== undefined) throw new Error("Menu get does not accept search, includeLocations or pagination; it always returns a complete tree.");
+    if (
+      input.search !== undefined ||
+      input.includeLocations !== undefined ||
+      input.page !== undefined ||
+      input.perPage !== undefined
+    )
+      throw new Error(
+        "Menu get does not accept search, includeLocations or pagination; it always returns a complete tree.",
+      );
     return getMenu(client, input as MenuGetInput);
   }
   throw new TypeError("operation must be list or get.");
@@ -508,7 +598,7 @@ export async function queryMenus(client: WordPressClient, input: MenuQueryInput)
 /** 准备菜单创建或更新批量子请求。 */
 async function prepareMenuWriteBatch(
   input: MenuCreateToolInput | MenuUpdateToolInput,
-  operation: "create" | "update"
+  operation: "create" | "update",
 ): Promise<PreparedMenuBatchEntry[]> {
   const item = input.item === true;
   const values = await readMenuBatchItems(input.jsonFile as string, item, operation);
@@ -517,17 +607,24 @@ async function prepareMenuWriteBatch(
     const data = value.data as MenuDataInput | MenuItemDataInput;
     if (operation === "create") {
       if (item) assertCreatableMenuItem(data as MenuItemDataInput);
-      else if (typeof (data as MenuDataInput).name !== "string" || (data as MenuDataInput).name!.trim() === "") throw new Error(`Menu batch create item ${index + 1} requires a non-blank name.`);
+      else if (typeof (data as MenuDataInput).name !== "string" || (data as MenuDataInput).name!.trim() === "")
+        throw new Error(`Menu batch create item ${index + 1} requires a non-blank name.`);
     } else if (item && (data as MenuItemDataInput).menuId !== undefined) {
       assertPositiveId((data as MenuItemDataInput).menuId, `Menu batch update item ${index + 1} menuId`);
     }
     const body = item ? buildMenuItemBody(data as MenuItemDataInput) : buildMenuBody(data as MenuDataInput);
-    if (Object.keys(body).length === 0) throw new Error(`Menu batch ${operation} item ${index + 1} requires at least one field.`);
+    if (Object.keys(body).length === 0)
+      throw new Error(`Menu batch ${operation} item ${index + 1} requires at least one field.`);
     const id = operation === "update" ? value.id : undefined;
     return {
       index,
       ...(operation === "create" ? { sourceId: value.id } : { id }),
-      request: { method: "POST", path: `wp/v2/${route}${id === undefined ? "" : `/${id}`}`, query: { _fields: "id" }, body }
+      request: {
+        method: "POST",
+        path: `wp/v2/${route}${id === undefined ? "" : `/${id}`}`,
+        query: { _fields: "id" },
+        body,
+      },
     };
   });
 }
@@ -536,26 +633,45 @@ async function prepareMenuWriteBatch(
 async function executeMenuWriteBatch(
   client: WordPressClient,
   input: MenuCreateToolInput | MenuUpdateToolInput,
-  operation: "create" | "update"
+  operation: "create" | "update",
 ): Promise<MenuBatchResult> {
   const entries = await prepareMenuWriteBatch(input, operation);
-  const outcomes = await executeWordPressBatch(client, entries, `Menu batch ${operation}`,
-    (body, entry) => Number.isSafeInteger(body.id) && Number(body.id) > 0 && (entry.id === undefined || body.id === entry.id));
+  const outcomes = await executeWordPressBatch(
+    client,
+    entries,
+    `Menu batch ${operation}`,
+    (body, entry) =>
+      Number.isSafeInteger(body.id) && Number(body.id) > 0 && (entry.id === undefined || body.id === entry.id),
+  );
   const results: MenuBatchItemResult[] = outcomes.map(({ entry, state, response }) => {
-    const base = { index: entry.index, ...(entry.sourceId === undefined ? {} : { sourceId: entry.sourceId }), ...(entry.id === undefined ? {} : { id: entry.id }) };
-    if (state === "succeeded") return { ...base, id: Number((response!.body as Record<string, unknown>).id), success: true };
-    if (state === "failed") return { ...base, success: false, error: normalizeWordPressBatchError(response!, `WordPress menu batch ${operation} failed.`) };
+    const base = {
+      index: entry.index,
+      ...(entry.sourceId === undefined ? {} : { sourceId: entry.sourceId }),
+      ...(entry.id === undefined ? {} : { id: entry.id }),
+    };
+    if (state === "succeeded")
+      return { ...base, id: Number((response!.body as Record<string, unknown>).id), success: true };
+    if (state === "failed")
+      return {
+        ...base,
+        success: false,
+        error: normalizeWordPressBatchError(response!, `WordPress menu batch ${operation} failed.`),
+      };
     return { ...base, success: null, state };
   });
   return summarizeMenuBatch(input.item === true, results);
 }
 
 /** 根据 item 与 data/jsonFile 统一创建菜单或菜单项。 */
-export async function createMenus(client: WordPressClient, input: MenuCreateToolInput): Promise<unknown | MenuBatchResult> {
+export async function createMenus(
+  client: WordPressClient,
+  input: MenuCreateToolInput,
+): Promise<unknown | MenuBatchResult> {
   assertOptionalBoolean(input.item, "item");
   const hasSingle = input.data !== undefined;
   const hasBatch = input.jsonFile !== undefined;
-  if (hasSingle === hasBatch) throw new Error("Provide data for one menu object or jsonFile for a batch, but not both.");
+  if (hasSingle === hasBatch)
+    throw new Error("Provide data for one menu object or jsonFile for a batch, but not both.");
   if (hasBatch) return executeMenuWriteBatch(client, input, "create");
   return input.item === true
     ? createMenuItem(client, { data: input.data as MenuItemDataInput })
@@ -563,12 +679,16 @@ export async function createMenus(client: WordPressClient, input: MenuCreateTool
 }
 
 /** 根据 item 与 id/data/jsonFile 统一更新菜单或菜单项。 */
-export async function updateMenus(client: WordPressClient, input: MenuUpdateToolInput): Promise<unknown | MenuBatchResult> {
+export async function updateMenus(
+  client: WordPressClient,
+  input: MenuUpdateToolInput,
+): Promise<unknown | MenuBatchResult> {
   assertOptionalBoolean(input.item, "item");
   const hasSingleField = input.id !== undefined || input.data !== undefined;
   const hasCompleteSingle = input.id !== undefined && input.data !== undefined;
   const hasBatch = input.jsonFile !== undefined;
-  if (hasBatch ? hasSingleField : !hasCompleteSingle) throw new Error("Provide id and data for one menu object or jsonFile for a batch, but not both.");
+  if (hasBatch ? hasSingleField : !hasCompleteSingle)
+    throw new Error("Provide id and data for one menu object or jsonFile for a batch, but not both.");
   if (hasBatch) return executeMenuWriteBatch(client, input, "update");
   return input.item === true
     ? updateMenuItem(client, { id: input.id as number, data: input.data as MenuItemDataInput })
@@ -576,16 +696,25 @@ export async function updateMenus(client: WordPressClient, input: MenuUpdateTool
 }
 
 /** 批量删除菜单或菜单项。 */
-async function batchDeleteMenus(client: WordPressClient, input: MenuDeleteToolInput & { jsonFile: string }): Promise<MenuBatchResult> {
+async function batchDeleteMenus(
+  client: WordPressClient,
+  input: MenuDeleteToolInput & { jsonFile: string },
+): Promise<MenuBatchResult> {
   const item = input.item === true;
-  if (!item && input.force !== true) throw new Error("Menus do not support trash; set force to true to confirm permanent deletion.");
+  if (!item && input.force !== true)
+    throw new Error("Menus do not support trash; set force to true to confirm permanent deletion.");
   const values = await readMenuBatchItems(input.jsonFile, item, "delete");
   const route = item ? "menu-items" : "menus";
   const force = item ? input.force === true : true;
   const entries: PreparedMenuBatchEntry[] = values.map((value, index) => ({
     index,
     id: value.id,
-    request: { method: "DELETE", path: `wp/v2/${route}/${value.id}`, query: { force, _fields: "id,deleted,previous.id" }, body: {} }
+    request: {
+      method: "DELETE",
+      path: `wp/v2/${route}/${value.id}`,
+      query: { force, _fields: "id,deleted,previous.id" },
+      body: {},
+    },
   }));
   const outcomes = await executeWordPressBatch(client, entries, "Menu batch delete", (body, entry) => {
     const previous = isJsonObject(body.previous) ? body.previous : {};
@@ -594,14 +723,22 @@ async function batchDeleteMenus(client: WordPressClient, input: MenuDeleteToolIn
   const results: MenuBatchItemResult[] = outcomes.map(({ entry, state, response }) => {
     const base = { index: entry.index, id: entry.id };
     if (state === "succeeded") return { ...base, success: true };
-    if (state === "failed") return { ...base, success: false, error: normalizeWordPressBatchError(response!, "WordPress menu batch delete failed.") };
+    if (state === "failed")
+      return {
+        ...base,
+        success: false,
+        error: normalizeWordPressBatchError(response!, "WordPress menu batch delete failed."),
+      };
     return { ...base, success: null, state };
   });
   return summarizeMenuBatch(item, results);
 }
 
 /** 根据 item 与 id/jsonFile 统一删除菜单或菜单项。 */
-export async function deleteMenus(client: WordPressClient, input: MenuDeleteToolInput): Promise<unknown | MenuBatchResult> {
+export async function deleteMenus(
+  client: WordPressClient,
+  input: MenuDeleteToolInput,
+): Promise<unknown | MenuBatchResult> {
   assertOptionalBoolean(input.item, "item");
   const hasSingle = input.id !== undefined;
   const hasBatch = input.jsonFile !== undefined;

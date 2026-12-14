@@ -32,30 +32,45 @@ export interface ConfigStoreOptions {
 }
 
 /** 密码密文的严格结构；旧版明文值不能通过验证。 */
-const encryptedSchema = z.object({
-  /** 每次加密使用独立的 96 位随机数。 */
-  nonce: z.string().regex(/^[0-9a-f]{24}$/),
-  /** GCM 完整性认证标签。 */
-  tag: z.string().regex(/^[0-9a-f]{32}$/),
-  /** 非空密码的十六进制密文。 */
-  ciphertext: z.string().regex(/^(?:[0-9a-f]{2})+$/)
-}).strict();
+const encryptedSchema = z
+  .object({
+    /** 每次加密使用独立的 96 位随机数。 */
+    nonce: z.string().regex(/^[0-9a-f]{24}$/),
+    /** GCM 完整性认证标签。 */
+    tag: z.string().regex(/^[0-9a-f]{32}$/),
+    /** 非空密码的十六进制密文。 */
+    ciphertext: z.string().regex(/^(?:[0-9a-f]{2})+$/),
+  })
+  .strict();
 /** 新版账号文件结构，不接受旧数据库配置或明文账号格式。 */
-const documentSchema = z.object({
-  /** 文件格式版本。 */
-  version: z.literal(1),
-  /** 已保存的账号记录。 */
-  accounts: z.array(z.object({
-    /** 唯一账号名称。 */
-    name: z.string().min(1).max(100).refine((value) => value === value.trim()),
-    /** WordPress 地址。 */
-    siteUrl: z.string().url(),
-    /** WordPress 登录名。 */
-    username: z.string().min(1).refine((value) => value === value.trim()),
-    /** 已加密的应用密码。 */
-    app_password: encryptedSchema
-  }).strict())
-}).strict();
+const documentSchema = z
+  .object({
+    /** 文件格式版本。 */
+    version: z.literal(1),
+    /** 已保存的账号记录。 */
+    accounts: z.array(
+      z
+        .object({
+          /** 唯一账号名称。 */
+          name: z
+            .string()
+            .min(1)
+            .max(100)
+            .refine((value) => value === value.trim()),
+          /** WordPress 地址。 */
+          siteUrl: z.string().url(),
+          /** WordPress 登录名。 */
+          username: z
+            .string()
+            .min(1)
+            .refine((value) => value === value.trim()),
+          /** 已加密的应用密码。 */
+          app_password: encryptedSchema,
+        })
+        .strict(),
+    ),
+  })
+  .strict();
 /** 本地账号文件的已验证结构。 */
 type AccountDocument = z.infer<typeof documentSchema>;
 /** 单个密码的加密结果。 */
@@ -63,17 +78,29 @@ type EncryptedPassword = z.infer<typeof encryptedSchema>;
 
 /** 校验并规范化输入快照，在加密前确定名称，确保认证数据和保存名称一致。 */
 function normalizeStoredClient(client: StoredClient): StoredClient {
-  if (!client || typeof client.name !== "string" || !client.name.trim() || client.name.trim().length > 100
-    || typeof client.username !== "string" || !client.username.trim()
-    || typeof client.appPassword !== "string" || !client.appPassword.trim()) {
-    throw new TypeError("账号字段格式无效。");
+  if (
+    !client ||
+    typeof client.name !== "string" ||
+    !client.name.trim() ||
+    client.name.trim().length > 100 ||
+    typeof client.username !== "string" ||
+    !client.username.trim() ||
+    typeof client.appPassword !== "string" ||
+    !client.appPassword.trim()
+  ) {
+    throw new TypeError("Invalid account details.");
   }
-  return { name: client.name.trim(), username: client.username.trim(), siteUrl: normalizeBaseUrl(client.siteUrl), appPassword: client.appPassword };
+  return {
+    name: client.name.trim(),
+    username: client.username.trim(),
+    siteUrl: normalizeBaseUrl(client.siteUrl),
+    appPassword: client.appPassword,
+  };
 }
 
 /** 规范化账号查找名称，拒绝空名称而不创建账号目录。 */
 function normalizeAccountName(name: string): string {
-  if (typeof name !== "string" || !name.trim()) throw new TypeError("账号名称不能为空。");
+  if (typeof name !== "string" || !name.trim()) throw new TypeError("Enter an account name.");
   return name.trim();
 }
 
@@ -84,11 +111,15 @@ function hasCode(error: unknown, code: string): boolean {
 
 /** 使用 AES-256-GCM 加密，并将账号名称及字段绑定到认证数据。 */
 function encrypt(value: string, key: Buffer, identity: string): EncryptedPassword {
-  if (!value.trim()) throw new Error("密码不能为空。");
+  if (!value.trim()) throw new Error("Enter an application password.");
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, nonce);
   cipher.setAAD(Buffer.from(identity));
-  return { nonce: nonce.toString("hex"), ciphertext: Buffer.concat([cipher.update(value, "utf8"), cipher.final()]).toString("hex"), tag: cipher.getAuthTag().toString("hex") };
+  return {
+    nonce: nonce.toString("hex"),
+    ciphertext: Buffer.concat([cipher.update(value, "utf8"), cipher.final()]).toString("hex"),
+    tag: cipher.getAuthTag().toString("hex"),
+  };
 }
 
 /** 验证密文完整性并解密；错误信息不包含密钥或密码。 */
@@ -98,7 +129,11 @@ function decrypt(value: EncryptedPassword, key: Buffer, identity: string): strin
     cipher.setAAD(Buffer.from(identity));
     cipher.setAuthTag(Buffer.from(value.tag, "hex"));
     return Buffer.concat([cipher.update(Buffer.from(value.ciphertext, "hex")), cipher.final()]).toString("utf8");
-  } catch { throw new Error("账号密码解密失败：密钥不匹配或文件已损坏。"); }
+  } catch {
+    throw new Error(
+      "Could not decrypt the application password. Check that the key matches the account file and that the file is intact.",
+    );
+  }
 }
 
 /** 以独立 JSON 文件存储账号；仅在内部取用账号时解密密码。 */
@@ -117,7 +152,9 @@ export class ConfigStore {
     try {
       await writeFile(temporary, JSON.stringify(document, null, 2) + "\n", { flag: "wx", mode: 0o600 });
       await rename(temporary, join(this.directory, "accounts.json"));
-    } finally { await unlink(temporary).catch(() => undefined); }
+    } finally {
+      await unlink(temporary).catch(() => undefined);
+    }
   }
 
   /** 直接读取并验证账号文件和密钥，不使用进程锁；首次使用时初始化目录与空文件。 */
@@ -129,31 +166,41 @@ export class ConfigStore {
       if (new Set(document.accounts.map((entry) => entry.name)).size !== document.accounts.length) throw new Error();
       for (const entry of document.accounts) normalizeBaseUrl(entry.siteUrl);
     } catch (error) {
-      if (!hasCode(error, "ENOENT")) throw new Error("账号文件格式无效，未覆盖现有文件。");
-      document = { version: 1, accounts: [] }; fresh = true;
+      if (!hasCode(error, "ENOENT"))
+        throw new Error("Invalid account file format. The existing file was left unchanged.");
+      document = { version: 1, accounts: [] };
+      fresh = true;
     }
     if (fresh) await mkdir(this.directory, { recursive: true, mode: 0o700 });
     let key: Buffer;
-    try { key = await readFile(join(this.directory, "accounts.key")); }
-    catch (error) {
-      if (!hasCode(error, "ENOENT")) throw new Error("账号密钥无法读取。");
-      if (!fresh) throw new Error("账号密钥丢失，不能解密现有账号；请恢复原密钥。");
+    try {
+      key = await readFile(join(this.directory, "accounts.key"));
+    } catch (error) {
+      if (!hasCode(error, "ENOENT")) throw new Error("Could not read the account encryption key.");
+      if (!fresh)
+        throw new Error(
+          "The account encryption key is missing. Restore the original accounts.key file to access saved accounts.",
+        );
       key = randomBytes(32);
       await writeFile(join(this.directory, "accounts.key"), key, { flag: "wx", mode: 0o600 });
     }
-    if (key.length !== 32) throw new Error("账号密钥格式无效，未覆盖原密钥。");
+    if (key.length !== 32) throw new Error("Invalid encryption key format. The original key was left unchanged.");
     if (fresh) await this.write(document);
     return { document, key };
   }
 
   /** 返回名称与地址，不解密密码。 */
   async listClients(): Promise<PublicClient[]> {
-    return (await this.read()).document.accounts.map(({ name, siteUrl }) => ({ name, siteUrl })).sort((a, b) => a.name.localeCompare(b.name));
+    return (await this.read()).document.accounts
+      .map(({ name, siteUrl }) => ({ name, siteUrl }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /** 为前端返回账号及密码设置状态，不返回密文或明文密码。 */
   async listClientsForConfiguration(): Promise<ConfigurationClient[]> {
-    return (await this.read()).document.accounts.map(({ name, siteUrl, username }) => ({ name, siteUrl, username, passwordSet: true })).sort((a, b) => a.name.localeCompare(b.name));
+    return (await this.read()).document.accounts
+      .map(({ name, siteUrl, username }) => ({ name, siteUrl, username, passwordSet: true }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /** 新增账号或编辑指定原名称；重名和不存在的编辑目标均报错。 */
@@ -163,13 +210,17 @@ export class ConfigStore {
     const { document, key } = await this.read();
     const index = originalName === undefined ? -1 : document.accounts.findIndex((entry) => entry.name === originalName);
     if (originalName !== undefined && index < 0) throw new Error("Client not found.");
-    if (document.accounts.some((entry, position) => entry.name === client.name && position !== index)) throw new Error("Client already exists.");
+    if (document.accounts.some((entry, position) => entry.name === client.name && position !== index))
+      throw new Error("Client already exists.");
     const entry = {
-      name: client.name, siteUrl: client.siteUrl, username: client.username,
-      app_password: encrypt(client.appPassword, key, `${client.name}:app_password`)
+      name: client.name,
+      siteUrl: client.siteUrl,
+      username: client.username,
+      app_password: encrypt(client.appPassword, key, `${client.name}:app_password`),
     };
-    if (index < 0) document.accounts.push(entry); else document.accounts[index] = entry;
-    if (!documentSchema.safeParse(document).success) throw new Error("账号字段格式无效。");
+    if (index < 0) document.accounts.push(entry);
+    else document.accounts[index] = entry;
+    if (!documentSchema.safeParse(document).success) throw new Error("Invalid account details.");
     await this.write(document);
     return { name: client.name, siteUrl: client.siteUrl };
   }
@@ -180,8 +231,12 @@ export class ConfigStore {
     const { document, key } = await this.read();
     const entry = document.accounts.find((entry) => entry.name === name);
     if (!entry) return null;
-    return { name: entry.name, siteUrl: entry.siteUrl, username: entry.username,
-      appPassword: decrypt(entry.app_password, key, `${name}:app_password`) };
+    return {
+      name: entry.name,
+      siteUrl: entry.siteUrl,
+      username: entry.username,
+      appPassword: decrypt(entry.app_password, key, `${name}:app_password`),
+    };
   }
 
   /** 删除指定账号，保留其他记录的密文。 */

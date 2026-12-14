@@ -21,7 +21,7 @@ export interface ReplaceContentTextResult {
 /** 精确替换正文中的全部匹配文本，并统计实际替换次数。 */
 export function replaceContentText(
   content: string,
-  { text, replacement }: ReplaceContentTextOptions
+  { text, replacement }: ReplaceContentTextOptions,
 ): ReplaceContentTextResult {
   if (text.length === 0) {
     return { updated: false, status: "not_found", replacements: 0, content };
@@ -36,7 +36,7 @@ export function replaceContentText(
     updated: true,
     status: "updated",
     replacements,
-    content: content.replaceAll(text, replacement)
+    content: content.replaceAll(text, replacement),
   };
 }
 /** 在正文中执行受控文本替换。 */

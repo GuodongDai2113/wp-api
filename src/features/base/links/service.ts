@@ -3,7 +3,7 @@ import {
   listLinksInContent,
   removeLinkFromContent,
   updateLinkInContent,
-  type ContentLinkEntry
+  type ContentLinkEntry,
 } from "../../support/content-utils/links.js";
 import { extractPostContent, isSafeLinkHref } from "./validation.js";
 import type { WordPressClient } from "../../../core/index.js";
@@ -82,10 +82,7 @@ function getPostResourceRoute(resource: PostResourceName): string {
 }
 
 /** 列出、添加、更新或移除已注册内容资源正文中的链接。 */
-export async function manageLink(
-  client: WordPressClient,
-  input: LinkInput
-): Promise<LinkPayload> {
+export async function manageLink(client: WordPressClient, input: LinkInput): Promise<LinkPayload> {
   if (!["list", "add", "update", "remove"].includes(input.action)) {
     throw new TypeError("Link action must be list, add, update, or remove.");
   }
@@ -96,10 +93,12 @@ export async function manageLink(
   }
   assertPositiveId(input.id, "Resource id");
   const route = getPostResourceRoute(input.resource);
-  if ((input.offset !== undefined || input.limit !== undefined) && input.action !== "list") throw new TypeError("offset/limit are only supported for link list.");
+  if ((input.offset !== undefined || input.limit !== undefined) && input.action !== "list")
+    throw new TypeError("offset/limit are only supported for link list.");
   const offset = input.offset ?? 0;
   const limit = input.limit ?? Number.MAX_SAFE_INTEGER;
-  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1) throw new TypeError("Invalid link offset/limit.");
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1)
+    throw new TypeError("Invalid link offset/limit.");
   if (input.action === "add" && (!input.text || !input.href)) {
     throw new Error("Link add requires text and href.");
   }
@@ -116,15 +115,20 @@ export async function manageLink(
     }
   }
 
-  const entity = await client.request<WordPressResourceEntity>({
-    method: "GET",
-    path: `wp/v2/${route}/${input.id}`,
-    query: { context: "edit", _fields: "id,content" }
-  }).then((response) => response.data);
+  const entity = await client
+    .request<WordPressResourceEntity>({
+      method: "GET",
+      path: `wp/v2/${route}/${input.id}`,
+      query: { context: "edit", _fields: "id,content" },
+    })
+    .then((response) => response.data);
   const content = extractPostContent(entity);
   if (input.action === "list") {
-    const links = listLinksInContent(content).filter((link) => (input.href === undefined || link.href === input.href)
-      && (input.text === undefined || link.text === input.text));
+    const links = listLinksInContent(content).filter(
+      (link) =>
+        (input.href === undefined || link.href === input.href) &&
+        (input.text === undefined || link.text === input.text),
+    );
     return {
       id: input.id,
       resource: input.resource,
@@ -134,28 +138,31 @@ export async function manageLink(
       replacements: 0,
       links: links.slice(offset, offset + limit),
       total: links.length,
-      nextOffset: offset + limit < links.length ? offset + limit : null
+      nextOffset: offset + limit < links.length ? offset + limit : null,
     };
   }
 
-  const result = input.action === "add"
-    ? addLinkToContent(content, { text: input.text as string, href: input.href as string })
-    : input.action === "update"
-      ? updateLinkInContent(content, {
-        href: input.href as string,
-        text: input.text,
-        newHref: input.newHref,
-        newText: input.newText
-      })
-      : removeLinkFromContent(content, { href: input.href as string, text: input.text });
+  const result =
+    input.action === "add"
+      ? addLinkToContent(content, { text: input.text as string, href: input.href as string })
+      : input.action === "update"
+        ? updateLinkInContent(content, {
+            href: input.href as string,
+            text: input.text,
+            newHref: input.newHref,
+            newText: input.newText,
+          })
+        : removeLinkFromContent(content, { href: input.href as string, text: input.text });
 
   if (result.updated) {
-    await client.request<unknown>({
-      method: "POST",
-      path: `wp/v2/${route}/${input.id}`,
-      body: { content: result.content },
-      query: { _fields: "id" }
-    }).then((response) => response.data);
+    await client
+      .request<unknown>({
+        method: "POST",
+        path: `wp/v2/${route}/${input.id}`,
+        body: { content: result.content },
+        query: { _fields: "id" },
+      })
+      .then((response) => response.data);
   }
   return {
     id: input.id,
@@ -167,7 +174,7 @@ export async function manageLink(
     href: input.href,
     newHref: input.newHref,
     newText: input.newText,
-    replacements: result.replacements
+    replacements: result.replacements,
   };
 }
 

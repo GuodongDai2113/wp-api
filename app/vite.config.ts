@@ -1,6 +1,13 @@
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig, type ConfigEnv, type Plugin, type ProxyOptions, type UserConfig, type ViteDevServer } from "vite";
+import {
+  defineConfig,
+  type ConfigEnv,
+  type Plugin,
+  type ProxyOptions,
+  type UserConfig,
+  type ViteDevServer,
+} from "vite";
 import { startConfigServer, type ConfigServerHandle } from "./server.js";
 
 /** 根据配置服务地址生成开发服务器的配置 API 代理。 */
@@ -11,8 +18,8 @@ function createApiProxy(target: string): Record<string, string | ProxyOptions> {
       changeOrigin: true,
       configure(proxy) {
         proxy.on("proxyReq", (proxyRequest) => proxyRequest.setHeader("Origin", target));
-      }
-    }
+      },
+    },
   };
 }
 
@@ -29,16 +36,16 @@ function createDevelopmentBackendPlugin(service: ConfigServerHandle): Plugin {
         const tokenFragment = new URL(service.url).hash;
         process.stdout.write(`wp-api configuration UI: http://127.0.0.1:${address.port}/${tokenFragment}\n`);
       });
-      httpServer?.once("close", () => { void service.close(); });
-    }
+      httpServer?.once("close", () => {
+        void service.close();
+      });
+    },
   };
 }
 
 /** 根据 Vite 命令创建配置页面构建设置，并在开发模式同步启动配置后端。 */
 async function createViteConfig(environment: ConfigEnv): Promise<UserConfig> {
-  const service = environment.command === "serve"
-    ? await startConfigServer({ openBrowser: false })
-    : undefined;
+  const service = environment.command === "serve" ? await startConfigServer({ openBrowser: false }) : undefined;
   const tokenFragment = service ? new URL(service.url).hash : "";
   return {
     root: fileURLToPath(new URL(".", import.meta.url)),
@@ -47,13 +54,13 @@ async function createViteConfig(environment: ConfigEnv): Promise<UserConfig> {
     server: {
       host: "127.0.0.1",
       open: service ? `/${tokenFragment}` : false,
-      proxy: service ? createApiProxy(service.origin) : undefined
+      proxy: service ? createApiProxy(service.origin) : undefined,
     },
     build: {
       outDir: "../build/app/ui",
       emptyOutDir: true,
-      sourcemap: false
-    }
+      sourcemap: false,
+    },
   };
 }
 

@@ -7,9 +7,8 @@ export async function assertOutputTargetAbsent(filePath: string, label: string):
   try {
     await access(filePath, constants.F_OK);
   } catch (error) {
-    const code = typeof error === "object" && error !== null && "code" in error
-      ? String((error as { code?: unknown }).code)
-      : "";
+    const code =
+      typeof error === "object" && error !== null && "code" in error ? String((error as { code?: unknown }).code) : "";
     if (code === "ENOENT") return;
     throw error;
   }
@@ -21,10 +20,9 @@ export async function publishFileExclusive(temporaryFile: string, outputFile: st
   try {
     await link(temporaryFile, outputFile);
   } catch (error) {
-    const code = typeof error === "object" && error !== null && "code" in error
-      ? String((error as { code?: unknown }).code)
-      : "";
-    if (code === "EEXIST") throw new Error(`${label} output file already exists: ${outputFile}`);
+    const code =
+      typeof error === "object" && error !== null && "code" in error ? String((error as { code?: unknown }).code) : "";
+    if (code === "EEXIST") throw new Error(`${label} output file already exists: ${outputFile}`, { cause: error });
     throw error;
   }
   await rm(temporaryFile, { force: true });

@@ -19,7 +19,9 @@ export function registerExtensionDefinitions<T>(name: string, register: () => T)
 }
 
 /** 返回当前注册定义的拓展归属，基础定义没有归属。 */
-export function registrationOwner(): string | undefined { return owners.getStore(); }
+export function registrationOwner(): string | undefined {
+  return owners.getStore();
+}
 
 /** 判断定义所属拓展在当前调用中是否启用。 */
 export function isDefinitionEnabled(owner: string | undefined): boolean {
@@ -33,6 +35,10 @@ export function isScopedToolEnabled(name: string): boolean {
 }
 
 /** 在隔离的拓展状态下装配服务或执行异步业务，状态随 Promise 链传递。 */
-export function withExtensionScope<T>(enabled: readonly string[] | undefined, toolEnabled: (name: string) => boolean, action: () => T): T {
+export function withExtensionScope<T>(
+  enabled: readonly string[] | undefined,
+  toolEnabled: (name: string) => boolean,
+  action: () => T,
+): T {
   return scopes.run({ enabled: enabled === undefined ? undefined : new Set(enabled), toolEnabled }, action);
 }

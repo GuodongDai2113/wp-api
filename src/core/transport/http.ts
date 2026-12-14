@@ -20,9 +20,7 @@ export class HttpTransport {
   /** 执行一次请求并在同一超时范围内消费响应；未传消费函数时仅返回响应头阶段的 Response。 */
   async send<T = Response>(
     request: NormalizedRequest,
-    consume: (response: Response, signal: AbortSignal) => Promise<T> = async (
-      response,
-    ) => response as T,
+    consume: (response: Response, signal: AbortSignal) => Promise<T> = async (response) => response as T,
   ): Promise<T> {
     const timeout = createTimeoutSignal(request.timeoutMs, request.signal);
     try {
@@ -33,9 +31,7 @@ export class HttpTransport {
         body: request.body,
         redirect: "manual",
         signal: timeout.signal,
-        ...(request.body instanceof ReadableStream
-          ? { duplex: "half" as const }
-          : {}),
+        ...(request.body instanceof ReadableStream ? { duplex: "half" as const } : {}),
       };
       const response = await this.fetchImplementation(request.url, init);
       return await consume(response, timeout.signal);

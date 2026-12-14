@@ -11,11 +11,11 @@ const alertVariants = cva(
       variant: {
         default: "bg-card text-card-foreground",
         destructive: "border-destructive/30 bg-card text-destructive [&>svg]:text-current",
-        success: "border-emerald-300 bg-card text-emerald-700 [&>svg]:text-current"
-      }
+        success: "border-emerald-300 bg-card text-emerald-700 [&>svg]:text-current",
+      },
     },
-    defaultVariants: { variant: "default" }
-  }
+    defaultVariants: { variant: "default" },
+  },
 );
 
 /** shadcn/ui 通知提示组件的属性。 */
@@ -31,5 +31,10 @@ export function Alert({ className, variant, ...props }: AlertProps) {
 
 /** 渲染通知提示的说明正文。 */
 export function AlertDescription({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("col-start-2 grid justify-items-start gap-1 text-sm [&_p]:leading-relaxed", className)} {...props} />;
+  return (
+    <div
+      className={cn("col-start-2 grid justify-items-start gap-1 text-sm [&_p]:leading-relaxed", className)}
+      {...props}
+    />
+  );
 }

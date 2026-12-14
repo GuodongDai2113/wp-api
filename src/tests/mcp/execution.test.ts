@@ -10,7 +10,7 @@ import { measureToolCall, recordDiagnostic, type ToolDiagnostic } from "../../mc
 import { toToolResult } from "../../mcp/result-presenter.js";
 import { mockClient, jsonResponse } from "../features/helpers.js";
 
-test("领域源码不能反向依赖 MCP 协议层", async () => {
+test("Feature code stays independent of the MCP protocol", async () => {
   const root = fileURLToPath(new URL("../../../../src/features/", import.meta.url));
   for (const file of await readdir(root, { recursive: true })) {
     if (!file.endsWith(".ts")) continue;
@@ -21,43 +21,65 @@ test("领域源码不能反向依赖 MCP 协议层", async () => {
   }
 });
 
-test("注册中心拒绝重复定义，只提供软件包查询", () => {
+test("The registry rejects duplicate definitions and exposes only package queries", () => {
   const query = tools.get("wp_packages_query");
   assert.ok(query);
   assert.equal(tools.has("wp_packages_install"), false);
   assert.throws(() => indexTools([query, query]), /Duplicate MCP tool: wp_packages_query/);
 });
 
-test("拓展、路径与连接参数检查在读取已保存客户前完成", async () => {
+test("Extension, path and connection checks precede stored account access", async () => {
   let connections = 0;
   const context: WpApiToolContext = {
     /** 关闭所有可选拓展。 */
     extensions: [],
     /** 若提前读取客户，记录违规并立即中止。 */
-    resolveClientImpl: async () => { connections++; throw new Error("不应连接"); }
+    resolveClientImpl: async () => {
+      connections++;
+      throw new Error("Unexpected connection");
+    },
   };
-  assert.throws(() => executeWpApiTool("wp_packages_query", {}, { ...context, extensions: ["packages"] }), /extensions/);
-  await assert.rejects(executeWpApiTool("wp_media_upload", { filePath: join(process.cwd(), "..") }, context), /outside the allowed/);
-  await assert.rejects(executeWpApiTool("wp_route_query", { domain: "example.test", client: "test" }, context), /not both/);
+  assert.throws(
+    () => executeWpApiTool("wp_packages_query", {}, { ...context, extensions: ["packages"] }),
+    /extensions/,
+  );
+  await assert.rejects(
+    executeWpApiTool("wp_media_upload", { filePath: join(process.cwd(), "..") }, context),
+    /outside the allowed/,
+  );
+  await assert.rejects(
+    executeWpApiTool("wp_route_query", { domain: "example.test", client: "test" }, context),
+    /not both/,
+  );
   await assert.rejects(executeWpApiTool("wp_settings_update", { find: { text: "x" } }, context), /find requires/);
   assert.equal(connections, 0);
 });
 
-test("响应查找只建立一次连接并执行一次请求，保留输入对象", async () => {
+test("Search uses one connection and request and preserves its input", async () => {
   let connections = 0;
-  const mock = mockClient(() => jsonResponse({ title: "示例站点" }));
-  const input = Object.freeze({ client: "test", find: { text: "示例" } });
+  const mock = mockClient(() => jsonResponse({ title: "Example site" }));
+  const input = Object.freeze({ client: "test", find: { text: "Example" } });
   const result = await executeWpApiTool("wp_settings_query", input, {
     /** 每次解析均返回同一个离线客户。 */
-    resolveClientImpl: async () => { connections++; return mock.client; }
+    resolveClientImpl: async () => {
+      connections++;
+      return mock.client;
+    },
   });
   assert.equal(connections, 1);
   assert.equal(mock.requests.length, 1);
-  assert.match(JSON.stringify(result), /示例站点/);
+  assert.match(JSON.stringify(result), /Example site/);
 });
 
-test("部分失败和交付异常均保留已完成的写入回执", async () => {
-  const data = { total: 2, failed: 1, items: [{ id: 8, success: true }, { id: 9, success: false }] };
+test("Partial failures and delivery errors retain completed write receipts", async () => {
+  const data = {
+    total: 2,
+    failed: 1,
+    items: [
+      { id: 8, success: true },
+      { id: 9, success: false },
+    ],
+  };
   const partial = await toToolResult("wp_media_update", data, {});
   assert.ok("isError" in partial && partial.isError);
   assert.deepEqual(partial.structuredContent.result, data);
@@ -67,14 +89,25 @@ test("部分失败和交付异常均保留已完成的写入回执", async () =>
   assert.match(JSON.stringify(failure.structuredContent), /"id":8/);
 });
 
-test("诊断并发隔离且接收器失败不会覆盖工具结果", async () => {
+test("Concurrent diagnostics stay isolated and reporting failures preserve tool results", async () => {
   const records: ToolDiagnostic[] = [];
-  const results = await Promise.all([1, 2].map(n => measureToolCall("wp_schema_query", async () => {
-    await Promise.resolve();
-    recordDiagnostic("requests", n);
-    return "业务正文";
-  }, record => { records.push(record); throw new Error("统计输出失败"); })));
-  assert.deepEqual(results, ["业务正文", "业务正文"]);
-  assert.deepEqual(records.map(record => record.requests).sort(), [1, 2]);
-  assert.doesNotMatch(JSON.stringify(records), /业务正文/);
+  const results = await Promise.all(
+    [1, 2].map((n) =>
+      measureToolCall(
+        "wp_schema_query",
+        async () => {
+          await Promise.resolve();
+          recordDiagnostic("requests", n);
+          return "Response body";
+        },
+        (record) => {
+          records.push(record);
+          throw new Error("Reporting failed");
+        },
+      ),
+    ),
+  );
+  assert.deepEqual(results, ["Response body", "Response body"]);
+  assert.deepEqual(records.map((record) => record.requests).sort(), [1, 2]);
+  assert.doesNotMatch(JSON.stringify(records), /Response body/);
 });

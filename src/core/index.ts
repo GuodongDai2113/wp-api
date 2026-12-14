@@ -9,11 +9,7 @@ export type {
   QueryPrimitive,
   QueryValue,
 } from "./contracts/request.js";
-export type {
-  RestResponse,
-  ResponsePagination,
-  ResponseType,
-} from "./contracts/response.js";
+export type { RestResponse, ResponsePagination, ResponseType } from "./contracts/response.js";
 export type {
   BatchRequestItem,
   BatchOptions,

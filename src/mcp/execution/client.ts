@@ -23,10 +23,13 @@ function savedClient(input: WordPressClientInput, context: WpApiToolContext) {
 
 /** 普通业务工具仅允许已保存的客户和同源地址覆盖。 */
 export function authenticatedClient(input: WpApiToolInput, context: WpApiToolContext) {
-  return savedClient({
-    client: readOptionalString(input, "client"),
-    siteUrl: readOptionalString(input, "siteUrl")
-  }, context);
+  return savedClient(
+    {
+      client: readOptionalString(input, "client"),
+      siteUrl: readOptionalString(input, "siteUrl"),
+    },
+    context,
+  );
 }
 
 /** 路由目录支持匿名 HTTPS 或已保存客户，禁止混用两种连接参数。 */
@@ -36,13 +39,14 @@ export function routeClient(input: WpApiToolInput, context: WpApiToolContext) {
   }
   if (input.client !== undefined) {
     if (input.domain !== undefined) throw new TypeError("Provide either domain or client, not both.");
-    if (typeof input.client !== "string" || !input.client.trim()) throw new TypeError("client must be a non-blank saved client name.");
+    if (typeof input.client !== "string" || !input.client.trim())
+      throw new TypeError("client must be a non-blank saved client name.");
     return savedClient({ client: input.client }, context);
   }
   const domain = normalizeRestApiDomain(input.domain);
   return new WordPressClient({
     baseUrl: `https://${domain}`,
     communication: context.communication,
-    fetchImplementation: createDiagnosticFetch(context.fetchImpl)
+    fetchImplementation: createDiagnosticFetch(context.fetchImpl),
   });
 }

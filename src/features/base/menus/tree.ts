@@ -19,15 +19,23 @@ export interface MenuTreeNode {
 export function buildMenuTree(items: Record<string, unknown>[]): MenuTreeNode[] {
   const nodes = new Map<number, MenuTreeNode>();
   const parents = new Map<number, number>();
-  const ordered = [...items].sort((a, b) => Number(a.menu_order ?? 0) - Number(b.menu_order ?? 0) || Number(a.id) - Number(b.id));
+  const ordered = [...items].sort(
+    (a, b) => Number(a.menu_order ?? 0) - Number(b.menu_order ?? 0) || Number(a.id) - Number(b.id),
+  );
   for (const item of ordered) {
     const id = Number(item.id);
     const parent = Number(item.parent ?? 0);
-    if (!Number.isSafeInteger(id) || id <= 0 || nodes.has(id)) throw new Error("Invalid or duplicate menu item ID; reload the menu.");
+    if (!Number.isSafeInteger(id) || id <= 0 || nodes.has(id))
+      throw new Error("Invalid or duplicate menu item ID; reload the menu.");
     if (!Number.isSafeInteger(parent) || parent < 0) throw new Error(`Invalid parent for menu item ${id}.`);
-    const title = typeof item.title === "object" && item.title !== null ? item.title as Record<string, unknown> : {};
-    nodes.set(id, { id, title: String(title.raw ?? title.rendered ?? (typeof item.title === "string" ? item.title : "")), url: String(item.url ?? ""),
-      ...(typeof item.status === "string" && item.status !== "publish" ? { status: item.status } : {}), children: [] });
+    const title = typeof item.title === "object" && item.title !== null ? (item.title as Record<string, unknown>) : {};
+    nodes.set(id, {
+      id,
+      title: String(title.raw ?? title.rendered ?? (typeof item.title === "string" ? item.title : "")),
+      url: String(item.url ?? ""),
+      ...(typeof item.status === "string" && item.status !== "publish" ? { status: item.status } : {}),
+      children: [],
+    });
     parents.set(id, parent);
   }
   const checked = new Set<number>();
@@ -36,7 +44,8 @@ export function buildMenuTree(items: Record<string, unknown>[]): MenuTreeNode[] 
     let current = id;
     while (current !== 0 && !checked.has(current)) {
       if (visiting.has(current)) throw new Error(`Menu hierarchy contains a cycle at item ${current}.`);
-      if (!nodes.has(current)) throw new Error(`Menu hierarchy is missing parent item ${current}; reload or repair the menu.`);
+      if (!nodes.has(current))
+        throw new Error(`Menu hierarchy is missing parent item ${current}; reload or repair the menu.`);
       visiting.add(current);
       current = parents.get(current)!;
     }
@@ -57,9 +66,21 @@ export async function readMenuTree(client: WordPressClient, menuId: number): Pro
   let expectedPages: number | undefined;
   let page = 1;
   do {
-    const result = await client.request<Record<string, unknown>[]>({ method: "GET", path: "wp/v2/menu-items",
-      query: { menus: menuId, context: "edit", order: "asc", orderby: "menu_order", page, per_page: 100,
-        _fields: "id,parent,menu_order,title,url,status" } }).then(toListResult);
+    const result = await client
+      .request<Record<string, unknown>[]>({
+        method: "GET",
+        path: "wp/v2/menu-items",
+        query: {
+          menus: menuId,
+          context: "edit",
+          order: "asc",
+          orderby: "menu_order",
+          page,
+          per_page: 100,
+          _fields: "id,parent,menu_order,title,url,status",
+        },
+      })
+      .then(toListResult);
     expectedTotal ??= result.pagination.total;
     expectedPages ??= result.pagination.totalPages;
     if (expectedTotal !== result.pagination.total || expectedPages !== result.pagination.totalPages) {

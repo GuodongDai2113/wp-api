@@ -6,17 +6,20 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createWpApiMcpServer, executeWpApiTool, EXTENSION_NAMES } from "../build/src/mcp/index.js";
 
 // 使用 npm 自己的文件清单检查最终发布范围，跳过生命周期脚本以免再次触发本检查。
-const [pack] = JSON.parse(execFileSync(process.execPath, [
-  process.env.npm_execpath, "pack", "--dry-run", "--ignore-scripts", "--json"
-], { encoding: "utf8" }));
-const forbidden = /elementor|chufan|jelly-|wp_seo_|wp_inquiry_|wp_packages_(activate|deactivate|install)|custom_code_|\/extension\//i;
+const [pack] = JSON.parse(
+  execFileSync(process.execPath, [process.env.npm_execpath, "pack", "--dry-run", "--ignore-scripts", "--json"], {
+    encoding: "utf8",
+  }),
+);
+const forbidden =
+  /elementor|chufan|jelly-|wp_seo_|wp_inquiry_|wp_packages_(activate|deactivate|install)|custom_code_|\/extension\//i;
 for (const { path } of pack.files) {
   assert.match(path, /^(?:package\.json|README\.md|LICENSE|build\/(?:app|bin|src)\/.+)$/);
   assert.doesNotMatch(path, /\/(?:tests|extension)\/|\.map$/);
   if (path.endsWith(".js")) assert.doesNotMatch(readFileSync(path, "utf8"), forbidden, path);
 }
-assert.ok(pack.files.some(file => file.path === "LICENSE"));
-assert.ok(pack.files.some(file => file.path === "build/src/mcp/edition.js"));
+assert.ok(pack.files.some((file) => file.path === "LICENSE"));
+assert.ok(pack.files.some((file) => file.path === "build/src/mcp/edition.js"));
 assert.deepEqual(EXTENSION_NAMES, []);
 assert.throws(() => createWpApiMcpServer({ extensions: ["packages"] }), /extensions/);
 await assert.rejects(executeWpApiTool("wp_packages_install"), /Unknown MCP tool/);
@@ -29,17 +32,35 @@ try {
   await server.connect(right);
   await client.connect(left);
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(tool => tool.name).sort(), [
-    "wp_client_query", "wp_schema_query", "wp_route_query", "wp_packages_query",
-    "wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete",
-    "wp_menu_query", "wp_menu_create", "wp_menu_update", "wp_menu_delete",
-    "wp_settings_query", "wp_settings_update", "wp_link_query", "wp_link_replace",
-    "wp_media_query", "wp_media_upload", "wp_media_update", "wp_media_delete"
-  ].sort());
+  assert.deepEqual(
+    tools.map((tool) => tool.name).sort(),
+    [
+      "wp_client_query",
+      "wp_schema_query",
+      "wp_route_query",
+      "wp_packages_query",
+      "wp_resource_query",
+      "wp_resource_create",
+      "wp_resource_update",
+      "wp_resource_delete",
+      "wp_menu_query",
+      "wp_menu_create",
+      "wp_menu_update",
+      "wp_menu_delete",
+      "wp_settings_query",
+      "wp_settings_update",
+      "wp_link_query",
+      "wp_link_replace",
+      "wp_media_query",
+      "wp_media_upload",
+      "wp_media_update",
+      "wp_media_delete",
+    ].sort(),
+  );
   const schema = await client.callTool({ name: "wp_schema_query", arguments: { detail: "full" } });
   assert.ok(!schema.isError && schema.structuredContent);
   assert.doesNotMatch(JSON.stringify([tools, schema.structuredContent]), forbidden);
-  console.log(`基础版校验通过，共 ${tools.length} 个工具，${pack.entryCount} 个发布文件。`);
+  console.log(`Base package verified with ${tools.length} tools and ${pack.entryCount} files.`);
 } finally {
   await client.close();
   await server.close();

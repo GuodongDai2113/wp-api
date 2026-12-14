@@ -1,4 +1,9 @@
-import { queryWpSchema, type SchemaQueryInput, getSchemaNames, WP_SCHEMA_SECTIONS } from "../../../features/base/schema/service.js";
+import {
+  queryWpSchema,
+  type SchemaQueryInput,
+  getSchemaNames,
+  WP_SCHEMA_SECTIONS,
+} from "../../../features/base/schema/service.js";
 import { z } from "zod";
 import type { ToolDefinition } from "../../registry/definition.js";
 
@@ -10,7 +15,8 @@ export const schemaTools = [
     /** 客户端展示标题。 */
     title: "Query WordPress data schema",
     /** 调用条件和操作说明。 */
-    description: "Read local field definitions, constraints and examples for WordPress resources and enabled extensions.",
+    description:
+      "Read local field definitions, constraints and examples for WordPress resources and enabled extensions.",
     /** 操作的副作用与重试提示。 */
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     /** 连接解析方式。 */
@@ -24,9 +30,12 @@ export const schemaTools = [
       /** 本地模式名称，省略时返回目录。 */
       schema: z.enum(getSchemaNames()).optional().describe("Schema name; omitted returns the catalog."),
       /** 指定要读取的模式片段。 */
-      section: z.enum(WP_SCHEMA_SECTIONS).optional().describe("Select one section of a named schema. Omit to use detail.")
+      section: z
+        .enum(WP_SCHEMA_SECTIONS)
+        .optional()
+        .describe("Select one section of a named schema. Omit to use detail."),
     }),
     /** 调用对应的领域服务。 */
-    handler: input => queryWpSchema(input as SchemaQueryInput)
-  }
+    handler: (input) => queryWpSchema(input as SchemaQueryInput),
+  },
 ] as const satisfies readonly ToolDefinition[];

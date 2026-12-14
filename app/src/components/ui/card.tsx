@@ -9,12 +9,20 @@ export interface CardProps extends ComponentProps<"section"> {
 
 /** 渲染 shadcn/ui 卡片根节点。 */
 export const Card = forwardRef<HTMLElement, CardProps>(function Card({ className, ...props }, ref) {
-  return <section ref={ref} className={cn("flex flex-col gap-6 rounded-xl border bg-card py-6 text-card-foreground shadow-sm", className)} {...props} />;
+  return (
+    <section
+      ref={ref}
+      className={cn("flex flex-col gap-6 rounded-xl border bg-card py-6 text-card-foreground shadow-sm", className)}
+      {...props}
+    />
+  );
 });
 
 /** 渲染 shadcn/ui 卡片头部。 */
 export function CardHeader({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("grid auto-rows-min grid-rows-[auto_auto] items-start gap-1.5 px-6", className)} {...props} />;
+  return (
+    <div className={cn("grid auto-rows-min grid-rows-[auto_auto] items-start gap-1.5 px-6", className)} {...props} />
+  );
 }
 
 /** 渲染 shadcn/ui 卡片标题。 */

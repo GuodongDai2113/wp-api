@@ -26,7 +26,7 @@ export async function forEachDynamicPage<T>({
   firstPage,
   loadPage,
   consumePage,
-  isTerminalPageError
+  isTerminalPageError,
 }: DynamicPageIterationOptions<T>): Promise<number> {
   let page = 1;
   let currentPage = firstPage;

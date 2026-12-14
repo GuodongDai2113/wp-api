@@ -23,11 +23,11 @@ export function readProjectPackageVersion(): string {
     throw new Error("Project package.json could not be loaded.", { cause: error });
   }
   if (
-    typeof packageValue !== "object"
-    || packageValue === null
-    || !("version" in packageValue)
-    || typeof packageValue.version !== "string"
-    || packageValue.version.trim().length === 0
+    typeof packageValue !== "object" ||
+    packageValue === null ||
+    !("version" in packageValue) ||
+    typeof packageValue.version !== "string" ||
+    packageValue.version.trim().length === 0
   ) {
     throw new Error("Project package.json must define a non-empty version.");
   }

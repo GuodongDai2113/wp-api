@@ -31,9 +31,7 @@ export interface BatchFailedResultItem {
 }
 
 /** 单个批量请求项的可辨识执行结果。 */
-export type BatchResultItem<TData = unknown> =
-  | BatchSucceededResultItem<TData>
-  | BatchFailedResultItem;
+export type BatchResultItem<TData = unknown> = BatchSucceededResultItem<TData> | BatchFailedResultItem;
 
 /** WordPress 批量接口支持的验证模式。 */
 export type BatchValidationMode = "normal" | "require-all-validate";

@@ -7,17 +7,22 @@ import { createWpApiMcpServer, WP_API_TOOL_NAMES, isToolEnabled } from "../../mc
 
 /** 验证实际协议暴露的工具、公共参数和本地查询，记录可重复对比的 JSON 字节数。 */
 for (const extensions of [undefined, []]) {
-  test(extensions ? "仅基础工具的协议契约" : "默认配置的协议契约", async t => {
+  test(extensions ? "Base tool protocol contract" : "Default protocol contract", async (t) => {
     const server = createWpApiMcpServer({ extensions });
     const client = new Client({ name: "protocol-test", version: "1" });
-    t.after(async () => { await client.close(); await server.close(); });
+    t.after(async () => {
+      await client.close();
+      await server.close();
+    });
     const [left, right] = InMemoryTransport.createLinkedPair();
     await server.connect(right);
     await client.connect(left);
     const list = await client.listTools();
     assert.equal(list.tools.length, 20);
-    assert.deepEqual(list.tools.map(tool => tool.name).sort(),
-      WP_API_TOOL_NAMES.filter(name => isToolEnabled(name, extensions)).sort());
+    assert.deepEqual(
+      list.tools.map((tool) => tool.name).sort(),
+      WP_API_TOOL_NAMES.filter((name) => isToolEnabled(name, extensions)).sort(),
+    );
     for (const tool of list.tools) {
       assert.deepEqual(tool.annotations, tools.get(tool.name)?.annotations);
       assert.ok(tool.inputSchema.properties?.detail);
@@ -30,9 +35,8 @@ for (const extensions of [undefined, []]) {
       assert.ok(!result.isError && result.structuredContent && Object.hasOwn(result.structuredContent, "result"));
       sizes.push(Buffer.byteLength(JSON.stringify(result)));
     }
-    t.diagnostic("工具清单、模式概览、完整模式、文本查找的字节数 " + sizes.join(", "));
+    t.diagnostic("Byte counts for tool list, schema overview, full schema and text search: " + sizes.join(", "));
     const invalid = await client.callTool({ name: "wp_schema_query", arguments: { detail: "invalid" } });
     assert.equal(invalid.isError, true);
   });
 }
-

@@ -2,11 +2,7 @@ import { DEFAULT_API_ROOT } from "../config/index.js";
 import type { QueryParameters, QueryPrimitive } from "../contracts/request.js";
 
 /** 将单个查询参数值追加到 URLSearchParams。 */
-function appendQueryValue(
-  parameters: URLSearchParams,
-  key: string,
-  value: QueryPrimitive,
-): void {
+function appendQueryValue(parameters: URLSearchParams, key: string, value: QueryPrimitive): void {
   if (value === undefined || value === null) return;
   parameters.append(key, String(value));
 }
@@ -18,12 +14,7 @@ export function serializeQuery(query?: QueryParameters): string {
   const parameters = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (Array.isArray(value)) {
-      for (const item of value)
-        appendQueryValue(
-          parameters,
-          key.endsWith("[]") ? key : `${key}[]`,
-          item,
-        );
+      for (const item of value) appendQueryValue(parameters, key.endsWith("[]") ? key : `${key}[]`, item);
     } else {
       appendQueryValue(parameters, key, value as QueryPrimitive);
     }
@@ -36,7 +27,7 @@ export function normalizeBaseUrl(baseUrl: string): string {
   let parsed: URL;
   try {
     parsed = new URL(baseUrl);
-  } catch (error) {
+  } catch {
     throw new TypeError("Invalid WordPress base URL.");
   }
 
@@ -54,11 +45,7 @@ export function normalizeBaseUrl(baseUrl: string): string {
 }
 
 /** 将站点地址、API 根路径、资源路径和查询参数组合成完整 URL。 */
-export function buildRequestUrl(
-  baseUrl: string,
-  path: string,
-  query?: QueryParameters,
-): string {
+export function buildRequestUrl(baseUrl: string, path: string, query?: QueryParameters): string {
   const normalizedPath = normalizeRestPath(path);
   const root = `${normalizeBaseUrl(baseUrl)}${DEFAULT_API_ROOT}/`;
   const url = new URL(normalizedPath ? `${root}${normalizedPath}` : root);
@@ -70,14 +57,8 @@ export function buildRequestUrl(
 /** 校验相对 REST 路径，拒绝绝对地址、查询串和能够逃逸 API 根目录的路径段。 */
 export function normalizeRestPath(path: string): string {
   const trimmed = path.trim();
-  if (
-    /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ||
-    trimmed.startsWith("//") ||
-    /[?#\\\u0000-\u0020]/.test(trimmed)
-  ) {
-    throw new TypeError(
-      "Request must use a relative path and separate query parameters.",
-    );
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith("//") || /[?#\\\u0000-\u0020]/.test(trimmed)) {
+    throw new TypeError("Request must use a relative path and separate query parameters.");
   }
   const normalized = trimmed.replace(/^\//, "");
   for (const segment of normalized.split("/")) {
@@ -87,12 +68,7 @@ export function normalizeRestPath(path: string): string {
     } catch {
       throw new TypeError("Request path contains invalid percent encoding.");
     }
-    if (
-      decoded === "." ||
-      decoded === ".." ||
-      /[/\\?#\u0000-\u001f]/.test(decoded) ||
-      /%[0-9a-f]{2}/i.test(decoded)
-    ) {
+    if (decoded === "." || decoded === ".." || /[/\\?#\u0000-\u001f]/.test(decoded) || /%[0-9a-f]{2}/i.test(decoded)) {
       throw new TypeError("Request path must remain inside the REST API root.");
     }
   }

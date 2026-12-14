@@ -29,8 +29,11 @@ export function toListResult<T>(response: RestResponse<T[]>): ListResult<T> {
 /** 原生插件和主题接口返回完整集合；无分页头时根据完整数组计算统计信息。 */
 export function toPackageListResult<T>(response: RestResponse<T[]>): ListResult<T> {
   if (!Array.isArray(response.data)) throw new TypeError("Expected an array in the package list response.");
-  return toListResult({ ...response, pagination: {
-    total: response.pagination?.total ?? response.data.length,
-    totalPages: response.pagination?.totalPages ?? (response.data.length ? 1 : 0)
-  } });
+  return toListResult({
+    ...response,
+    pagination: {
+      total: response.pagination?.total ?? response.data.length,
+      totalPages: response.pagination?.totalPages ?? (response.data.length ? 1 : 0),
+    },
+  });
 }

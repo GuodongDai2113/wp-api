@@ -10,10 +10,13 @@ export interface CapturedRequest {
 
 /** 构造 JSON 响应，可选择携带 WordPress 分页响应头。 */
 export function jsonResponse(data: unknown, status = 200, pagination?: readonly [number, number]): Response {
-  return new Response(JSON.stringify(data), { status, headers: {
-    "Content-Type": "application/json",
-    ...(pagination ? { "X-WP-Total": String(pagination[0]), "X-WP-TotalPages": String(pagination[1]) } : {})
-  } });
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      ...(pagination ? { "X-WP-Total": String(pagination[0]), "X-WP-TotalPages": String(pagination[1]) } : {}),
+    },
+  });
 }
 
 /** 创建只访问注入 Fetch 的客户端并保留请求记录，不访问真实网络。 */
@@ -24,8 +27,11 @@ export function mockClient(respond: (request: CapturedRequest, index: number) =>
     requests.push(request);
     return respond(request, requests.length - 1);
   };
-  const client = new WordPressClient({ baseUrl: "https://example.test/site", fetchImplementation,
-    communication: { retryAttempts: 0, retryDelayMs: 0 } });
+  const client = new WordPressClient({
+    baseUrl: "https://example.test/site",
+    fetchImplementation,
+    communication: { retryAttempts: 0, retryDelayMs: 0 },
+  });
   return { client, requests, fetchImplementation };
 }
 

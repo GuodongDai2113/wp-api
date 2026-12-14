@@ -3,22 +3,14 @@ import { CoreError } from "../errors/base-error.js";
 import { NetworkError } from "../errors/network-error.js";
 import { HttpError } from "../errors/http-error.js";
 import { WordPressError } from "../errors/wordpress-error.js";
-import type {
-  RestResponse,
-  ResponsePagination,
-  WordPressErrorPayload,
-} from "../contracts/response.js";
+import type { RestResponse, ResponsePagination, WordPressErrorPayload } from "../contracts/response.js";
 import { headersToRecord } from "../transport/headers.js";
 
 /** 判断解析后的响应是否为标准 WordPress 错误对象。 */
-function isWordPressErrorPayload(
-  value: unknown,
-): value is WordPressErrorPayload {
+function isWordPressErrorPayload(value: unknown): value is WordPressErrorPayload {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as Partial<WordPressErrorPayload>;
-  return (
-    typeof candidate.code === "string" && typeof candidate.message === "string"
-  );
+  return typeof candidate.code === "string" && typeof candidate.message === "string";
 }
 
 /** 将可选的十进制响应头解析为非负整数。 */
@@ -29,9 +21,7 @@ function parseCountHeader(value: string | null): number | undefined {
 }
 
 /** 从 WordPress 标准响应头中提取分页信息。 */
-export function parsePagination(
-  headers: Headers,
-): ResponsePagination | undefined {
+export function parsePagination(headers: Headers): ResponsePagination | undefined {
   const total = parseCountHeader(headers.get("x-wp-total"));
   const totalPages = parseCountHeader(headers.get("x-wp-totalpages"));
   if (total === undefined && totalPages === undefined) return undefined;
@@ -55,10 +45,7 @@ async function readResponseBytes(
   const declaredLength = Number(response.headers.get("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > maxResponseBytes) {
     void response.body?.cancel().catch(() => undefined);
-    throw new CoreError(
-      `WordPress response body exceeds ${maxResponseBytes} bytes.`,
-      { code: "RESPONSE_TOO_LARGE" },
-    );
+    throw new CoreError(`WordPress response body exceeds ${maxResponseBytes} bytes.`, { code: "RESPONSE_TOO_LARGE" });
   }
   const reader = response.body.getReader();
   /** 超时或外部取消时中断流读取，包含无法自行响应 Fetch 信号的流。 */
@@ -76,10 +63,9 @@ async function readResponseBytes(
       received += value.byteLength;
       if (received > maxResponseBytes) {
         void reader.cancel("response_too_large").catch(() => undefined);
-        throw new CoreError(
-          `WordPress response body exceeds ${maxResponseBytes} bytes.`,
-          { code: "RESPONSE_TOO_LARGE" },
-        );
+        throw new CoreError(`WordPress response body exceeds ${maxResponseBytes} bytes.`, {
+          code: "RESPONSE_TOO_LARGE",
+        });
       }
       chunks.push(value);
     }
@@ -128,12 +114,8 @@ async function parseBody(
     !contentType.includes("javascript")
   )
     return bytes;
-  const looksLikeJson = /^[\s]*[\[{]/.test(text);
-  if (
-    responseType === "json" ||
-    contentType.includes("json") ||
-    looksLikeJson
-  ) {
+  const looksLikeJson = /^\s*[[{]/.test(text);
+  if (responseType === "json" || contentType.includes("json") || looksLikeJson) {
     try {
       return JSON.parse(text);
     } catch (error) {
@@ -155,8 +137,7 @@ export async function parseResponse<TData = unknown>(
   signal?: AbortSignal,
   responseType: ResponseType = "auto",
 ): Promise<RestResponse<TData>> {
-  if (!["auto", "json", "text", "bytes"].includes(responseType))
-    throw new TypeError("Invalid response type.");
+  if (!["auto", "json", "text", "bytes"].includes(responseType)) throw new TypeError("Invalid response type.");
   if (response.status >= 300 && response.status < 400) {
     void response.body?.cancel().catch(() => undefined);
     throw new HttpError("WordPress REST requests do not follow redirects.", {
@@ -171,19 +152,9 @@ export async function parseResponse<TData = unknown>(
   }
   let data: unknown;
   try {
-    data = await parseBody(
-      response,
-      maxResponseBytes,
-      signal,
-      response.ok ? responseType : "auto",
-    );
+    data = await parseBody(response, maxResponseBytes, signal, response.ok ? responseType : "auto");
   } catch (error) {
-    if (
-      response.ok ||
-      !(error instanceof CoreError) ||
-      error.code !== "INVALID_JSON_RESPONSE"
-    )
-      throw error;
+    if (response.ok || !(error instanceof CoreError) || error.code !== "INVALID_JSON_RESPONSE") throw error;
     throw new HttpError(`HTTP request failed with status ${response.status}.`, {
       status: response.status,
       cause: error,

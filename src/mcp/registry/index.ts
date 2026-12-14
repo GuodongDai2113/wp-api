@@ -21,11 +21,11 @@ const definitions = [
   ...linksTools,
   ...mediaTools,
   ...packagesTools,
-  ...extensionTools
+  ...extensionTools,
 ] as const;
 
 /** 由已登记工具推导的名称集合。 */
-export type WpApiToolName = typeof definitions[number]["name"];
+export type WpApiToolName = (typeof definitions)[number]["name"];
 
 /** 创建唯一索引，在注册任何 SDK 回调之前发现重复名称。 */
 export function indexTools(tools: readonly ToolDefinition[]): ReadonlyMap<string, ToolDefinition> {
@@ -40,4 +40,4 @@ export function indexTools(tools: readonly ToolDefinition[]): ReadonlyMap<string
 /** 注册与直接执行共用此索引，避免按名称前缀推测能力。 */
 export const tools = indexTools(definitions);
 /** 对外只读工具名称列表。 */
-export const WP_API_TOOL_NAMES = Object.freeze(definitions.map(tool => tool.name));
+export const WP_API_TOOL_NAMES = Object.freeze(definitions.map((tool) => tool.name));

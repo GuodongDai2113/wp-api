@@ -9,13 +9,16 @@ export { registerWpApiTools };
 
 /** 创建已经注册 wp-api 工具的 MCP server 实例，并在初始化响应中提供服务级调用指引。 */
 export function createWpApiMcpServer(context: WpApiToolContext = {}): McpServer {
-  const server = new McpServer({
-    name: "wp-api",
-    version: readProjectPackageVersion()
-  }, {
-    /** 向 MCP 客户端说明跨工具工作流、结果读取和写入恢复约定。 */
-    instructions: WP_API_SERVER_INSTRUCTIONS
-  });
+  const server = new McpServer(
+    {
+      name: "wp-api",
+      version: readProjectPackageVersion(),
+    },
+    {
+      /** 向 MCP 客户端说明跨工具工作流、结果读取和写入恢复约定。 */
+      instructions: WP_API_SERVER_INSTRUCTIONS,
+    },
+  );
   registerWpApiTools(server, context);
   return server;
 }

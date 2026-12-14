@@ -119,7 +119,7 @@ export function addLinkToContent(content: string, { text, href }: AddLinkOptions
           updated: true,
           status: "updated",
           replacements: 1,
-          content: `${content.slice(0, matchIndex)}${anchor}${content.slice(matchIndex + text.length)}`
+          content: `${content.slice(0, matchIndex)}${anchor}${content.slice(matchIndex + text.length)}`,
         };
       }
     }
@@ -130,7 +130,7 @@ export function addLinkToContent(content: string, { text, href }: AddLinkOptions
     updated: false,
     status: foundInsideLink ? "skipped_existing_link" : "not_found",
     replacements: 0,
-    content
+    content,
   };
 }
 
@@ -146,16 +146,15 @@ export function updateLinkInContent(content: string, options: ExistingLinkOption
     return { updated: false, status: "not_found", replacements: 0, content };
   }
 
-  const openTag = options.newHref === undefined
-    ? anchor.openTag
-    : replaceHrefAttribute(anchor.openTag, options.newHref);
+  const openTag =
+    options.newHref === undefined ? anchor.openTag : replaceHrefAttribute(anchor.openTag, options.newHref);
   const innerHtml = options.newText === undefined ? anchor.innerHtml : escapeHtmlText(options.newText);
   return {
     updated: true,
     status: "updated",
     replacements: 1,
     content: `${content.slice(0, anchor.start)}${openTag}${innerHtml}</a>${content.slice(anchor.end)}`,
-    link: { index: anchor.index, href: anchor.href, text: anchor.text }
+    link: { index: anchor.index, href: anchor.href, text: anchor.text },
   };
 }
 
@@ -171,15 +170,15 @@ export function removeLinkFromContent(content: string, options: ExistingLinkOpti
     status: "updated",
     replacements: 1,
     content: `${content.slice(0, anchor.start)}${anchor.innerHtml}${content.slice(anchor.end)}`,
-    link: { index: anchor.index, href: anchor.href, text: anchor.text }
+    link: { index: anchor.index, href: anchor.href, text: anchor.text },
   };
 }
 
 /** 按地址和可选锚文本查找第一条符合条件的链接。 */
 function findMatchingAnchor(content: string, options: ExistingLinkOptions): AnchorRange | undefined {
-  return findAnchorRanges(content).find((link) => (
-    link.href === options.href && (options.text === undefined || link.text === options.text)
-  ));
+  return findAnchorRanges(content).find(
+    (link) => link.href === options.href && (options.text === undefined || link.text === options.text),
+  );
 }
 
 /** 扫描正文中位于正常 HTML 区域的完整锚标签。 */
@@ -230,7 +229,7 @@ function findAnchorRanges(content: string): AnchorRange[] {
               closeStart: position,
               end: tagEnd + 1,
               openTag: opening.openTag,
-              innerHtml
+              innerHtml,
             });
           }
         }
@@ -272,7 +271,7 @@ function decodeHtmlEntities(value: string): string {
 
 /** 查找 HTML 标签结束位置，并忽略引号内出现的大于号的情况。 */
 function findTagEnd(content: string, start: number): number {
-  let quote: "\"" | "'" | null = null;
+  let quote: '"' | "'" | null = null;
   for (let index = start + 1; index < content.length; index += 1) {
     const character = content[index];
     if (quote) {
@@ -281,7 +280,7 @@ function findTagEnd(content: string, start: number): number {
       }
       continue;
     }
-    if (character === "\"" || character === "'") {
+    if (character === '"' || character === "'") {
       quote = character;
     } else if (character === ">") {
       return index;

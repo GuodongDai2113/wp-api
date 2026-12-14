@@ -13,7 +13,7 @@ export interface AgentConfigOptions {
   /** 安装、移除或只读查看。 */
   action: "install" | "remove" | "list";
   /** 要操作的客户端。 */
-  agent: typeof AGENTS[number];
+  agent: (typeof AGENTS)[number];
   /** 工作项目的绝对或相对目录。 */
   cwd: string;
   /** 写入用户级或项目级配置。 */
@@ -40,17 +40,26 @@ export function configPath(options: AgentConfigOptions): string {
   if (options.config) return resolve(options.config);
   const base = options.scope === "project" ? resolve(options.cwd) : homedir();
   switch (options.agent) {
-    case "codex": return join(options.scope === "user" && process.env.CODEX_HOME ? process.env.CODEX_HOME : join(base, ".codex"), "config.toml");
-    case "workbuddy": return join(base, ".workbuddy", "mcp.json");
-    case "cursor": return join(base, ".cursor", "mcp.json");
+    case "codex":
+      return join(
+        options.scope === "user" && process.env.CODEX_HOME ? process.env.CODEX_HOME : join(base, ".codex"),
+        "config.toml",
+      );
+    case "workbuddy":
+      return join(base, ".workbuddy", "mcp.json");
+    case "cursor":
+      return join(base, ".cursor", "mcp.json");
     case "claude":
-      if (options.scope === "user") throw new Error("Claude Code supports project scope here; use --scope project or --config explicitly.");
+      if (options.scope === "user")
+        throw new Error("Claude Code supports project scope here; use --scope project or --config explicitly.");
       return join(base, ".mcp.json");
     default: {
-      const directory = options.scope === "project" ? base : join(process.env.XDG_CONFIG_HOME || join(base, ".config"), "opencode");
+      const directory =
+        options.scope === "project" ? base : join(process.env.XDG_CONFIG_HOME || join(base, ".config"), "opencode");
       const json = join(directory, "opencode.json");
       const jsonc = join(directory, "opencode.jsonc");
-      if (existsSync(json) && existsSync(jsonc)) throw new Error("Both OpenCode config files exist; select one with --config.");
+      if (existsSync(json) && existsSync(jsonc))
+        throw new Error("Both OpenCode config files exist; select one with --config.");
       return existsSync(json) ? json : jsonc;
     }
   }
@@ -74,17 +83,25 @@ function launchEntry(options: AgentConfigOptions): Record<string, unknown> {
   if (!statSync(project).isDirectory()) throw new Error("Project path must be a directory.");
   const launcher = fileURLToPath(new URL("../bin/wp-api-launch.js", import.meta.url));
   if (!existsSync(launcher)) throw new Error("Missing build output. Install the release package or run npm run build.");
-  const args = [launcher, "--cwd", project, ...(options.accountDirectory ? ["--account-directory", resolve(options.accountDirectory)] : [])];
-  if (options.agent === "opencode") return {
-    /** OpenCode 将可执行文件和参数放在同一个数组中。 */
-    type: "local", command: [process.execPath, ...args]
-  };
+  const args = [
+    launcher,
+    "--cwd",
+    project,
+    ...(options.accountDirectory ? ["--account-directory", resolve(options.accountDirectory)] : []),
+  ];
+  if (options.agent === "opencode")
+    return {
+      /** OpenCode 将可执行文件和参数放在同一个数组中。 */
+      type: "local",
+      command: [process.execPath, ...args],
+    };
   return { command: process.execPath, args };
 }
 
 /** 查看或更新单个 MCP 条目，校验配置、检测并发变化并保存原始备份。 */
 export function configureAgent(options: AgentConfigOptions): Record<string, unknown> {
-  if (!/^[A-Za-z0-9_-]+$/.test(options.name) || ["__proto__", "constructor", "prototype"].includes(options.name)) throw new Error("Invalid server name.");
+  if (!/^[A-Za-z0-9_-]+$/.test(options.name) || ["__proto__", "constructor", "prototype"].includes(options.name))
+    throw new Error("Invalid server name.");
   const file = configPath(options);
   const exists = existsSync(file);
   const original = exists ? readFileSync(file, "utf8") : undefined;
@@ -102,11 +119,20 @@ export function configureAgent(options: AgentConfigOptions): Record<string, unkn
   if (options.action === "list") return { file, exists, servers: Object.keys(container), installed: present };
   if (options.action === "remove" && !present) return { file, changed: false };
   const entry = options.action === "install" ? launchEntry(options) : undefined;
-  if (present && entry && JSON.stringify(container[options.name]) === JSON.stringify(entry)) return { file, changed: false };
-  if (present && entry && !options.replace) throw new Error("A different entry with this name exists. Use --replace to replace it, or --name to choose another name.");
+  if (present && entry && JSON.stringify(container[options.name]) === JSON.stringify(entry))
+    return { file, changed: false };
+  if (present && entry && !options.replace)
+    throw new Error(
+      "A different entry with this name exists. Use --replace to replace it, or --name to choose another name.",
+    );
   if (entry) container[options.name] = entry;
   else delete container[options.name];
-  const updated = toml ? stringifyToml(document as Parameters<typeof stringifyToml>[0]) : applyEdits(source, modify(source, [...path, options.name], entry, { formattingOptions: { insertSpaces: true, tabSize: 2 } }));
+  const updated = toml
+    ? stringifyToml(document as Parameters<typeof stringifyToml>[0])
+    : applyEdits(
+        source,
+        modify(source, [...path, options.name], entry, { formattingOptions: { insertSpaces: true, tabSize: 2 } }),
+      );
   readDocument(updated, toml);
   if (options.dryRun) return { file, changed: true, dryRun: true, name: options.name, entry: entry ?? null };
   mkdirSync(dirname(file), { recursive: true });
@@ -114,7 +140,8 @@ export function configureAgent(options: AgentConfigOptions): Record<string, unkn
   const backup = exists ? `${file}.${randomUUID()}.bak` : undefined;
   try {
     writeFileSync(temporary, updated, { flag: "wx", mode: exists ? statSync(file).mode & 0o777 : 0o600 });
-    if ((existsSync(file) ? readFileSync(file, "utf8") : undefined) !== original) throw new Error("Configuration changed concurrently; retry after reviewing it.");
+    if ((existsSync(file) ? readFileSync(file, "utf8") : undefined) !== original)
+      throw new Error("Configuration changed concurrently; retry after reviewing it.");
     if (backup) writeFileSync(backup, original!, { flag: "wx", mode: 0o600 });
     renameSync(temporary, file);
   } finally {

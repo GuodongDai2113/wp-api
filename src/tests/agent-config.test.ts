@@ -13,18 +13,26 @@ import { resolveProjectRoot } from "../project.js";
 
 /** 创建隔离的测试项目，避免读取或修改真实客户端配置。 */
 function fixture(agent: AgentConfigOptions["agent"]): AgentConfigOptions {
-  const cwd = mkdtempSync(join(tmpdir(), "wp-api 中文 project "));
-  return { action: "install", agent, cwd, scope: "project", config: join(cwd, agent === "codex" ? "config.toml" : "mcp.json"), name: "wp_api" };
+  const cwd = mkdtempSync(join(tmpdir(), "wp-api €★ project "));
+  return {
+    action: "install",
+    agent,
+    cwd,
+    scope: "project",
+    config: join(cwd, agent === "codex" ? "config.toml" : "mcp.json"),
+    name: "wp_api",
+  };
 }
 
 for (const agent of AGENTS) {
   test(`${agent}: install, idempotency, conflict, backup and removal`, () => {
     const options = fixture(agent);
-    const initial = agent === "codex"
-      ? '# comment\nmodel = "unchanged"\n[mcp_servers.other]\ncommand = "other"\n[mcp_servers.other.env]\nTOKEN = "keep-private"\n'
-      : agent === "opencode"
-        ? '{ // retained comment\n"model":"unchanged", "mcp":{"servers":{"other":{"command":["other"]}}}}'
-        : '{ // retained comment\n"model":"unchanged", "mcpServers":{"other":{"command":"other"}}}';
+    const initial =
+      agent === "codex"
+        ? '# comment\nmodel = "unchanged"\n[mcp_servers.other]\ncommand = "other"\n[mcp_servers.other.env]\nTOKEN = "keep-private"\n'
+        : agent === "opencode"
+          ? '{ // retained comment\n"model":"unchanged", "mcp":{"servers":{"other":{"command":["other"]}}}}'
+          : '{ // retained comment\n"model":"unchanged", "mcpServers":{"other":{"command":"other"}}}';
     writeFileSync(options.config!, initial);
     const result = configureAgent(options);
     assert.equal(result.changed, true);
@@ -38,8 +46,14 @@ for (const agent of AGENTS) {
     const args = agent === "opencode" ? entries.wp_api.command.slice(1) : entries.wp_api.args;
     assert.deepEqual(args.slice(1), ["--cwd", options.cwd]);
     assert.equal(configureAgent(options).changed, false);
-    assert.throws(() => configureAgent({ ...options, accountDirectory: join(options.cwd, "other-accounts") }), /--replace/);
-    assert.equal(configureAgent({ ...options, accountDirectory: join(options.cwd, "other-accounts"), replace: true }).changed, true);
+    assert.throws(
+      () => configureAgent({ ...options, accountDirectory: join(options.cwd, "other-accounts") }),
+      /--replace/,
+    );
+    assert.equal(
+      configureAgent({ ...options, accountDirectory: join(options.cwd, "other-accounts"), replace: true }).changed,
+      true,
+    );
     const listed = configureAgent({ ...options, action: "list" });
     assert.deepEqual(listed.servers, ["other", "wp_api"]);
     assert.ok(!JSON.stringify(listed).includes("keep-private"));
@@ -59,7 +73,11 @@ test("dry run and absent removal never create files", () => {
 });
 
 test("invalid config and wrong MCP shapes are left untouched", () => {
-  for (const [agent, text] of [["codex", "[broken"], ["workbuddy", '{"mcpServers": []}'], ["opencode", "{bad"]] as const) {
+  for (const [agent, text] of [
+    ["codex", "[broken"],
+    ["workbuddy", '{"mcpServers": []}'],
+    ["opencode", "{bad"],
+  ] as const) {
     const options = fixture(agent);
     writeFileSync(options.config!, text);
     assert.throws(() => configureAgent(options));
@@ -77,7 +95,7 @@ test("default project paths and ambiguous OpenCode files", () => {
   assert.throws(() => configPath({ ...options, agent: "opencode" }), /--config/);
 });
 
-test("OpenCode 只管理 mcp.servers，其他配置保持原样", () => {
+test("OpenCode only edits mcp.servers", () => {
   const options = fixture("opencode");
   writeFileSync(options.config!, '{"mcp":{"other":{"type":"local","command":["other"]}}}');
   configureAgent(options);
@@ -87,10 +105,17 @@ test("OpenCode 只管理 mcp.servers，其他配置保持原样", () => {
   assert.deepEqual(document.mcp.other, { type: "local", command: ["other"] });
 });
 
-test("支持单参数安装命令并拒绝旧客户端名称", () => {
+test("Single-argument installation rejects legacy clients", () => {
   const options = fixture("codex");
-  assert.equal(AGENTS.some(name => String(name) === "opencode-v1"), false);
-  const output = execFileSync(process.execPath, [join(resolveProjectRoot(), "build/bin/wp-api-agent.js"), "codex", "--cwd", options.cwd, "--dry-run"], { encoding: "utf8" });
+  assert.equal(
+    AGENTS.some((name) => String(name) === "opencode-v1"),
+    false,
+  );
+  const output = execFileSync(
+    process.execPath,
+    [join(resolveProjectRoot(), "build/bin/wp-api-agent.js"), "codex", "--cwd", options.cwd, "--dry-run"],
+    { encoding: "utf8" },
+  );
   assert.equal(JSON.parse(output).dryRun, true);
 });
 
@@ -100,7 +125,12 @@ test("generated command starts a real MCP session from another directory", async
   configureAgent({ ...options, accountDirectory: join(options.cwd, "accounts") });
   const entry = parse(readFileSync(options.config!, "utf8")).mcpServers.wp_api;
   const client = new Client({ name: "installer-test", version: "1.0.0" });
-  const transport = new StdioClientTransport({ command: entry.command, args: entry.args, cwd: tmpdir(), stderr: "pipe" });
+  const transport = new StdioClientTransport({
+    command: entry.command,
+    args: entry.args,
+    cwd: tmpdir(),
+    stderr: "pipe",
+  });
   try {
     await client.connect(transport);
     const { tools } = await client.listTools();

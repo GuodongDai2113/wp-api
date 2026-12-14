@@ -15,11 +15,11 @@ const badgeVariants = cva(
         destructive: "border-transparent bg-destructive text-white",
         outline: "text-foreground",
         success: "border-transparent bg-emerald-100 text-emerald-700",
-        warning: "border-transparent bg-red-100 text-red-700"
-      }
+        warning: "border-transparent bg-red-100 text-red-700",
+      },
     },
-    defaultVariants: { variant: "default" }
-  }
+    defaultVariants: { variant: "default" },
+  },
 );
 
 /** shadcn/ui 徽章组件的属性。 */

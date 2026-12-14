@@ -38,18 +38,13 @@ function requireNonEmptyString(value: unknown, fieldName: string): string {
 }
 
 /** 返回全部已保存 client 的名称和站点地址，且不暴露账号或应用密码。 */
-export async function listStoredClients(
-  context: WordPressClientContext = {}
-): Promise<PublicClient[]> {
+export async function listStoredClients(context: WordPressClientContext = {}): Promise<PublicClient[]> {
   const store = new ConfigStore({ directory: context.accountDirectory });
   return store.listClients();
 }
 
 /** 返回指定已保存 client 的名称和站点地址，不存在时立即报错。 */
-export async function getStoredClient(
-  name: string,
-  context: WordPressClientContext = {}
-): Promise<PublicClient> {
+export async function getStoredClient(name: string, context: WordPressClientContext = {}): Promise<PublicClient> {
   const store = new ConfigStore({ directory: context.accountDirectory });
   const requestedName = requireNonEmptyString(name, "Client name");
   const client = (await store.listClients()).find((entry) => entry.name === requestedName);
@@ -62,7 +57,7 @@ export async function getStoredClient(
 /** 根据 operation 统一执行客户端列表或单条查询，并拒绝不适用字段。 */
 export async function queryStoredClients(
   input: StoredClientQueryInput,
-  context: WordPressClientContext = {}
+  context: WordPressClientContext = {},
 ): Promise<PublicClient[] | PublicClient> {
   if (input.operation === "list") {
     if (input.name !== undefined) {
@@ -82,7 +77,7 @@ export async function queryStoredClients(
  */
 export async function resolveWordPressClient(
   input: WordPressClientInput,
-  context: WordPressClientContext = {}
+  context: WordPressClientContext = {},
 ): Promise<WordPressClient> {
   const requestedClient = requireNonEmptyString(input.client, "Client");
   const store = new ConfigStore({ directory: context.accountDirectory });
@@ -95,13 +90,15 @@ export async function resolveWordPressClient(
 }
 
 /** 根据已读取的凭据创建客户实体，并在发送任何请求前校验同源子路径覆盖。 */
-export function createWordPressClient(storedClient: StoredClient, siteUrl?: string, context: WordPressClientContext = {}): WordPressClient {
+export function createWordPressClient(
+  storedClient: StoredClient,
+  siteUrl?: string,
+  context: WordPressClientContext = {},
+): WordPressClient {
   const savedSiteUrl = normalizeClientSiteUrl(storedClient.siteUrl);
   let baseUrl = savedSiteUrl;
   if (siteUrl !== undefined) {
-    const overrideSiteUrl = normalizeClientSiteUrl(
-      requireNonEmptyString(siteUrl, "Site URL override")
-    );
+    const overrideSiteUrl = normalizeClientSiteUrl(requireNonEmptyString(siteUrl, "Site URL override"));
     if (new URL(overrideSiteUrl).origin !== new URL(savedSiteUrl).origin) {
       throw new Error("Site URL override must have the same origin as the saved site URL.");
     }
@@ -113,7 +110,7 @@ export function createWordPressClient(storedClient: StoredClient, siteUrl?: stri
     baseUrl,
     authentication: { username: storedClient.username, applicationPassword: storedClient.appPassword },
     communication: context.communication,
-    fetchImplementation: context.fetchImpl
+    fetchImplementation: context.fetchImpl,
   });
 }
 

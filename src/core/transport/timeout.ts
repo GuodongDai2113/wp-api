@@ -36,6 +36,6 @@ export function createTimeoutSignal(timeoutMs: number, externalSignal?: AbortSig
       clearTimeout(timer);
       externalSignal?.removeEventListener("abort", forwardExternalAbort);
     },
-    didTimeout: () => timedOut
+    didTimeout: () => timedOut,
   };
 }

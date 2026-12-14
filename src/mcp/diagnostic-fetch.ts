@@ -14,26 +14,48 @@ export function createDiagnosticFetch(implementation: typeof fetch = fetch): typ
     };
     try {
       const response = await implementation(input, init);
-      if (!response.body) { finish(); return response; }
+      if (!response.body) {
+        finish();
+        return response;
+      }
       const reader = response.body.getReader();
-      const body = new ReadableStream<Uint8Array>({
-        /** 按需读取，不提前缓存响应；记录实际读取的解压后字节。 */
-        async pull(controller) {
-          try {
-            const chunk = await reader.read();
-            if (chunk.done) { finish(); reader.releaseLock(); controller.close(); }
-            else { recordDiagnostic("responseBytes", chunk.value.byteLength); controller.enqueue(chunk.value); }
-          } catch (error) {
-            finish(); reader.releaseLock(); controller.error(error);
-          }
+      const body = new ReadableStream<Uint8Array>(
+        {
+          /** 按需读取，不提前缓存响应；记录实际读取的解压后字节。 */
+          async pull(controller) {
+            try {
+              const chunk = await reader.read();
+              if (chunk.done) {
+                finish();
+                reader.releaseLock();
+                controller.close();
+              } else {
+                recordDiagnostic("responseBytes", chunk.value.byteLength);
+                controller.enqueue(chunk.value);
+              }
+            } catch (error) {
+              finish();
+              reader.releaseLock();
+              controller.error(error);
+            }
+          },
+          /** 将超时、重定向拒绝或超限取消传递给原始响应流。 */
+          async cancel(reason) {
+            finish();
+            try {
+              await reader.cancel(reason);
+            } finally {
+              reader.releaseLock();
+            }
+          },
         },
-        /** 将超时、重定向拒绝或超限取消传递给原始响应流。 */
-        async cancel(reason) {
-          finish();
-          try { await reader.cancel(reason); } finally { reader.releaseLock(); }
-        }
-      }, { highWaterMark: 0 });
-      const measured = new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+        { highWaterMark: 0 },
+      );
+      const measured = new Response(body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
       for (const key of ["url", "redirected", "type"] as const) {
         Object.defineProperty(measured, key, { value: response[key] });
       }
