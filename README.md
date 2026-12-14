@@ -133,7 +133,7 @@ CI tests Node.js 20.19.0, 22 and 24 on Linux and Node.js 24 on Windows. Use npm 
 
 Push a stable tag such as `v1.0.2` on the tested commit with the matching version in `package.json`. Optionally add English release notes in `.github/releases/v1.0.2.md` before tagging.
 
-The release workflow runs the full verification suite, publishes a [GitHub Release](https://github.com/GuodongDai2113/wp-api/releases) with a tarball and SHA256 checksums, and publishes a copy to GitHub Packages as `@guodongdai2113/wp-api`. Only the copy uses the GitHub registry. Publishing `@jellydai/wp-api` to npm remains a separate step.
+The release workflow runs the full verification suite and publishes a [GitHub Release](https://github.com/GuodongDai2113/wp-api/releases) with the `@jellydai/wp-api` tarball and its SHA-256 checksum. Publishing to [npm](https://www.npmjs.com/package/@jellydai/wp-api) remains a separate step.
 
 ## Support and license
 

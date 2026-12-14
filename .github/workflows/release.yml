@@ -29,7 +29,7 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
       - run: npm ci
       - run: npm run verify
-      - name: Prepare release archives
+      - name: Prepare release assets
         run: npm run release:prepare
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -37,7 +37,6 @@ jobs:
           path: |
             build/release/assets/
             build/release/notes.md
-            build/release/*.tgz
           if-no-files-found: error
           retention-days: 7
 
@@ -66,39 +65,3 @@ jobs:
             gh release edit "$tag" --draft=false
           fi
           gh release view "$tag" --json url,assets --jq '{url, assets: [.assets[].name]}'
-
-  packages:
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          name: release
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: "24.x"
-          package-manager-cache: false
-          registry-url: https://npm.pkg.github.com
-          scope: "@guodongdai2113"
-      - name: Publish and verify GitHub Packages
-        env:
-          NODE_AUTH_TOKEN: ${{ github.token }}
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          spec="@guodongdai2113/wp-api@$version"
-          file="guodongdai2113-wp-api-$version.tgz"
-          if ! npm view "$spec" version --registry=https://npm.pkg.github.com >/dev/null 2>&1; then
-            npm publish "./$file" --ignore-scripts --registry=https://npm.pkg.github.com
-          fi
-          for attempt in {1..6}; do
-            if [[ "$(npm view "$spec" version --prefer-online --registry=https://npm.pkg.github.com)" == "$version" ]]; then
-              echo "Verified $spec on GitHub Packages."
-              exit 0
-            fi
-            sleep 10
-          done
-          exit 1
