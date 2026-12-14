@@ -61,6 +61,7 @@
     "dev:app": "vite --config app/vite.config.ts",
     "start": "node build/bin/wp-api-mcp.js",
     "start:app": "node build/bin/wp-api-config.js",
+    "release:prepare": "node scripts/prepare-release.mjs",
     "prepack": "npm run build && node scripts/check-base.mjs",
     "test:core": "npm run build:tests && node scripts/run-tests.mjs core",
     "test:mcp": "npm run build:tests && node scripts/run-tests.mjs mcp",
