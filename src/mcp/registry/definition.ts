@@ -19,6 +19,8 @@ interface Metadata {
   extension?: (typeof EXTENSION_NAMES)[number];
   /** 指定执行前需要校验的本地文件，列表导出仅在 list 操作时生效。 */
   localPath?: "file" | "jsonFile" | "listOutput";
+  /** 共用资源服务的写入动作，用于生成回执及判定批量失败。 */
+  resourceMutation?: "create" | "update" | "delete";
   /** 将领域返回值中的部分失败或未知写入状态映射为协议错误。 */
   executionError?: (data: Record<string, unknown>) => boolean;
   /** 是否可在当前响应中执行文本查找。 */

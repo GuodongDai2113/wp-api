@@ -61,10 +61,43 @@ export interface WordPressResourceEntity {
   [key: string]: unknown;
 }
 
+/** WordPress 原生文章集合可选的排序字段，层级文章类型可按菜单顺序排序。 */
+export const POST_ORDER_FIELDS = [
+  "author",
+  "date",
+  "id",
+  "include",
+  "modified",
+  "parent",
+  "relevance",
+  "slug",
+  "include_slugs",
+  "title",
+  "menu_order",
+] as const;
+
 /** 资源集合查询共享字段。 */
 export interface ResourceQueryInput {
   /** 要查询的判别资源目标。 */
   target: ResourceTarget;
+  /** 按单个或多个固定链接别名匹配。 */
+  slug?: string | string[];
+  /** 文章作者编号。 */
+  author?: number | number[];
+  /** 按分类编号筛选文章。 */
+  categories?: number[];
+  /** 按标签编号筛选文章。 */
+  tags?: number[];
+  /** 排序方向。 */
+  order?: "asc" | "desc";
+  /** 用于 REST 排序的字段名。 */
+  orderBy?: (typeof POST_ORDER_FIELDS)[number];
+  /** 要排除的文章编号。 */
+  exclude?: number[];
+  /** 仅返回此时间之后发布的文章。 */
+  after?: string;
+  /** 仅返回此时间之前发布的文章。 */
+  before?: string;
   /** 可选全文搜索文本。 */
   search?: string;
   /** 可选资源状态。 */
@@ -123,6 +156,16 @@ export interface ResourceQueryToolInput extends ResourceListInput {
 
 /** Post 类型资源创建和更新共享的写入字段。 */
 export interface PostResourceBodyInput {
+  /** 站点当地发布时间。 */
+  date?: string;
+  /** 格林尼治标准发布时间。 */
+  dateGmt?: string;
+  /** 标签编号，空数组清空关联。 */
+  tags?: number[];
+  /** 层级内容的父级编号，零表示顶级。 */
+  parent?: number;
+  /** 页面或支持该字段的自定义文章的排序值。 */
+  menuOrder?: number;
   /** 文章、页面或产品标题。 */
   title?: string;
   /** 资源 slug。 */
@@ -420,10 +463,18 @@ function assertResourceBodyFields(target: ResourceTarget, input: AnyResourceBody
           "gutenberg",
           "featuredMedia",
           "categories",
+          "tags",
+          "date",
+          "dateGmt",
+          "menuOrder",
         ])
-      : findProvidedFields(input, ["name", "description", "parent"]);
+      : findProvidedFields(input, ["name", "description"]);
+  if (input.parent !== undefined && !(config.hierarchical ?? config.type === "taxonomy"))
+    unsupportedFields.push("parent");
 
   if (config.type === "post") {
+    if (input.tags !== undefined && !config.tagField) unsupportedFields.push("tags");
+    if (input.menuOrder !== undefined && !config.supportsMenuOrder) unsupportedFields.push("menuOrder");
     if (!config.categoryField && input.categories !== undefined) {
       unsupportedFields.push("categories");
     }
@@ -453,6 +504,14 @@ async function buildResourceBody(target: ResourceTarget, input: ResourceBodyInpu
 
   assertOptionalNonNegativeId(bodyInput.featuredMedia, "Featured media");
   assertTaxonomyIds(bodyInput.categories, "Categories");
+  assertTaxonomyIds(bodyInput.tags, "Tags");
+  assertOptionalNonNegativeId(bodyInput.parent, "Parent");
+  if (bodyInput.menuOrder !== undefined && !Number.isSafeInteger(bodyInput.menuOrder))
+    throw new TypeError("menuOrder must be an integer.");
+  assertDateTime(bodyInput.date, "date");
+  assertDateTime(bodyInput.dateGmt, "dateGmt");
+  if (bodyInput.date !== undefined && bodyInput.dateGmt !== undefined)
+    throw new TypeError("Use date or dateGmt, not both.");
   const resolvedContent = await resolveContentInput({ content: bodyInput.content, contentFile: bodyInput.contentFile });
   const content =
     resolvedContent === undefined
@@ -462,6 +521,16 @@ async function buildResourceBody(target: ResourceTarget, input: ResourceBodyInpu
         : resolvedContent;
   const categoryFields = config.categoryField ? { [config.categoryField]: bodyInput.categories } : {};
   return compactObject({
+    /** 站点本地时间。 */
+    date: bodyInput.date,
+    /** UTC 发布时间。 */
+    date_gmt: bodyInput.dateGmt,
+    /** 父页面编号。 */
+    parent: bodyInput.parent,
+    /** 页面显示顺序。 */
+    menu_order: bodyInput.menuOrder,
+    /** 将标签写入注册时指定的分类法字段。 */
+    ...(config.tagField ? { [config.tagField]: bodyInput.tags } : {}),
     title: bodyInput.title,
     slug: bodyInput.slug,
     status: bodyInput.status,
@@ -473,13 +542,96 @@ async function buildResourceBody(target: ResourceTarget, input: ResourceBodyInpu
   });
 }
 
+/** 验证 WordPress 使用的 ISO 时间，避免无效日期被自动滚动到下个月。 */
+function assertDateTime(value: unknown, label: string): void {
+  if (value === undefined) return;
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/.test(value) ||
+    !Number.isFinite(Date.parse(value)) ||
+    new Date(value.slice(0, 10)).toISOString().slice(0, 10) !== value.slice(0, 10)
+  )
+    throw new TypeError(label + " must be an ISO 8601 date-time.");
+}
+
+/** 仅文章类型支持的集合筛选字段。 */
+const postFilters = [
+  "status",
+  "author",
+  "categories",
+  "tags",
+  "order",
+  "orderBy",
+  "exclude",
+  "after",
+  "before",
+] as const;
+
+/** 计数、分页及全量导出共用相同的筛选约束。 */
+function validateCollection(input: ResourceCountInput) {
+  const config = getResourceTargetConfig(input.target);
+  assertPerPage(input.perPage);
+  assertUniquePositiveIds(input.include, "Include");
+  const slugs = Array.isArray(input.slug) ? input.slug : [input.slug];
+  if (input.slug !== undefined && (!slugs.length || slugs.some((slug) => typeof slug !== "string" || !slug.trim())))
+    throw new TypeError("Invalid slug.");
+  if (config.type === "taxonomy") {
+    const invalid = postFilters.find((key) => input[key] !== undefined);
+    if (invalid) throw new Error("Taxonomy resource queries do not support " + invalid + ".");
+    if (config.hierarchical === false && input.parent !== undefined)
+      throw new Error("Non-hierarchical terms do not support parent.");
+    assertOptionalNonNegativeId(input.parent, "Parent");
+    if (input.hideEmpty !== undefined && typeof input.hideEmpty !== "boolean")
+      throw new Error("hideEmpty must be a boolean.");
+  } else {
+    if (input.parent !== undefined || input.hideEmpty !== undefined)
+      throw new Error("Post resource queries do not support parent or hideEmpty.");
+    for (const key of ["categories", "tags", "exclude", "author"] as const) {
+      const value = input[key];
+      if (value === undefined) continue;
+      if (key === "author" && typeof value === "number") assertPositiveId(value, key);
+      else {
+        if (!Array.isArray(value) || !value.length) throw new TypeError(key + " must be a non-empty ID array.");
+        assertUniquePositiveIds(value, key);
+      }
+    }
+    if (input.categories && !config.categoryField) throw new Error("Unsupported categories filter.");
+    if (input.tags && !config.tagField) throw new Error("Unsupported tags filter.");
+    if (input.order !== undefined && !["asc", "desc"].includes(input.order)) throw new Error("Invalid order.");
+    if (input.orderBy !== undefined && !POST_ORDER_FIELDS.includes(input.orderBy)) throw new Error("Invalid orderBy.");
+    if (input.orderBy === "menu_order" && !config.supportsMenuOrder) throw new Error("Unsupported menu_order.");
+    assertDateTime(input.after, "after");
+    assertDateTime(input.before, "before");
+  }
+  return config;
+}
+
 /** 构造资源集合查询，并可覆盖分页窗口和编辑上下文。 */
 function buildResourceQuery(
   input: ResourceQueryInput,
   pagination?: { page: number; perPage: number },
   editContext = false,
 ): QueryParameters {
+  const config = getResourceTargetConfig(input.target);
   return compactObject({
+    /** 一个或多个精确匹配的别名。 */
+    slug: Array.isArray(input.slug) ? input.slug.join(",") : input.slug,
+    /** 作者筛选。 */
+    author: Array.isArray(input.author) ? input.author.join(",") : input.author,
+    /** 使用注册的分类法 REST 字段筛选文章。 */
+    ...(config.categoryField ? { [config.categoryField]: input.categories?.join(",") } : {}),
+    /** 使用注册的标签 REST 字段筛选文章。 */
+    ...(config.tagField ? { [config.tagField]: input.tags?.join(",") } : {}),
+    /** 排序方向。 */
+    order: input.order,
+    /** 排序字段。 */
+    orderby: input.orderBy,
+    /** 排除指定文章。 */
+    exclude: input.exclude?.join(","),
+    /** 发布时间下限。 */
+    after: input.after,
+    /** 发布时间上限。 */
+    before: input.before,
     search: input.search,
     status: input.status,
     include: input.include?.join(","),
@@ -502,7 +654,8 @@ function extractEditableText(value: unknown): string | undefined {
 /** 把 WordPress 实体转换为可直接批量更新、也可作为创建来源的统一 JSON 对象。 */
 function createResourceTransferItem(entity: WordPressResourceEntity, target: ResourceTarget): ResourceBatchUpdateItem {
   assertPositiveId(entity.id, "Exported resource id");
-  const categoryField = getResourceTargetConfig(target).categoryField;
+  const { categoryField, tagField, hierarchical, supportsMenuOrder } = getResourceTargetConfig(target);
+  const tags = tagField ? entity[tagField] : undefined;
   const categories = categoryField ? entity[categoryField] : undefined;
   const data =
     target.type === "post"
@@ -513,6 +666,16 @@ function createResourceTransferItem(entity: WordPressResourceEntity, target: Res
           excerpt: extractEditableText(entity.excerpt),
           content: extractEditableText(entity.content),
           featuredMedia: typeof entity.featured_media === "number" ? entity.featured_media : undefined,
+          /** 优先保留站点本地时间，只有 GMT 可用时回退。 */
+          date: typeof entity.date === "string" ? entity.date : undefined,
+          /** 避免在批量回写时同时传入两种时间。 */
+          dateGmt: typeof entity.date !== "string" && typeof entity.date_gmt === "string" ? entity.date_gmt : undefined,
+          /** 保留层级页面的父级关系。 */
+          parent: hierarchical && typeof entity.parent === "number" ? entity.parent : undefined,
+          /** 保留页面排序。 */
+          menuOrder: supportsMenuOrder && typeof entity.menu_order === "number" ? entity.menu_order : undefined,
+          /** 保留标签关联。 */
+          tags: Array.isArray(tags) ? tags : undefined,
           categories: Array.isArray(categories) ? categories : undefined,
           meta: exportResourceMeta(target, entity.meta),
         })
@@ -520,7 +683,7 @@ function createResourceTransferItem(entity: WordPressResourceEntity, target: Res
           name: typeof entity.name === "string" ? entity.name : undefined,
           slug: typeof entity.slug === "string" ? entity.slug : undefined,
           description: typeof entity.description === "string" ? entity.description : undefined,
-          parent: typeof entity.parent === "number" ? entity.parent : undefined,
+          parent: hierarchical !== false && typeof entity.parent === "number" ? entity.parent : undefined,
           meta: exportResourceMeta(target, entity.meta),
         });
   return { id: entity.id, data: data as ResourceBatchBodyInput };
@@ -591,6 +754,10 @@ const RESOURCE_BATCH_DATA_FIELDS = new Set([
   "gutenberg",
   "featuredMedia",
   "categories",
+  "tags",
+  "date",
+  "dateGmt",
+  "menuOrder",
   "meta",
   "name",
   "description",
@@ -680,16 +847,7 @@ async function readBatchDeleteItems(jsonFile: string): Promise<ResourceBatchDele
 
 /** 仅请求一个资源 ID 获取总数，再按调用方指定的分页大小计算总页数。 */
 export async function countResource(client: WordPressClient, input: ResourceCountInput): Promise<ResourceCountResult> {
-  const config = getResourceTargetConfig(input.target);
-  if (input.target.type === "taxonomy" && input.status !== undefined) {
-    throw new Error("Taxonomy resource queries do not support status.");
-  }
-  assertPerPage(input.perPage);
-  assertUniquePositiveIds(input.include, "Include");
-  if (input.target.type === "post" && (input.parent !== undefined || input.hideEmpty !== undefined)) {
-    throw new Error("Post resource queries do not support parent or hideEmpty.");
-  }
-  assertOptionalNonNegativeId(input.parent, "Parent");
+  const config = validateCollection(input);
   const perPage = input.perPage ?? 100;
   const result = await client
     .request<WordPressResourceEntity[]>({
@@ -716,19 +874,8 @@ export async function listResource(
 ): Promise<ResourceListResult | ResourceExportOnlyResult> {
   const fields = resolveProjection({ fields: input.fields }, [], "full");
   if (input.exportOnly && fields) throw new TypeError("fields requires an inline result.");
-  const config = getResourceTargetConfig(input.target);
-  if (input.target.type === "taxonomy" && input.status !== undefined) {
-    throw new Error("Taxonomy resource queries do not support status.");
-  }
+  const config = validateCollection(input);
   if (input.page !== undefined) assertPositiveId(input.page, "Page");
-  assertPerPage(input.perPage);
-  assertUniquePositiveIds(input.include, "Include");
-  if (input.target.type === "post" && (input.parent !== undefined || input.hideEmpty !== undefined)) {
-    throw new Error("Post resource queries do not support parent or hideEmpty.");
-  }
-  assertOptionalNonNegativeId(input.parent, "Parent");
-  if (input.hideEmpty !== undefined && typeof input.hideEmpty !== "boolean")
-    throw new Error("hideEmpty must be a boolean.");
   if (input.outputFile !== undefined && input.outputFile.trim().length === 0)
     throw new Error("Resource JSON outputFile must not be blank.");
   if (input.overwrite !== undefined && input.outputFile === undefined)
@@ -953,9 +1100,7 @@ export async function queryResource(
       input.exportOnly !== undefined ||
       input.overwrite !== undefined
     ) {
-      throw new Error(
-        "Resource count accepts only target, search, status, include, parent, hideEmpty, and perPage query fields.",
-      );
+      throw new Error("Resource count accepts only collection filters and perPage.");
     }
     return countResource(client, input);
   }
@@ -969,7 +1114,8 @@ export async function queryResource(
     if (input.id === undefined) throw new Error("Resource get requires id.");
     if (
       input.search !== undefined ||
-      input.status !== undefined ||
+      input.slug !== undefined ||
+      postFilters.some((key) => input[key] !== undefined) ||
       input.include !== undefined ||
       input.parent !== undefined ||
       input.hideEmpty !== undefined ||

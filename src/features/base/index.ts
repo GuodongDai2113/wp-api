@@ -1,5 +1,4 @@
 /** WordPress 基础业务公共出口。 */
-export * as links from "./links/index.js";
 export * as media from "./media/index.js";
 export * as menus from "./menus/index.js";
 export * as packages from "./packages/index.js";

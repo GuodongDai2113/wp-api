@@ -18,10 +18,10 @@ test("Full output includes large bodies and overviews retain all items and failu
       error: id === 149 ? { message: "Failure".repeat(1000) } : null,
     })),
   };
-  const full = await toToolResult("wp_resource_update", data, {}, undefined, "full");
+  const full = await toToolResult("wp_post_update", data, {}, undefined, "full");
   assert.deepEqual(full.structuredContent.result, data);
   assert.ok("isError" in full && full.isError);
-  const overview = await toToolResult("wp_resource_update", data, {}, undefined, "overview");
+  const overview = await toToolResult("wp_post_update", data, {}, undefined, "overview");
   const result = overview.structuredContent.result as typeof data;
   assert.equal(result.items.length, 150);
   assert.equal("content" in result.items[0], false);
@@ -97,7 +97,7 @@ test("Overviews preserve error details and nested business fields", async () => 
       },
     ],
   };
-  const result = (await toToolResult("wp_resource_query", data, {})).structuredContent.result as typeof data;
+  const result = (await toToolResult("wp_post_query", data, {})).structuredContent.result as typeof data;
   assert.equal("content" in result.items[0], false);
   assert.deepEqual(result.items[0].custom, data.items[0].custom);
   assert.deepEqual(result.items[0].error, data.items[0].error);
@@ -132,7 +132,7 @@ test("Explicit fields override both detail levels without mutating the source", 
     meta: { _custom_key: "A", other: "B" },
   };
   for (const detail of ["overview", "full"] as const) {
-    const result = await toToolResult("wp_resource_query", data, {}, undefined, detail, {
+    const result = await toToolResult("wp_post_query", data, {}, undefined, detail, {
       operation: "get",
       fields: ["id", "content.raw", "meta._custom_key"],
     });
@@ -147,7 +147,7 @@ test("Explicit fields override both detail levels without mutating the source", 
 });
 
 test("Pagination distinguishes final pages, complete collections and empty results", async () => {
-  for (const tool of ["wp_resource_query", "wp_media_query"] as const) {
+  for (const tool of ["wp_post_query", "wp_media_query"] as const) {
     for (const [page, total, totalPages, count, complete, nextPage] of [
       [1, 3, 2, 2, false, 2],
       [2, 3, 2, 1, false, null],
@@ -188,12 +188,12 @@ test("MCP preserves requested metadata and rejects invalid fields before remote 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   await client.connect(clientTransport);
-  for (const name of ["wp_resource_query", "wp_media_query"]) {
+  for (const name of ["wp_post_query", "wp_media_query"]) {
     const args = {
       client: "test",
       operation: "list",
       fields: ["id", "meta._custom_key"],
-      ...(name === "wp_resource_query" ? { target: { type: "post", resource: "posts" } } : {}),
+      ...(name === "wp_post_query" ? { postType: "post" } : {}),
     };
     const response = await client.callTool({ name, arguments: args });
     assert.equal(response.isError, undefined);
@@ -206,12 +206,9 @@ test("MCP preserves requested metadata and rejects invalid fields before remote 
     assert.equal(invalid.isError, true);
     assert.equal(mock.requests.length, before);
   }
+  await assert.rejects(executeWpApiTool("wp_post_query", { operation: "count", fields: ["id"] }), /fields requires/);
   await assert.rejects(
-    executeWpApiTool("wp_resource_query", { operation: "count", fields: ["id"] }),
-    /fields requires/,
-  );
-  await assert.rejects(
-    executeWpApiTool("wp_resource_query", { operation: "list", exportOnly: true, fields: ["id"] }),
+    executeWpApiTool("wp_post_query", { operation: "list", exportOnly: true, fields: ["id"] }),
     /fields requires/,
   );
 });
@@ -226,7 +223,7 @@ test("Wrapper-like entity fields respect exact filtering without recursive trimm
   };
   for (const operation of ["get", "list"]) {
     const data = operation === "get" ? entity : { items: [entity], pagination: { total: 1, totalPages: 1 } };
-    for (const tool of ["wp_resource_query", "wp_media_query"] as const) {
+    for (const tool of ["wp_post_query", "wp_media_query"] as const) {
       const selected = await toToolResult(tool, data, {}, undefined, "overview", {
         operation,
         fields: ["result", "previous", "items"],
@@ -239,7 +236,7 @@ test("Wrapper-like entity fields respect exact filtering without recursive trimm
       });
     }
     const overview = await toToolResult(
-      "wp_resource_query",
+      "wp_post_query",
       data,
       {},
       undefined,

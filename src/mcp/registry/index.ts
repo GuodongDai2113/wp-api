@@ -2,11 +2,11 @@ import { extensionTools } from "#edition";
 import type { ToolDefinition } from "./definition.js";
 import { clientsTools } from "../tools/base/clients.js";
 import { schemaTools } from "../tools/base/schema.js";
+import { registryTools } from "../tools/base/registry.js";
 import { routesTools } from "../tools/base/routes.js";
-import { resourcesTools } from "../tools/base/resources.js";
+import { postsTools, termsTools } from "../tools/base/resources.js";
 import { menusTools } from "../tools/base/menus.js";
 import { settingsTools } from "../tools/base/settings.js";
-import { linksTools } from "../tools/base/links.js";
 import { mediaTools } from "../tools/base/media.js";
 import { packagesTools } from "../tools/base/packages.js";
 
@@ -15,10 +15,11 @@ const definitions = [
   ...clientsTools,
   ...schemaTools,
   ...routesTools,
-  ...resourcesTools,
+  ...registryTools,
+  ...postsTools,
+  ...termsTools,
   ...menusTools,
   ...settingsTools,
-  ...linksTools,
   ...mediaTools,
   ...packagesTools,
   ...extensionTools,

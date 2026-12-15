@@ -165,12 +165,13 @@ export async function validateToolLocalPaths(
   input: WpApiToolInput,
   context: WpApiToolContext,
 ): Promise<WpApiToolInput> {
-  const policy = tools.get(toolName)?.localPath;
+  const tool = tools.get(toolName);
+  const policy = tool?.localPath;
   const validatedInput = { ...input };
   const pathFields: Array<"contentFile" | "metaFile" | "filePath" | "file" | "jsonFile"> = [];
 
   if (
-    (toolName === "wp_resource_create" || toolName === "wp_resource_update") &&
+    (tool?.resourceMutation === "create" || tool?.resourceMutation === "update") &&
     typeof input.data === "object" &&
     input.data !== null &&
     !Array.isArray(input.data)
@@ -188,15 +189,7 @@ export async function validateToolLocalPaths(
     validatedInput.data = resourceData;
     return validatedInput;
   } else if (
-    (policy === "jsonFile" ||
-      [
-        "wp_resource_create",
-        "wp_resource_update",
-        "wp_resource_delete",
-        "wp_menu_create",
-        "wp_menu_update",
-        "wp_menu_delete",
-      ].includes(toolName)) &&
+    (policy === "jsonFile" || ["wp_menu_create", "wp_menu_update", "wp_menu_delete"].includes(toolName)) &&
     input.jsonFile !== undefined
   ) {
     pathFields.push("jsonFile");
@@ -232,11 +225,7 @@ export async function validateToolLocalPaths(
     return validatedInput;
   }
 
-  if (
-    (policy === "listOutput" || toolName === "wp_resource_query") &&
-    input.operation === "list" &&
-    input.outputFile !== undefined
-  ) {
+  if (policy === "listOutput" && input.operation === "list" && input.outputFile !== undefined) {
     const allowedRoots = await resolveAllowedLocalRoots(context);
     const outputFile = readRequiredString(input, "outputFile");
     const validatedOutput = await validateLocalOutputPath("outputFile", outputFile, allowedRoots);

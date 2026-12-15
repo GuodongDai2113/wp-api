@@ -1,9 +1,9 @@
 {
   "name": "@jellydai/wp-api",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "JellyDai",
   "license": "MIT",
-  "description": "A local MCP server for WordPress with 20 tools for content, media, menus, site settings and REST API discovery.",
+  "description": "A local MCP server for WordPress with 23 tools for content, media, menus, site settings and REST API discovery.",
   "homepage": "https://github.com/GuodongDai2113/wp-api#readme",
   "repository": {
     "type": "git",

@@ -57,8 +57,8 @@ test("Base modules load only native resources and schemas without extension impo
   );
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), {
-    resources: ["posts", "pages", "categories"],
-    schemas: ["post", "page", "category", "menu", "settings", "media"],
+    resources: ["posts", "pages", "categories", "tags"],
+    schemas: ["post", "page", "category", "tag", "menu", "settings", "media"],
     install: false,
   });
 });

@@ -112,8 +112,8 @@ test("Default overviews reduce payloads while retaining every item and key field
     media_details: { width: 1200, height: 800, sizes: { large: { source_url: "Derived URL".repeat(1000) } } },
   }));
   for (const [toolName, target] of [
-    ["wp_resource_query", { type: "post", resource: "posts" }],
-    ["wp_resource_query", { type: "taxonomy", resource: "categories" }],
+    ["wp_post_query", { postType: "post" }],
+    ["wp_term_query", { taxonomy: "category" }],
     ["wp_media_query", undefined],
   ] as const) {
     const requests: URL[] = [];
@@ -148,7 +148,7 @@ test("Default overviews reduce payloads while retaining every item and key field
         (report) => reports.push(report),
       );
     }
-    const input = { client: "test", operation: "list", target };
+    const input = { client: "test", operation: "list", ...target };
     const full = await run({ ...input, detail: "full" });
     const overview = await run(input);
     const data = overview.structuredContent.result as {
@@ -165,11 +165,11 @@ test("Default overviews reduce payloads while retaining every item and key field
     assert.ok(reports[1].structuredBytes < reports[0].structuredBytes * 0.1);
     assert.equal("meta" in data.items[0], false);
     if (toolName === "wp_media_query") assert.deepEqual(data.items[0].media_details, { width: 1200, height: 800 });
-    else if (target?.type === "taxonomy") assert.equal(data.items[0].count, 12);
+    else if (toolName === "wp_term_query") assert.equal(data.items[0].count, 12);
     else assert.deepEqual(data.items[0].categories, [3]);
     assert.deepEqual((full.structuredContent.result as { items: unknown }).items, rows);
     t.diagnostic(
-      `${toolName}/${target?.type ?? "media"}: upstream ${reports[0].responseBytes} -> ${reports[1].responseBytes}; structured ${reports[0].structuredBytes} -> ${reports[1].structuredBytes}`,
+      `${toolName}: upstream ${reports[0].responseBytes} -> ${reports[1].responseBytes}; structured ${reports[0].structuredBytes} -> ${reports[1].structuredBytes}`,
     );
     const exact = await run({ ...input, fields: ["id", "meta.custom"] });
     assert.deepEqual((exact.structuredContent.result as { items: unknown[] }).items[0], { id: 1, meta: rows[0].meta });
@@ -180,11 +180,7 @@ test("Default overviews reduce payloads while retaining every item and key field
 test("Detail queries without explicit fields fetch complete records", async () => {
   const mock = mockClient(() => jsonResponse({ id: 1, meta: { custom: "Custom value" } }));
   const context = { resolveClientImpl: async () => mock.client };
-  await executeWpApiTool(
-    "wp_resource_query",
-    { client: "test", operation: "get", id: 1, target: { type: "post", resource: "posts" } },
-    context,
-  );
+  await executeWpApiTool("wp_post_query", { client: "test", operation: "get", id: 1, postType: "post" }, context);
   await executeWpApiTool("wp_media_query", { client: "test", operation: "get", mediaId: 1 }, context);
   for (const request of mock.requests) assert.equal(request.url.searchParams.has("_fields"), false);
 });

@@ -13,7 +13,7 @@ test("Diagnostics count requests and response bytes without exposing credentials
     fetchImplementation: createDiagnosticFetch(async () => jsonResponse({ title: "€★" })),
   });
   await measureToolCall(
-    "wp_resource_query",
+    "wp_post_query",
     () => client.request({ method: "GET", path: "wp/v2/posts" }),
     (report) => reports.push(report),
   );

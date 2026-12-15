@@ -30,11 +30,7 @@ export default defineConfig(
   },
   {
     // URL 与 HTML 校验使用正则显式拒绝控制字符。
-    files: [
-      "src/core/rest/url.ts",
-      "src/features/base/links/validation.ts",
-      "src/features/support/content-utils/gutenberg.ts",
-    ],
+    files: ["src/core/rest/url.ts", "src/features/support/content-utils/gutenberg.ts"],
     rules: { "no-control-regex": "off" },
   },
 );

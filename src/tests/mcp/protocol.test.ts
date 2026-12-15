@@ -18,7 +18,7 @@ for (const extensions of [undefined, []]) {
     await server.connect(right);
     await client.connect(left);
     const list = await client.listTools();
-    assert.equal(list.tools.length, 20);
+    assert.equal(list.tools.length, 23);
     assert.deepEqual(
       list.tools.map((tool) => tool.name).sort(),
       WP_API_TOOL_NAMES.filter((name) => isToolEnabled(name, extensions)).sort(),

@@ -6,7 +6,7 @@ const schemaOwners = new Map<string, string | undefined>();
 const hookOwners = new Map<string, string | undefined>();
 
 /** 原生 WordPress 模式名称；拓展可通过注册接口添加模式。 */
-export const WP_SCHEMA_NAMES: [string, ...string[]] = ["post", "page", "category", "menu", "settings", "media"];
+export const WP_SCHEMA_NAMES: [string, ...string[]] = ["post", "page", "category", "tag", "menu", "settings", "media"];
 
 /** 可通过本地模式目录查询的模式名称联合类型。 */
 export type WpSchemaName = (typeof WP_SCHEMA_NAMES)[number];
@@ -99,6 +99,10 @@ export function createContentDataShape(): Record<string, unknown> {
     title: "string",
     slug: "string",
     status: "string",
+    /** 使用站点时区指定发布时间。 */
+    date: "ISO date-time in site time; omit dateGmt",
+    /** 使用 UTC 指定发布时间。 */
+    dateGmt: "UTC ISO date-time; omit date",
     excerpt: "string",
     content: "string; inline content takes precedence over contentFile",
     contentFile: "string; local readable file path",
@@ -110,7 +114,7 @@ export function createContentDataShape(): Record<string, unknown> {
 }
 
 /** 构造 WordPress taxonomy 资源共用的响应字段定义。 */
-export function createTaxonomyResponseShape(): Record<string, unknown> {
+export function createTaxonomyResponseShape(hierarchical = true): Record<string, unknown> {
   return {
     id: "integer; term ID",
     count: "integer; assigned resource count",
@@ -119,22 +123,22 @@ export function createTaxonomyResponseShape(): Record<string, unknown> {
     name: "string",
     slug: "string",
     taxonomy: "string",
-    parent: "integer; present for hierarchical taxonomies",
+    ...(hierarchical ? { parent: "integer; present for hierarchical taxonomies" } : {}),
     meta: "object; registered term meta fields",
   };
 }
 
-/** 构造标准层级 taxonomy 的 MCP 写入模式定义。 */
-export function createTaxonomyWriteShape(resource: string): Record<string, unknown> {
+/** 构造分类法 的 MCP 写入模式定义。 */
+export function createTaxonomyWriteShape(resource: string, hierarchical = true): Record<string, unknown> {
   return {
-    target: `{type:"taxonomy",resource:"${resource}"}`,
+    taxonomy: resource,
     id: "required positive integer for update/get/delete; omit for create",
     jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
     data: {
       name: "string; required when creating a term",
       slug: "string",
       description: "string",
-      parent: "non-negative integer; 0 removes the parent",
+      ...(hierarchical ? { parent: "non-negative integer; 0 removes the parent" } : {}),
       meta: "object; only registered REST term meta fields are writable; do not combine with metaFile",
       metaFile: "string; local JSON file containing the complete term meta object",
     },
@@ -154,20 +158,15 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
       title: "WordPress post",
       description: "WordPress posts with categories and registered meta.",
       remoteSchemaPath: "wp-json/wp/v2/posts",
-      mcpTools: [
-        "wp_resource_query",
-        "wp_resource_create",
-        "wp_resource_update",
-        "wp_resource_delete",
-        "wp_link_query",
-        "wp_link_replace",
-      ],
+      mcpTools: ["wp_post_query", "wp_post_create", "wp_post_update", "wp_post_delete"],
       writeShape: {
-        target: '{type:"post",resource:"posts"}',
+        postType: "post",
         id: "required positive integer for update/get/delete; omit for create",
         jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
         data: {
           ...contentData,
+          /** 关联标签编号。 */
+          tags: "positive integer[]; [] clears tags",
           categories: "positive integer[]; [] clears all post categories",
         },
       },
@@ -177,7 +176,7 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
         tags: "integer[]; native post tag IDs",
       },
       example: {
-        target: { type: "post", resource: "posts" },
+        postType: "post",
         data: {
           title: "Article title",
           status: "draft",
@@ -194,20 +193,17 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
       title: "WordPress page",
       description: "WordPress pages with registered REST meta.",
       remoteSchemaPath: "wp-json/wp/v2/pages",
-      mcpTools: [
-        "wp_resource_query",
-        "wp_resource_create",
-        "wp_resource_update",
-        "wp_resource_delete",
-        "wp_link_query",
-        "wp_link_replace",
-      ],
+      mcpTools: ["wp_post_query", "wp_post_create", "wp_post_update", "wp_post_delete"],
       writeShape: {
-        target: '{type:"post",resource:"pages"}',
+        postType: "page",
         id: "required positive integer for update/get/delete; omit for create",
         jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
         data: {
           ...contentData,
+          /** 父页面编号。 */
+          parent: "non-negative integer; 0 clears the parent",
+          /** 页面排序。 */
+          menuOrder: "integer; page order",
         },
       },
       responseShape: {
@@ -217,7 +213,7 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
         template: "string; page template filename",
       },
       example: {
-        target: { type: "post", resource: "pages" },
+        postType: "page",
         data: {
           title: "Landing page",
           status: "draft",
@@ -225,23 +221,42 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
           featuredMedia: 42,
         },
       },
-      notes: [
-        "Resource writes support the listed fields; parent, template, menu_order and author are not exposed as write parameters.",
-      ],
+      notes: ["Resource writes support the listed fields; template and author are not exposed as write parameters."],
     },
     category: {
       name: "category",
       title: "WordPress post category",
       description: "Native hierarchical category assigned to WordPress posts.",
       remoteSchemaPath: "wp-json/wp/v2/categories",
-      mcpTools: ["wp_resource_query", "wp_resource_create", "wp_resource_update", "wp_resource_delete"],
-      writeShape: createTaxonomyWriteShape("categories"),
+      mcpTools: ["wp_term_query", "wp_term_create", "wp_term_update", "wp_term_delete"],
+      writeShape: createTaxonomyWriteShape("category"),
       responseShape: taxonomyResponse,
       example: {
-        target: { type: "taxonomy", resource: "categories" },
+        taxonomy: "category",
         data: { name: "Guides", slug: "guides", parent: 0 },
       },
       notes: ["Deletion requires force=true; meta must be registered for this taxonomy."],
+    },
+    /** 原生文章标签不支持父级。 */
+    tag: {
+      /** 本地模式标识。 */
+      name: "tag",
+      /** 模式标题。 */
+      title: "WordPress post tag",
+      /** 标签用途。 */
+      description: "Non-hierarchical tags assigned to posts.",
+      /** 原生标签路由。 */
+      remoteSchemaPath: "wp-json/wp/v2/tags",
+      /** 操作标签的工具。 */
+      mcpTools: ["wp_term_query", "wp_term_create", "wp_term_update", "wp_term_delete"],
+      /** 标签可写字段。 */
+      writeShape: createTaxonomyWriteShape("post_tag", false),
+      /** 标签可读字段。 */
+      responseShape: createTaxonomyResponseShape(false),
+      /** 创建标签的参考输入。 */
+      example: { taxonomy: "post_tag", data: { name: "Guides", slug: "guides" } },
+      /** 标签删除限制。 */
+      notes: ["Deletion requires force=true."],
     },
     settings: {
       name: "settings",

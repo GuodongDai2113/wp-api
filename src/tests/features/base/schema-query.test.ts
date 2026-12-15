@@ -59,8 +59,8 @@ test("MCP exposes the current schema API, base tools and compact responses", asy
   await server.connect(serverTransport);
   await client.connect(clientTransport);
   const { tools } = await client.listTools();
-  assert.ok(tools.some(({ name }) => name === "wp_link_query"));
-  assert.ok(tools.some(({ name }) => name === "wp_link_replace"));
+  assert.ok(!tools.some(({ name }) => name === "wp_link_query"));
+  assert.ok(!tools.some(({ name }) => name === "wp_link_replace"));
   assert.equal(
     tools.some(({ name }) => name === "wp_structure_get"),
     false,
@@ -129,15 +129,15 @@ test("Media and package registration excludes obsolete tools", async (t) => {
     "wp_package_pack_plugin",
   ])
     assert.equal(names.includes(name), false, `legacy tool remains registered: ${name}`);
-  const resourceQuery = (await client.listTools()).tools.find(({ name }) => name === "wp_resource_query");
-  assert.doesNotMatch(JSON.stringify(resourceQuery?.inputSchema.properties?.target), /media-categories/);
+  const resourceQuery = (await client.listTools()).tools.find(({ name }) => name === "wp_term_query");
+  assert.doesNotMatch(JSON.stringify(resourceQuery?.inputSchema.properties?.taxonomy), /media-categories/);
   assert.throws(() => queryWpSchema({ schema: "media-category" }), /Unknown schema/);
   const removedResource = await client.callTool({
-    name: "wp_resource_query",
+    name: "wp_term_query",
     arguments: {
       client: "demo",
       operation: "list",
-      target: { type: "taxonomy", resource: "media-categories" },
+      taxonomy: "media-categories",
     },
   });
   assert.equal(removedResource.isError, true);

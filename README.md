@@ -59,17 +59,27 @@ Once you have saved a connection, try these prompts with your own connection nam
 
 ## Tools
 
-The server provides 20 tools. Plugin and theme access is read-only. Other operations depend on the REST endpoints your site exposes and the permissions of your WordPress account.
+The server provides 23 tools. Plugin and theme access is read-only. Other operations depend on the REST endpoints your site exposes and the permissions of your WordPress account.
 
-| Task                                       | Tools                                                                                 |
-| ------------------------------------------ | ------------------------------------------------------------------------------------- |
-| Discover accounts, schemas and REST routes | `wp_client_query`, `wp_schema_query`, `wp_route_query`                                |
-| Manage posts, pages and categories         | `wp_resource_query`, `wp_resource_create`, `wp_resource_update`, `wp_resource_delete` |
-| Manage media                               | `wp_media_query`, `wp_media_upload`, `wp_media_update`, `wp_media_delete`             |
-| Manage menus                               | `wp_menu_query`, `wp_menu_create`, `wp_menu_update`, `wp_menu_delete`                 |
-| Find and replace links                     | `wp_link_query`, `wp_link_replace`                                                    |
-| Read and update site settings              | `wp_settings_query`, `wp_settings_update`                                             |
-| Inspect plugins and themes                 | `wp_packages_query`                                                                   |
+| Task                                         | Tools                                                                     |
+| -------------------------------------------- | ------------------------------------------------------------------------- |
+| Discover accounts, schemas and REST routes   | `wp_client_query`, `wp_schema_query`, `wp_route_query`                    |
+| Discover post types, taxonomies and statuses | `wp_registry_query`                                                       |
+| Manage posts and pages                       | `wp_post_query`, `wp_post_create`, `wp_post_update`, `wp_post_delete`     |
+| Manage taxonomy terms                        | `wp_term_query`, `wp_term_create`, `wp_term_update`, `wp_term_delete`     |
+| Manage media                                 | `wp_media_query`, `wp_media_upload`, `wp_media_update`, `wp_media_delete` |
+| Manage menus                                 | `wp_menu_query`, `wp_menu_create`, `wp_menu_update`, `wp_menu_delete`     |
+| Read and update site settings                | `wp_settings_query`, `wp_settings_update`                                 |
+| Inspect plugins and themes                   | `wp_packages_query`                                                       |
+
+### Registries and content filters
+
+Use `wp_registry_query` with a saved `client`, a `resource` (`postTypes`, `taxonomies` or `statuses`) and an `operation` (`list` or `get`). For `get`, supply the registry `name`, such as `post_tag`. Discovering a remote type does not enable local writes.
+
+- Both `wp_post_query` and `wp_term_query` accept `slug` as a string or list for `list` and `count`. Filters also apply to exports.
+- Post queries support `author` (one ID or a list), `categories`, `tags` and `exclude` (ID lists), `order`, `orderBy`, `after` and `before`. Use ISO date-times such as `2026-12-15T09:00:00Z`.
+- Post writes accept either `date` (site time) or `dateGmt` (UTC). Set `tags: []` to clear tags. Pages support `parent` and `menuOrder`.
+- Use `taxonomy: "post_tag"` for tags and `taxonomy: "category"` for categories. Tags have no parent. Term deletion requires `force: true`.
 
 ## Account storage
 
@@ -131,7 +141,7 @@ CI tests Node.js 20.19.0, 22 and 24 on Linux and Node.js 24 on Windows. Use npm 
 
 ## GitHub releases
 
-Push a stable tag such as `v1.0.2` on the tested commit with the matching version in `package.json`. Optionally add English release notes in `.github/releases/v1.0.2.md` before tagging.
+Push a stable tag such as `v1.0.3` on the tested commit with the matching version in `package.json`. Optionally add English release notes in `.github/releases/v1.0.3.md` before tagging.
 
 The release workflow runs the full verification suite and publishes a [GitHub Release](https://github.com/GuodongDai2113/wp-api/releases) with the `@jellydai/wp-api` tarball and its SHA-256 checksum. Publishing to [npm](https://www.npmjs.com/package/@jellydai/wp-api) remains a separate step.
 

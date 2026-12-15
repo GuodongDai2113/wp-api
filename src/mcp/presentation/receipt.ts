@@ -8,13 +8,11 @@ export function summarizeDelivery(
   requestedId?: number,
 ): Record<string, unknown> {
   const data = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-  const isResourceBatch =
-    ["wp_resource_create", "wp_resource_update", "wp_resource_delete"].includes(toolName) &&
-    Array.isArray(data.items) &&
-    typeof data.total === "number";
-  if (["wp_resource_create", "wp_resource_update", "wp_resource_delete"].includes(toolName) && !isResourceBatch) {
+  const action = tools.get(toolName)?.resourceMutation;
+  const isResourceBatch = action && Array.isArray(data.items) && typeof data.total === "number";
+  if (action && !isResourceBatch) {
     return {
-      ...mutationReceipt(toolName.replace(/^wp_resource_/, "") as "create" | "update" | "delete", data, requestedId),
+      ...mutationReceipt(action, data, requestedId),
     };
   }
   const summary: Record<string, unknown> = {};
@@ -62,17 +60,14 @@ export function hasExecutionError(toolName: WpApiToolName, value: unknown, reque
   const data = value as Record<string, unknown>;
   const check = tools.get(toolName)?.executionError;
   if (check) return check(data);
-  const isResourceMutation = ["wp_resource_create", "wp_resource_update", "wp_resource_delete"].includes(toolName);
-  if (isResourceMutation && Array.isArray(data.items) && typeof data.total === "number") {
+  const action = tools.get(toolName)?.resourceMutation;
+  if (action && Array.isArray(data.items) && typeof data.total === "number") {
     return ["failed", "unknown", "notExecuted"].some(
       (key) => typeof data[key] === "number" && (data[key] as number) > 0,
     );
   }
-  if (isResourceMutation) {
-    return (
-      mutationReceipt(toolName.replace(/^wp_resource_/, "") as "create" | "update" | "delete", value, requestedId)
-        .execution === "unknown"
-    );
+  if (action) {
+    return mutationReceipt(action, value, requestedId).execution === "unknown";
   }
   return (
     [

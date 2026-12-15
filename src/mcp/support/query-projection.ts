@@ -1,4 +1,4 @@
-import { getResourceConfig } from "../../features/base/resources/definitions.js";
+import { getResourceTargetConfig, resolveResourceTarget } from "../../features/base/resources/definitions.js";
 import type { WpApiToolName } from "../registry/index.js";
 import type { WpApiToolInput } from "../types.js";
 
@@ -32,13 +32,17 @@ export function getQueryOverviewFields(toolName: WpApiToolName, input: WpApiTool
   if (input.operation !== "list" || input.detail === "full" || input.fields !== undefined || input.exportOnly === true)
     return undefined;
   if (toolName === "wp_media_query") return [...MEDIA_LIST_FIELDS];
-  if (toolName === "wp_resource_query") {
-    const target = input.target as { type?: string; resource?: string } | undefined;
-    if (target?.type === "taxonomy") return [...TAXONOMY_LIST_FIELDS];
-    // 分类字段来自资源注册配置，避免在 MCP 层预设具体扩展字段。
-    const categoryField =
-      typeof target?.resource === "string" ? getResourceConfig(target.resource).categoryField : undefined;
-    return categoryField ? [...POST_LIST_FIELDS, categoryField] : [...POST_LIST_FIELDS];
+  if (toolName === "wp_term_query") return [...TAXONOMY_LIST_FIELDS];
+  if (toolName === "wp_post_query") {
+    // 拓展文章类型使用注册的分类关联字段。
+    const config =
+      input.postType === undefined ? undefined : getResourceTargetConfig(resolveResourceTarget("post", input.postType));
+    const fields = [...POST_LIST_FIELDS];
+    if (config?.categoryField) fields.push(config.categoryField);
+    if (config?.tagField) fields.push(config.tagField);
+    if (config?.hierarchical) fields.push("parent");
+    if (config?.supportsMenuOrder) fields.push("menu_order");
+    return fields;
   }
   return undefined;
 }

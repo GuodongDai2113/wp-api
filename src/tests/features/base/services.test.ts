@@ -134,8 +134,8 @@ test("Public MCP routes use client settings and authenticated operations receive
   const entity = mockClient(() => jsonResponse({ id: 8 }));
   assert.deepEqual(
     await executeWpApiTool(
-      "wp_resource_query",
-      { operation: "get", target, id: 8, client: "demo" },
+      "wp_post_query",
+      { operation: "get", postType: "post", id: 8, client: "demo" },
       {
         resolveClientImpl: async () => entity.client,
       },

@@ -41,12 +41,20 @@ export type ResourceTarget = PostResourceTarget | TaxonomyResourceTarget;
 export interface ResourceConfig {
   /** 资源所属的业务类型。 */
   type: ResourceType;
+  /** 对外使用的文章类型或分类法标识，省略时沿用资源注册键。 */
+  wpName?: string;
   /** WordPress REST route 中 `wp/v2/` 之后的路径。 */
   route: string;
   /** 删除时应进入回收站还是永久删除。 */
   deleteMode: DeleteMode;
   /** 可通过 categories 参数赋值的分类字段；未配置表示不支持。 */
   categoryField?: string;
+  /** 标签关联的 REST 字段，未配置时禁止按标签筛选和赋值。 */
+  tagField?: string;
+  /** 是否支持父级；旧分类法注册默认支持，文章类型默认不支持。 */
+  hierarchical?: boolean;
+  /** 是否允许写入页面或自定义文章的菜单顺序。 */
+  supportsMenuOrder?: boolean;
   /** 写入前同步验证元数据；抛出异常时终止单条或批量请求。 */
   validateMeta?: (meta: Readonly<Record<string, unknown>>) => void;
   /** 导出时转换元数据；接收副本，不改变远端响应对象。 */
@@ -55,9 +63,25 @@ export interface ResourceConfig {
 
 /** 全部资源的声明式路由、类型和删除策略注册表。 */
 export const RESOURCE_DEFINITIONS: Partial<Record<ResourceName, ResourceConfig>> = {
-  posts: { type: "post", route: "posts", deleteMode: "trash", categoryField: "categories" },
-  pages: { type: "post", route: "pages", deleteMode: "trash" },
-  categories: { type: "taxonomy", route: "categories", deleteMode: "force" },
+  posts: {
+    wpName: "post",
+    type: "post",
+    route: "posts",
+    deleteMode: "trash",
+    categoryField: "categories",
+    tagField: "tags",
+  },
+  pages: {
+    wpName: "page",
+    type: "post",
+    route: "pages",
+    hierarchical: true,
+    supportsMenuOrder: true,
+    deleteMode: "trash",
+  },
+  categories: { wpName: "category", type: "taxonomy", route: "categories", deleteMode: "force" },
+  /** 非层级的原生文章标签。 */
+  tags: { wpName: "post_tag", type: "taxonomy", route: "tags", deleteMode: "force", hierarchical: false },
 };
 
 /** 判断字符串是否为当前支持的资源名称。 */
@@ -89,14 +113,18 @@ export function getResourceTargetConfig(target: ResourceTarget): ResourceConfig 
   }
   return config;
 }
-/** 定义 MCP 支持的 WordPress 资源及其 REST 映射。 */
 
 /** 将拓展声明的资源路由和字段规则注入通用 CRUD。 */
 export function registerResources(definitions: Partial<Record<ResourceName, ResourceConfig>>): void {
+  // 跨拓展检查同类标识，避免多个拓展同时启用时无法唯一解析目标。
+  const identifiers = new Set(
+    Object.entries(RESOURCE_DEFINITIONS).map(([key, entry]) => entry!.type + ":" + (entry!.wpName ?? key)),
+  );
   for (const [name, config] of Object.entries(definitions)) {
     if (
       !config ||
       !/^[A-Za-z0-9_-]+$/.test(name) ||
+      (config.wpName !== undefined && (typeof config.wpName !== "string" || !/^[A-Za-z0-9_-]+$/.test(config.wpName))) ||
       !/^[A-Za-z0-9_-]+$/.test(config.route) ||
       !["post", "taxonomy"].includes(config.type) ||
       !["trash", "force"].includes(config.deleteMode)
@@ -104,6 +132,9 @@ export function registerResources(definitions: Partial<Record<ResourceName, Reso
       throw new TypeError(`Invalid resource registration: ${name}`);
     }
     if (Object.hasOwn(RESOURCE_DEFINITIONS, name)) throw new Error(`Resource already registered: ${name}`);
+    const identifier = config.type + ":" + (config.wpName ?? name);
+    if (identifiers.has(identifier)) throw new Error("Duplicate WordPress identifier: " + identifier);
+    identifiers.add(identifier);
   }
   for (const [name, config] of Object.entries(definitions)) {
     Object.defineProperty(RESOURCE_DEFINITIONS, name, { value: Object.freeze({ ...config }), enumerable: true });
@@ -116,4 +147,17 @@ export function getResourceNames(type?: ResourceType): string[] {
   return Object.keys(RESOURCE_DEFINITIONS).filter(
     (name) => isResourceName(name) && (!type || RESOURCE_DEFINITIONS[name]?.type === type),
   );
+}
+
+/** 按当前实例可见的资源生成 WordPress 类型标识到内部注册键的映射。 */
+export function resourceIdentifiers(type: ResourceType): Map<string, string> {
+  return new Map(getResourceNames(type).map((key) => [getResourceConfig(key).wpName ?? key, key]));
+}
+
+/** 将工具选择的原生标识解析为已启用的资源目标，禁止跨类型访问。 */
+export function resolveResourceTarget(type: ResourceType, identifier: unknown): ResourceTarget {
+  const resource = typeof identifier === "string" && resourceIdentifiers(type).get(identifier);
+  if (!resource)
+    throw new TypeError("Unknown " + (type === "post" ? "postType" : "taxonomy") + ": " + String(identifier));
+  return { type, resource };
 }

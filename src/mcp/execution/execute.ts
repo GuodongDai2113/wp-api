@@ -23,11 +23,11 @@ async function executeScopedTool(toolName: WpApiToolName, input: WpApiToolInput,
   }
   if (input.fields !== undefined) {
     if (
-      !["wp_resource_query", "wp_media_query"].includes(toolName) ||
+      !["wp_post_query", "wp_term_query", "wp_media_query"].includes(toolName) ||
       !["get", "list"].includes(String(input.operation)) ||
       input.exportOnly === true
     ) {
-      throw new TypeError("fields requires resource/media get or list with an inline result.");
+      throw new TypeError("fields requires post/term/media get or list with an inline result.");
     }
     resolveProjection({ fields: input.fields as string[] }, [], "full");
   }

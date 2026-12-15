@@ -37,11 +37,11 @@ test("Search runs before trimming and retains matches and remote pagination", as
   const input = {
     client: "test",
     operation: "list",
-    target: { type: "post", resource: "posts" },
+    postType: "post",
     find: { text: "keyword", context: 0 },
   };
-  const data = await executeWpApiTool("wp_resource_query", input, context);
-  const delivered = await toToolResult("wp_resource_query", data, context, undefined, "overview", input);
+  const data = await executeWpApiTool("wp_post_query", input, context);
+  const delivered = await toToolResult("wp_post_query", data, context, undefined, "overview", input);
   assert.deepEqual(delivered.structuredContent.result, data);
   const result = data as ReturnType<typeof findQueryText>;
   assert.equal(result.scope, "current_response");
@@ -51,7 +51,7 @@ test("Search runs before trimming and retains matches and remote pagination", as
   assert.equal(mock.requests.length, 1);
   assert.equal(mock.requests[0].url.searchParams.has("_fields"), false);
   assert.equal(JSON.stringify(result).includes("Unrelated"), false);
-  const selected = (await executeWpApiTool("wp_resource_query", { ...input, fields: ["id"] }, context)) as ReturnType<
+  const selected = (await executeWpApiTool("wp_post_query", { ...input, fields: ["id"] }, context)) as ReturnType<
     typeof findQueryText
   >;
   assert.equal(selected.total, 0);
@@ -76,11 +76,11 @@ test("Invalid searches and unsupported operations fail before connecting", async
   }
   await assert.rejects(executeWpApiTool("wp_settings_update", { find: { text: "x" } }, context), /find requires/);
   await assert.rejects(
-    executeWpApiTool("wp_resource_query", { operation: "count", find: { text: "x" } }, context),
+    executeWpApiTool("wp_post_query", { operation: "count", find: { text: "x" } }, context),
     /find requires/,
   );
   await assert.rejects(
-    executeWpApiTool("wp_resource_query", { exportOnly: true, find: { text: "x" } }, context),
+    executeWpApiTool("wp_post_query", { exportOnly: true, find: { text: "x" } }, context),
     /find requires/,
   );
 });

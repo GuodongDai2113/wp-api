@@ -8,13 +8,21 @@ export type ToolOutputDetail = "overview" | "full";
 /** 各领域实体的概览省略字段；未登记工具保留领域层已生成的结果。 */
 const OVERVIEW_OMISSIONS: Partial<Record<WpApiToolName, readonly string[]>> = {
   /** 资源查询概览省略正文、摘要和完整元数据。 */
-  wp_resource_query: ["content", "excerpt", "meta"],
+  wp_post_query: ["content", "excerpt", "meta"],
   /** 资源创建结果省略正文，保留定位信息与执行回执。 */
-  wp_resource_create: ["content", "excerpt", "meta"],
+  wp_post_create: ["content", "excerpt", "meta"],
   /** 资源更新结果省略正文，保留执行状态和错误信息。 */
-  wp_resource_update: ["content", "excerpt", "meta"],
+  wp_post_update: ["content", "excerpt", "meta"],
   /** 资源删除结果精简被删除实体的正文。 */
-  wp_resource_delete: ["content", "excerpt", "meta"],
+  wp_post_delete: ["content", "excerpt", "meta"],
+  /** 分类项查询概览省略完整元数据。 */
+  wp_term_query: ["meta"],
+  /** 分类项创建概览省略完整元数据。 */
+  wp_term_create: ["meta"],
+  /** 分类项更新概览省略完整元数据。 */
+  wp_term_update: ["meta"],
+  /** 分类项删除概览省略完整元数据。 */
+  wp_term_delete: ["meta"],
   /** 媒体查询省略长描述、说明和元数据，保留地址与尺寸。 */
   wp_media_query: ["description", "caption", "meta"],
   /** 媒体上传结果省略长文本，保留附件定位信息。 */
@@ -59,7 +67,7 @@ function projectToolResult(
   fields?: string[],
 ): unknown {
   if (!isRecord(value)) return value;
-  if (["wp_resource_query", "wp_media_query"].includes(toolName)) {
+  if (["wp_post_query", "wp_term_query", "wp_media_query"].includes(toolName)) {
     if (input.operation === "count" || input.exportOnly === true) return value;
     if (input.operation !== "get" && Array.isArray(value.items)) {
       return { ...value, items: value.items.map((item) => projectEntity(item, omissions, fields)) };
@@ -87,14 +95,15 @@ function projectToolResult(
       }),
     };
   }
-  if (["wp_resource_delete", "wp_media_delete"].includes(toolName)) return projectDeletion(value, omissions);
+  if (["wp_post_delete", "wp_term_delete", "wp_media_delete"].includes(toolName))
+    return projectDeletion(value, omissions);
   return projectEntity(value, omissions);
 }
 
 /** 为资源和媒体的单页查询补充分页事实；complete 表示本次结果包含全部匹配项。 */
 function withQueryPagination(toolName: WpApiToolName, data: unknown, input: WpApiToolInput): unknown {
   if (
-    !["wp_resource_query", "wp_media_query"].includes(toolName) ||
+    !["wp_post_query", "wp_term_query", "wp_media_query"].includes(toolName) ||
     input.operation !== "list" ||
     !isRecord(data) ||
     !Array.isArray(data.items) ||
@@ -132,7 +141,7 @@ export function formatToolResult(
     };
   }
   const supportsFields =
-    ["wp_resource_query", "wp_media_query"].includes(toolName) &&
+    ["wp_post_query", "wp_term_query", "wp_media_query"].includes(toolName) &&
     ["get", "list"].includes(String(input.operation)) &&
     input.exportOnly !== true;
   const fields =
