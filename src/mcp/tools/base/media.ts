@@ -66,8 +66,8 @@ export const mediaTools = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     /** 连接解析方式。 */
     connection: "authenticated",
-    /** 支持在本次响应中查找文本。 */
-    supportsFind: true,
+    /** 查询支持文本查找和详情级别，由协议层处理详情。 */
+    query: "standard",
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
       ...globalInputShape,
@@ -174,17 +174,11 @@ export const mediaTools = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     /** 连接解析方式。 */
     connection: "authenticated",
-    /** 由领域服务按详情级别生成结果。 */
-    acceptsDetail: true,
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
       ...globalInputShape,
       /** 单文件上传时使用的本地媒体路径。 */
-      filePath: z
-        .string()
-        .min(1)
-        .optional()
-        .describe("Single local media file path (Chinese filenames supported); mutually exclusive with items."),
+      filePath: z.string().min(1).optional().describe("Local path instead of items."),
       /** 创建附件时关联的文章 ID，0 表示不关联。 */
       post: z
         .number()
@@ -192,15 +186,15 @@ export const mediaTools = [
         .nonnegative()
         .max(Number.MAX_SAFE_INTEGER)
         .optional()
-        .describe("Parent post ID set in the initial upload; 0 leaves it unattached."),
+        .describe("Parent post ID. 0 for unattached."),
       /** 附件标题。 */
-      title: z.string().optional().describe("Media title."),
+      title: z.string().optional(),
       /** 附件替代文本。 */
-      altText: z.string().optional().describe("Media alt text."),
+      altText: z.string().optional(),
       /** 附件说明文字。 */
-      caption: z.string().optional().describe("Media caption."),
+      caption: z.string().optional(),
       /** 附件描述。 */
-      description: z.string().optional().describe("Media description."),
+      description: z.string().optional(),
       /** 批量上传条目，和单文件字段互斥。 */
       items: z.array(mediaUploadItemSchema).min(1).max(100).optional(),
     }),

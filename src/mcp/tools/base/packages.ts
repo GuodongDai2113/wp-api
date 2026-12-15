@@ -16,8 +16,8 @@ export const packagesTools = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     /** 连接解析方式。 */
     connection: "authenticated",
-    /** 支持在本次响应中查找文本。 */
-    supportsFind: true,
+    /** 查询支持文本查找和详情级别，由协议层处理详情。 */
+    query: "standard",
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
       ...globalInputShape,
@@ -28,9 +28,9 @@ export const packagesTools = [
       /** get 操作必填的插件文件标识或主题 stylesheet。 */
       package: nonBlankStringSchema.optional(),
       /** 可选的激活状态筛选。 */
-      status: z.enum(["active", "inactive"]).optional().describe("Optional activation status filter."),
+      status: z.enum(["active", "inactive"]).optional(),
       /** 插件搜索文本，主题查询会忽略。 */
-      search: z.string().optional().describe("Optional plugin search text; ignored for themes."),
+      search: z.string().optional().describe("Plugins only."),
       /** 列表页码，从 1 开始。 */
       page: z.number().int().positive().optional(),
       /** 每页软件包数量，范围 1 至 100。 */

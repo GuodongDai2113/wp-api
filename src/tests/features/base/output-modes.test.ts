@@ -7,7 +7,7 @@ import { toToolResult } from "../../../mcp/result-presenter.js";
 import { executeWpApiTool } from "../../../mcp/index.js";
 import { jsonResponse, mockClient } from "../helpers.js";
 
-test("Full output includes large bodies and overviews retain all items and failure states", async () => {
+test("Write results preserve large bodies and per-item failure states", async () => {
   const data = {
     total: 150,
     failed: 1,
@@ -18,18 +18,43 @@ test("Full output includes large bodies and overviews retain all items and failu
       error: id === 149 ? { message: "Failure".repeat(1000) } : null,
     })),
   };
-  const full = await toToolResult("wp_post_update", data, {}, undefined, "full");
-  assert.deepEqual(full.structuredContent.result, data);
-  assert.ok("isError" in full && full.isError);
-  const overview = await toToolResult("wp_post_update", data, {}, undefined, "overview");
-  const result = overview.structuredContent.result as typeof data;
-  assert.equal(result.items.length, 150);
-  assert.equal("content" in result.items[0], false);
-  assert.deepEqual(result.items[149].error, data.items[149].error);
-  assert.ok("isError" in overview && overview.isError);
+  const response = await toToolResult("wp_post_upsert", data, {});
+  assert.deepEqual(response.structuredContent.result, data);
+  assert.ok("isError" in response && response.isError);
 });
 
-test("All MCP tools expose both detail levels without truncating full REST output or directories", async (t) => {
+/** 写入请求保留原始实体，废弃参数必须在发送远端请求前报错。 */
+test("Writes reject detail before execution and retain full REST fields", async (t) => {
+  const entity = { id: 7, content: { raw: "正文" }, excerpt: { raw: "摘要" }, meta: { custom: 1 } };
+  const mock = mockClient(({ init }) =>
+    jsonResponse(init.method === "DELETE" ? { deleted: true, previous: entity } : entity),
+  );
+  const context = { resolveClientImpl: async () => mock.client };
+  const server = createWpApiMcpServer(context);
+  const client = new Client({ name: "write-output", version: "1" });
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  const [left, right] = InMemoryTransport.createLinkedPair();
+  await server.connect(left);
+  await client.connect(right);
+  const args = { client: "demo", postType: "post", operation: "update", id: 7, data: { title: "Saved" } };
+  const invalid = await client.callTool({ name: "wp_post_upsert", arguments: { ...args, detail: "full" } });
+  assert.equal(invalid.isError, true);
+  await assert.rejects(executeWpApiTool("wp_post_upsert", { ...args, detail: "overview" }, context), /query tools/);
+  assert.equal(mock.requests.length, 0);
+  const write = await client.callTool({ name: "wp_post_upsert", arguments: args });
+  assert.deepEqual(write.structuredContent, { result: entity });
+  const deletion = await client.callTool({
+    name: "wp_post_delete",
+    arguments: { client: "demo", postType: "post", id: 7, force: true },
+  });
+  assert.deepEqual(deletion.structuredContent, { result: { deleted: true, previous: entity } });
+  assert.ok(mock.requests.every(({ url }) => !url.searchParams.has("_fields")));
+});
+
+test("Only MCP queries expose both detail levels without truncating full REST output or directories", async (t) => {
   const data = {
     namespaces: ["wp/v2"],
     routes: Object.fromEntries(
@@ -63,7 +88,9 @@ test("All MCP tools expose both detail levels without truncating full REST outpu
   const removed = await client.callTool({ name: "wp_result_read", arguments: {} });
   assert.equal(removed.isError, true);
   for (const tool of tools) {
-    assert.deepEqual((tool.inputSchema.properties?.detail as { enum: string[] }).enum, ["overview", "full"]);
+    if (tool.name.endsWith("_query"))
+      assert.deepEqual((tool.inputSchema.properties?.detail as { enum: string[] }).enum, ["overview", "full"]);
+    else assert.equal(tool.inputSchema.properties?.detail, undefined);
   }
   const full = await client.callTool({ name: "wp_route_query", arguments: { domain: "example.test", detail: "full" } });
   assert.equal(full.isError, undefined);
@@ -121,7 +148,7 @@ test("Overviews preserve error details and nested business fields", async () => 
       {},
     )
   ).structuredContent.result as { items: { result: Record<string, unknown> }[] };
-  assert.equal("caption" in media.items[0].result, false);
+  assert.equal(media.items[0].result.caption, "Description");
   assert.deepEqual(media.items[0].result.media_details, { width: 300, height: 200 });
 });
 

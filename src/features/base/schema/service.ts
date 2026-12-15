@@ -128,12 +128,24 @@ export function createTaxonomyResponseShape(hierarchical = true): Record<string,
   };
 }
 
+/** 文章、分类项及菜单共用的批量参数说明。 */
+const batchWriteFields = {
+  /** 批量删除无需文件，统一更新需同时提供业务数据。 */
+  ids: "1-100 unique positive IDs instead of id; delete or update with shared data",
+  /** 差异化写入时每条记录独立提供业务数据。 */
+  items: "1-100 entries instead of top-level id/ids/data; create [{data,id?}] (source ID), update [{id,data}]",
+  /** 文件模式沿用内联条目结构，批量数据禁止引用本地文件。 */
+  jsonFile: "JSON array instead of items; all batches exclude contentFile and metaFile",
+};
+
 /** 构造分类法 的 MCP 写入模式定义。 */
 export function createTaxonomyWriteShape(resource: string, hierarchical = true): Record<string, unknown> {
   return {
     taxonomy: resource,
-    id: "required positive integer for update/get/delete; omit for create",
-    jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
+    id: "positive ID for single update/get/delete; omit for create",
+    /** 写入操作必须显式指定，整批使用相同操作。 */
+    operation: "upsert only: create or update",
+    ...batchWriteFields,
     data: {
       name: "string; required when creating a term",
       slug: "string",
@@ -142,7 +154,6 @@ export function createTaxonomyWriteShape(resource: string, hierarchical = true):
       meta: "object; only registered REST term meta fields are writable; do not combine with metaFile",
       metaFile: "string; local JSON file containing the complete term meta object",
     },
-    force: "delete only; must be true because taxonomy terms have no trash",
   };
 }
 
@@ -158,16 +169,20 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
       title: "WordPress post",
       description: "WordPress posts with categories and registered meta.",
       remoteSchemaPath: "wp-json/wp/v2/posts",
-      mcpTools: ["wp_post_query", "wp_post_create", "wp_post_update", "wp_post_delete"],
+      mcpTools: ["wp_post_query", "wp_post_upsert", "wp_post_delete"],
       writeShape: {
         postType: "post",
-        id: "required positive integer for update/get/delete; omit for create",
-        jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
+        id: "positive ID for single update/get/delete; omit for create",
+        /** 写入操作必须显式指定，整批使用相同操作。 */
+        operation: "upsert only: create or update",
+        ...batchWriteFields,
         data: {
           ...contentData,
           /** 关联标签编号。 */
           tags: "positive integer[]; [] clears tags",
           categories: "positive integer[]; [] clears all post categories",
+          /** 使用原生分类法标识映射已注册的文章关联。 */
+          taxonomies: "Map category or post_tag to replacement IDs. [] clears. Do not repeat categories or tags.",
         },
       },
       responseShape: {
@@ -176,6 +191,8 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
         tags: "integer[]; native post tag IDs",
       },
       example: {
+        /** 新建示例资源。 */
+        operation: "create",
         postType: "post",
         data: {
           title: "Article title",
@@ -193,11 +210,13 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
       title: "WordPress page",
       description: "WordPress pages with registered REST meta.",
       remoteSchemaPath: "wp-json/wp/v2/pages",
-      mcpTools: ["wp_post_query", "wp_post_create", "wp_post_update", "wp_post_delete"],
+      mcpTools: ["wp_post_query", "wp_post_upsert", "wp_post_delete"],
       writeShape: {
         postType: "page",
-        id: "required positive integer for update/get/delete; omit for create",
-        jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
+        id: "positive ID for single update/get/delete; omit for create",
+        /** 写入操作必须显式指定，整批使用相同操作。 */
+        operation: "upsert only: create or update",
+        ...batchWriteFields,
         data: {
           ...contentData,
           /** 父页面编号。 */
@@ -213,6 +232,8 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
         template: "string; page template filename",
       },
       example: {
+        /** 新建示例资源。 */
+        operation: "create",
         postType: "page",
         data: {
           title: "Landing page",
@@ -228,14 +249,16 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
       title: "WordPress post category",
       description: "Native hierarchical category assigned to WordPress posts.",
       remoteSchemaPath: "wp-json/wp/v2/categories",
-      mcpTools: ["wp_term_query", "wp_term_create", "wp_term_update", "wp_term_delete"],
+      mcpTools: ["wp_term_query", "wp_term_upsert", "wp_term_delete"],
       writeShape: createTaxonomyWriteShape("category"),
       responseShape: taxonomyResponse,
       example: {
+        /** 新建示例资源。 */
+        operation: "create",
         taxonomy: "category",
         data: { name: "Guides", slug: "guides", parent: 0 },
       },
-      notes: ["Deletion requires force=true; meta must be registered for this taxonomy."],
+      notes: ["Deletion is permanent; meta must be registered for this taxonomy."],
     },
     /** 原生文章标签不支持父级。 */
     tag: {
@@ -248,15 +271,19 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
       /** 原生标签路由。 */
       remoteSchemaPath: "wp-json/wp/v2/tags",
       /** 操作标签的工具。 */
-      mcpTools: ["wp_term_query", "wp_term_create", "wp_term_update", "wp_term_delete"],
+      mcpTools: ["wp_term_query", "wp_term_upsert", "wp_term_delete"],
       /** 标签可写字段。 */
       writeShape: createTaxonomyWriteShape("post_tag", false),
       /** 标签可读字段。 */
       responseShape: createTaxonomyResponseShape(false),
       /** 创建标签的参考输入。 */
-      example: { taxonomy: "post_tag", data: { name: "Guides", slug: "guides" } },
+      example: {
+        /** 创建分类项。 */ operation: "create",
+        taxonomy: "post_tag",
+        data: { name: "Guides", slug: "guides" },
+      },
       /** 标签删除限制。 */
-      notes: ["Deletion requires force=true."],
+      notes: ["Deletion is permanent."],
     },
     settings: {
       name: "settings",
@@ -281,10 +308,15 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
       title: "WordPress classic navigation menu",
       description: "Classic WordPress navigation menus, active-theme locations, and ordered hierarchical menu items.",
       remoteSchemaPath: "wp-json/wp/v2/menus",
-      mcpTools: ["wp_menu_query", "wp_menu_create", "wp_menu_update", "wp_menu_delete"],
+      mcpTools: ["wp_menu_query", "wp_menu_upsert", "wp_menu_delete"],
       writeShape: {
-        item: "boolean; true operates on menu items, false or omitted operates on menus",
-        jsonFile: "batch create: [{data,id?}]; batch update: [{id,data}]; batch delete: [{id}]",
+        /** 菜单和菜单项共用单条更新的目标编号。 */
+        id: "required for single update; omit for create",
+        /** 写入目标与菜单项的链接打开方式相互独立。 */
+        target: "required: menu or item",
+        /** 写入操作必须显式指定，整批使用相同操作。 */
+        operation: "upsert only: create or update",
+        ...batchWriteFields,
         menu: {
           data: {
             name: "string; required when creating",
@@ -315,26 +347,41 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
         },
       },
       responseShape: {
+        /** 菜单目录无嵌套树。 */
+        menus: "list: array of {id,name,locations}",
+        /** 单个菜单项使用原生字段名。 */
+        item: "item returns the REST object directly, including menus, parent and menu_order",
         menu: "{id,name,locations:string[]}",
         locations:
           "object keyed by active-theme location name; each value contains name, description, and assigned menu ID",
         items: "complete ordered tree of {id,title:string,url,children}; non-published items also include status",
       },
       example: {
-        createMenu: { data: { name: "Primary navigation", locations: ["primary"] } },
+        createMenu: {
+          /** 选择菜单本身。 */
+          target: "menu",
+          /** 创建菜单。 */ operation: "create",
+          data: { name: "Primary navigation", locations: ["primary"] },
+        },
         createCustomItem: {
-          item: true,
+          /** 创建菜单项。 */
+          operation: "create",
+          /** 操作单个菜单项。 */
+          target: "item",
           data: { menuId: 12, title: "Contact", type: "custom", url: "https://example.com/contact/", menuOrder: 1 },
         },
         createCategoryItem: {
-          item: true,
+          /** 创建菜单项。 */
+          operation: "create",
+          /** 操作单个菜单项。 */
+          target: "item",
           data: { menuId: 12, title: "Pumps", type: "taxonomy", object: "category", objectId: 8, parent: 0 },
         },
       },
       notes: [
-        "list paginates menus; each tree is complete. get returns one complete tree. detail=full retains the compact tree.",
+        "list returns a paged directory. get returns a tree including drafts. item reads one link by ID, full includes native fields. locations reads theme assignments.",
         "Sibling order is array order; node IDs identify menu items. includeLocations=true adds theme locations to list.",
-        "locations replaces all assignments; omission preserves them. Menus require force=true for deletion; items support trash.",
+        "locations replaces this menu’s assignments. Do not assign one location twice per batch. Deletion is permanent for both targets.",
       ],
     },
     media: {

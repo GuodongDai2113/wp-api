@@ -20,13 +20,11 @@ interface Metadata {
   /** 指定执行前需要校验的本地文件，列表导出仅在 list 操作时生效。 */
   localPath?: "file" | "jsonFile" | "listOutput";
   /** 共用资源服务的写入动作，用于生成回执及判定批量失败。 */
-  resourceMutation?: "create" | "update" | "delete";
+  resourceMutation?: "upsert" | "delete";
   /** 将领域返回值中的部分失败或未知写入状态映射为协议错误。 */
   executionError?: (data: Record<string, unknown>) => boolean;
-  /** 是否可在当前响应中执行文本查找。 */
-  supportsFind?: boolean;
-  /** 是否向领域服务传递详情级别，批量文件操作始终使用逐项回执。 */
-  acceptsDetail?: boolean;
+  /** 只有查询工具暴露查找和详情参数，domain 表示领域服务也需要读取详情级别。 */
+  query?: "standard" | "domain";
   /** 在当前拓展作用域内构造工具专属参数。 */
   inputSchema: (resources: ReturnType<typeof resourceSchemas>) => z.ZodRawShape;
 }
@@ -51,4 +49,18 @@ export type ToolDefinition = Metadata &
 /** 将协议对象适配到领域服务的输入类型，具体操作约束仍由各服务校验。 */
 export function remote<Input>(service: (client: WordPressClient, input: Input) => unknown) {
   return (client: WordPressClient, input: WpApiToolInput) => service(client, input as Input);
+}
+
+/** 显式分派整次写入，避免把批量创建文件中的来源编号误当成更新目标。 */
+export function upsert(
+  create: (client: WordPressClient, input: WpApiToolInput) => unknown,
+  update: (client: WordPressClient, input: WpApiToolInput) => unknown,
+) {
+  return (client: WordPressClient, input: WpApiToolInput) => {
+    const { operation, ...args } = input;
+    if (operation === "update") return update(client, args);
+    if (operation !== "create") throw new TypeError("Upsert requires operation=create or update.");
+    if (args.id !== undefined) throw new TypeError("Omit id for create.");
+    return create(client, args);
+  };
 }

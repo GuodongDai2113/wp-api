@@ -48,7 +48,6 @@ test("Create and delete preserve content, explicit empty values and force withou
   await createResource(client, {
     target,
     data: { title: "Title", featuredMedia: 0, categories: [], meta: { custom: false } },
-    detail: "full",
   });
   assert.equal(requests[0].init.method, "POST");
   assert.deepEqual(requestBody(requests[0]).meta, { custom: false });
@@ -62,7 +61,7 @@ test("Create and delete preserve content, explicit empty values and force withou
   assert.equal(failed.requests.length, 1);
 });
 
-test("Menu lists and locations unwrap separately and item deletion preserves force=false", async () => {
+test("Menu lists and locations unwrap separately and item deletion sends force=true automatically", async () => {
   const { client, requests } = mockClient(({ url }) =>
     url.pathname.endsWith("menu-locations")
       ? jsonResponse({ primary: { name: "Main menu" } })
@@ -70,8 +69,8 @@ test("Menu lists and locations unwrap separately and item deletion preserves for
   );
   const result = await listMenus(client, { includeLocations: true });
   assert.deepEqual(result.locations, { primary: { name: "Main menu" } });
-  await deleteMenuItem(client, { id: 2, force: false });
-  assert.equal(requests[3].url.searchParams.get("force"), "false");
+  await deleteMenuItem(client, { id: 2 });
+  assert.equal(requests[2].url.searchParams.get("force"), "true");
 });
 
 test("Media alt text can be cleared and categories support resource pagination", async () => {

@@ -73,6 +73,8 @@ export async function readMenuTree(client: WordPressClient, menuId: number): Pro
         query: {
           menus: menuId,
           context: "edit",
+          /** 显式包含草稿，避免默认仅返回已发布项造成父节点缺失。 */
+          status: ["publish", "draft"],
           order: "asc",
           orderby: "menu_order",
           page,

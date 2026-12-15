@@ -17,8 +17,8 @@ export const registryTools = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     /** 使用当前站点的已保存连接。 */
     connection: "authenticated",
-    /** 支持搜索本次响应。 */
-    supportsFind: true,
+    /** 查询支持文本查找和详情级别，由协议层处理详情。 */
+    query: "standard",
     /** 注册目录支持列表和单条读取。 */
     inputSchema: () => ({
       ...globalInputShape,

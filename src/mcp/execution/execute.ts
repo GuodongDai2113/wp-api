@@ -14,10 +14,11 @@ async function executeScopedTool(toolName: WpApiToolName, input: WpApiToolInput,
   if (!tool) throw new Error(`Unknown MCP tool: ${String(toolName)}`);
   if (!isToolEnabled(toolName, context.extensions)) throw new Error(`Extension tool is disabled: ${toolName}`);
   const { find, detail, ...domainInput } = input;
-  if (find !== undefined && (!tool.supportsFind || input.operation === "count" || input.exportOnly === true)) {
+  if (find !== undefined && (!tool.query || input.operation === "count" || input.exportOnly === true)) {
     throw new TypeError("find requires a query tool with an inline, non-count result.");
   }
   const search = find === undefined ? undefined : queryFindSchema.parse(find);
+  if (detail !== undefined && !tool.query) throw new TypeError("detail is only supported by query tools.");
   if (detail !== undefined && detail !== "overview" && detail !== "full") {
     throw new TypeError("detail must be overview or full.");
   }
@@ -35,7 +36,7 @@ async function executeScopedTool(toolName: WpApiToolName, input: WpApiToolInput,
   const mode = search ? "full" : detail;
   const overviewFields = search ? undefined : getQueryOverviewFields(toolName, input);
   if (overviewFields) domainInput.fields = overviewFields;
-  if (tool.acceptsDetail && input.jsonFile === undefined) domainInput.detail = mode;
+  if (tool.query === "domain") domainInput.detail = mode;
 
   const validated = await validateToolLocalPaths(toolName, domainInput, context);
   let data: unknown;

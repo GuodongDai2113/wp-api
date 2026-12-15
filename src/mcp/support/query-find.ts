@@ -4,15 +4,14 @@ import { z } from "zod";
 export const queryFindSchema = z
   .object({
     /** 要查找的原样文本，保留空格，不解释正则表达式。 */
-    text: z.string().min(1).describe("Literal text in string values."),
+    text: z.string().min(1),
     /** 是否区分大小写，默认不区分。 */
     caseSensitive: z.boolean().optional(),
     /** 限定响应中的子树路径，支持数组索引和 JSON Pointer 转义。 */
     paths: z
       .array(z.string().regex(/^(?:\/(?:[^~]|~[01])*)*$/))
       .min(1)
-      .optional()
-      .describe("JSON Pointer subtrees, e.g. /items/0/content. Empty path selects all."),
+      .optional(),
     /** 命中分页偏移，默认从第一处命中开始。 */
     offset: z.number().int().nonnegative().optional(),
     /** 返回命中数量，默认二十处；总数和下一偏移始终明确返回。 */

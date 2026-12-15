@@ -415,8 +415,6 @@ export async function deleteMediaItems(client: WordPressClient, input: MediaDele
 
 /** 媒体上传工具接收的 MCP 风格输入。 */
 export interface MediaUploadInput {
-  /** 上传回执详情级别，默认 overview；full 返回完整附件实体。 */
-  detail?: "overview" | "full";
   /** 创建附件时关联的文章 ID；0 表示不关联，省略保持默认行为。 */
   post?: number;
   /** MCP 服务进程可读取的本地媒体文件路径。 */
@@ -450,14 +448,9 @@ export interface MediaUploadPayload {
 
 /** 从本地文件上传媒体，并把 MCP camelCase 元数据映射为 WordPress client 选项。 */
 export async function uploadMedia(client: WordPressClient, input: MediaUploadInput): Promise<MediaUploadPayload> {
-  const fields = resolveProjection(
-    { detail: input.detail },
-    ["id", "source_url", "alt_text", "media_type", "mime_type", "post"],
-    "overview",
-  );
   if (!input.filePath) {
     throw new Error("Media filePath is required.");
   }
   if (input.post !== undefined) assertMediaParent(input.post);
-  return projectResource(await uploadMediaFile(client, input), fields);
+  return uploadMediaFile(client, input);
 }

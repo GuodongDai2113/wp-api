@@ -14,13 +14,6 @@ export interface MutationReceipt {
   deleted?: boolean;
 }
 
-/** 校验完整回显开关，在任何写入前拒绝非法值。 */
-export function wantsFullResult(detail: "overview" | "full" | undefined): boolean {
-  if (detail !== undefined && detail !== "overview" && detail !== "full")
-    throw new TypeError("detail must be overview or full.");
-  return detail === "full";
-}
-
 /** 从 HTTP 成功响应生成有界回执，拒绝把提交字段或错误 ID 当作写入证据。 */
 export function mutationReceipt(
   operation: MutationReceipt["operation"],

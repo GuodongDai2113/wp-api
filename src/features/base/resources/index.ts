@@ -2,3 +2,4 @@
 export * from "./definitions.js";
 export * from "./service.js";
 export * from "./registry.js";
+export * from "./wordpress-registry.js";

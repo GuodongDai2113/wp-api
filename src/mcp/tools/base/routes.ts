@@ -17,10 +17,8 @@ export const routesTools = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     /** 连接解析方式。 */
     connection: "public-or-authenticated",
-    /** 支持在本次响应中查找文本。 */
-    supportsFind: true,
-    /** 由领域服务按详情级别生成结果。 */
-    acceptsDetail: true,
+    /** 查询支持文本查找和详情级别，由领域服务处理详情。 */
+    query: "domain",
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
       /** 匿名模式的目标裸域名，与 client 二选一。 */

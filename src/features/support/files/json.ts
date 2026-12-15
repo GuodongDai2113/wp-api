@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 /** 提供有界 JSON 文件读写与原子发布能力。 */
-import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, rename, rm } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 
 import { assertOutputTargetAbsent, publishFileExclusive } from "./atomic.js";
@@ -222,6 +222,43 @@ export async function writeJsonFileAtomically({
   expectedExistingSha256,
   compact = false,
 }: WriteJsonFileAtomicallyOptions): Promise<AtomicJsonFileResult> {
+  const serialized = JSON.stringify(value, null, compact ? undefined : 2);
+  if (serialized === undefined) throw new Error(`${label} value cannot be serialized as JSON.`);
+  return writeJsonChunks({ outputFile, overwrite, label, expectedExistingSha256 }, [serialized + "\n"]);
+}
+
+/** 以逐条序列化方式生成有界 JSON 数组，失败后不发布部分文件。 */
+export async function writeJsonArrayAtomically(
+  options: Omit<WriteJsonFileAtomicallyOptions, "value" | "compact">,
+  rows: AsyncIterable<unknown>,
+  maxBytes: number,
+): Promise<AtomicJsonFileResult> {
+  /** 保持两空格缩进及结尾换行，每次只在内存中保留一条序列化记录。 */
+  async function* chunks() {
+    let first = true;
+    yield "[";
+    for await (const row of rows) {
+      const text = JSON.stringify(row, null, 2);
+      if (text === undefined) throw new TypeError("Invalid JSON array entry.");
+      yield (first ? "\n" : ",\n") + "  " + text.replaceAll("\n", "\n  ");
+      first = false;
+    }
+    yield first ? "]\n" : "\n]\n";
+  }
+  return writeJsonChunks(options, chunks(), normalizeMaxJsonFileBytes(maxBytes));
+}
+
+/** 统一在同目录暂存数据块，同步更新字节数和摘要，全部成功才原子发布。 */
+async function writeJsonChunks(
+  {
+    outputFile,
+    overwrite = false,
+    label = "JSON",
+    expectedExistingSha256,
+  }: Omit<WriteJsonFileAtomicallyOptions, "value" | "compact">,
+  chunks: Iterable<string> | AsyncIterable<string>,
+  maxBytes = Infinity,
+): Promise<AtomicJsonFileResult> {
   const resolvedOutputFile = resolve(outputFile);
   await mkdir(dirname(resolvedOutputFile), { recursive: true });
   if (!overwrite) {
@@ -231,16 +268,18 @@ export async function writeJsonFileAtomically({
     throw new TypeError(`${label} expectedExistingSha256 must be a lowercase SHA-256 value.`);
   }
   const temporaryFile = resolve(dirname(resolvedOutputFile), `.${basename(resolvedOutputFile)}.${randomUUID()}.tmp`);
-  const serialized = JSON.stringify(value, null, compact ? undefined : 2);
-  if (serialized === undefined) {
-    throw new Error(`${label} value cannot be serialized as JSON.`);
-  }
-  const contents = `${serialized}\n`;
-
+  const hash = createHash("sha256");
+  let bytes = 0;
   try {
     const file = await open(temporaryFile, "wx");
     try {
-      await file.writeFile(contents, "utf8");
+      for await (const chunk of chunks) {
+        const data = Buffer.from(chunk);
+        bytes += data.length;
+        if (bytes > maxBytes) throw new Error(`${label} exceeds the maximum allowed size of ${maxBytes} bytes.`);
+        hash.update(data);
+        await file.writeFile(data);
+      }
       await file.sync();
     } finally {
       await file.close();
@@ -256,11 +295,11 @@ export async function writeJsonFileAtomically({
     } else {
       await publishFileExclusive(temporaryFile, resolvedOutputFile, label);
     }
-    const fileStats = await stat(resolvedOutputFile);
+
     return {
       filePath: resolvedOutputFile,
-      bytes: fileStats.size,
-      sha256: createHash("sha256").update(contents).digest("hex"),
+      bytes,
+      sha256: hash.digest("hex"),
     };
   } catch (error) {
     await rm(temporaryFile, { force: true }).catch(() => undefined);

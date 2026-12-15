@@ -18,14 +18,14 @@ for (const extensions of [undefined, []]) {
     await server.connect(right);
     await client.connect(left);
     const list = await client.listTools();
-    assert.equal(list.tools.length, 23);
+    assert.equal(list.tools.length, 20);
     assert.deepEqual(
       list.tools.map((tool) => tool.name).sort(),
       WP_API_TOOL_NAMES.filter((name) => isToolEnabled(name, extensions)).sort(),
     );
     for (const tool of list.tools) {
       assert.deepEqual(tool.annotations, tools.get(tool.name)?.annotations);
-      assert.ok(tool.inputSchema.properties?.detail);
+      assert.equal(Boolean(tool.inputSchema.properties?.detail), tool.name.endsWith("_query"));
       assert.equal(Boolean(tool.inputSchema.properties?.find), tool.name.endsWith("_query"));
       assert.ok(tool.outputSchema?.properties?.result);
     }

@@ -171,7 +171,7 @@ export async function validateToolLocalPaths(
   const pathFields: Array<"contentFile" | "metaFile" | "filePath" | "file" | "jsonFile"> = [];
 
   if (
-    (tool?.resourceMutation === "create" || tool?.resourceMutation === "update") &&
+    tool?.resourceMutation === "upsert" &&
     typeof input.data === "object" &&
     input.data !== null &&
     !Array.isArray(input.data)
@@ -188,10 +188,7 @@ export async function validateToolLocalPaths(
     }
     validatedInput.data = resourceData;
     return validatedInput;
-  } else if (
-    (policy === "jsonFile" || ["wp_menu_create", "wp_menu_update", "wp_menu_delete"].includes(toolName)) &&
-    input.jsonFile !== undefined
-  ) {
+  } else if (policy === "jsonFile" && input.jsonFile !== undefined) {
     pathFields.push("jsonFile");
   } else if (policy === "file") {
     pathFields.push("file");

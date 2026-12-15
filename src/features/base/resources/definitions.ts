@@ -1,3 +1,4 @@
+import { validateResourceFields } from "./taxonomy.js";
 import { registrationOwner, isDefinitionEnabled } from "../../support/extension-scope.js";
 
 /** 资源注册所属拓展，用于隔离不同实例的启用状态。 */
@@ -45,12 +46,14 @@ export interface ResourceConfig {
   wpName?: string;
   /** WordPress REST route 中 `wp/v2/` 之后的路径。 */
   route: string;
-  /** 删除时应进入回收站还是永久删除。 */
-  deleteMode: DeleteMode;
+  /** 文章类型的删除策略，分类项固定永久删除，可省略或兼容旧注册值 force。 */
+  deleteMode?: DeleteMode;
   /** 可通过 categories 参数赋值的分类字段；未配置表示不支持。 */
   categoryField?: string;
   /** 标签关联的 REST 字段，未配置时禁止按标签筛选和赋值。 */
   tagField?: string;
+  /** 原生分类法标识到 REST 字段的映射，仅开放已明确注册的关联。 */
+  taxonomies?: Readonly<Record<string, string>>;
   /** 是否支持父级；旧分类法注册默认支持，文章类型默认不支持。 */
   hierarchical?: boolean;
   /** 是否允许写入页面或自定义文章的菜单顺序。 */
@@ -79,9 +82,9 @@ export const RESOURCE_DEFINITIONS: Partial<Record<ResourceName, ResourceConfig>>
     supportsMenuOrder: true,
     deleteMode: "trash",
   },
-  categories: { wpName: "category", type: "taxonomy", route: "categories", deleteMode: "force" },
+  categories: { wpName: "category", type: "taxonomy", route: "categories" },
   /** 非层级的原生文章标签。 */
-  tags: { wpName: "post_tag", type: "taxonomy", route: "tags", deleteMode: "force", hierarchical: false },
+  tags: { wpName: "post_tag", type: "taxonomy", route: "tags", hierarchical: false },
 };
 
 /** 判断字符串是否为当前支持的资源名称。 */
@@ -120,14 +123,16 @@ export function registerResources(definitions: Partial<Record<ResourceName, Reso
   const identifiers = new Set(
     Object.entries(RESOURCE_DEFINITIONS).map(([key, entry]) => entry!.type + ":" + (entry!.wpName ?? key)),
   );
+  const routes = new Set(Object.values(RESOURCE_DEFINITIONS).map((entry) => entry!.route.toLowerCase()));
   for (const [name, config] of Object.entries(definitions)) {
     if (
       !config ||
+      typeof config.route !== "string" ||
       !/^[A-Za-z0-9_-]+$/.test(name) ||
       (config.wpName !== undefined && (typeof config.wpName !== "string" || !/^[A-Za-z0-9_-]+$/.test(config.wpName))) ||
       !/^[A-Za-z0-9_-]+$/.test(config.route) ||
       !["post", "taxonomy"].includes(config.type) ||
-      !["trash", "force"].includes(config.deleteMode)
+      (config.type === "post" && config.deleteMode !== "trash" && config.deleteMode !== "force")
     ) {
       throw new TypeError(`Invalid resource registration: ${name}`);
     }
@@ -135,9 +140,19 @@ export function registerResources(definitions: Partial<Record<ResourceName, Reso
     const identifier = config.type + ":" + (config.wpName ?? name);
     if (identifiers.has(identifier)) throw new Error("Duplicate WordPress identifier: " + identifier);
     identifiers.add(identifier);
+    const route = config.route.toLowerCase();
+    if (routes.has(route)) throw new Error("Duplicate REST route: " + config.route);
+    routes.add(route);
+    validateResourceFields(config);
   }
   for (const [name, config] of Object.entries(definitions)) {
-    Object.defineProperty(RESOURCE_DEFINITIONS, name, { value: Object.freeze({ ...config }), enumerable: true });
+    Object.defineProperty(RESOURCE_DEFINITIONS, name, {
+      value: Object.freeze({
+        ...config,
+        ...(config!.taxonomies ? { taxonomies: Object.freeze({ ...config!.taxonomies }) } : {}),
+      }),
+      enumerable: true,
+    });
     resourceOwners.set(name, registrationOwner());
   }
 }

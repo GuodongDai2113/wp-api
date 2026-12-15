@@ -40,6 +40,7 @@ export function getQueryOverviewFields(toolName: WpApiToolName, input: WpApiTool
     const fields = [...POST_LIST_FIELDS];
     if (config?.categoryField) fields.push(config.categoryField);
     if (config?.tagField) fields.push(config.tagField);
+    if (config?.taxonomies) fields.push(...Object.values(config.taxonomies));
     if (config?.hierarchical) fields.push("parent");
     if (config?.supportsMenuOrder) fields.push("menu_order");
     return fields;

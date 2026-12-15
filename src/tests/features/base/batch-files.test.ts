@@ -214,7 +214,7 @@ test("Resource and menu batches separate query parameters and preserve importabl
   await writeFile(file, JSON.stringify([{ data: { title: "Title" } }]));
   await batchCreateResources(mock.client, { target: { type: "post", resource: "posts" }, jsonFile: file });
   await writeFile(file, JSON.stringify([{ data: { name: "Menu" } }]));
-  await createMenus(mock.client, { jsonFile: file });
+  await createMenus(mock.client, { target: "menu", jsonFile: file });
   assert.equal(mock.requests.length, 2);
   for (const request of mock.requests) assert.equal(request.url.pathname, "/site/wp-json/batch/v1");
   const outputFile = join(directory, "export.json");

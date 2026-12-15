@@ -17,8 +17,8 @@ export const settingsTools = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     /** 连接解析方式。 */
     connection: "authenticated",
-    /** 支持在本次响应中查找文本。 */
-    supportsFind: true,
+    /** 查询支持文本查找和详情级别，由协议层处理详情。 */
+    query: "standard",
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({ ...globalInputShape }),
     /** 调用对应的领域服务。 */

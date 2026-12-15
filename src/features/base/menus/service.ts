@@ -1,7 +1,9 @@
+import { isBatchWrite, readWriteBatch, validateBatchIds } from "../../support/batch-input.js";
 import { toListResult, type Pagination } from "../../support/response.js";
 import type { WordPressClient } from "../../../core/index.js";
-import { isJsonObject, readJsonObjectArrayFile, type JsonObject } from "../../support/files/json.js";
+import { isJsonObject, type JsonObject } from "../../support/files/json.js";
 import { projectResource } from "../../support/projection.js";
+import { validateMenuHierarchy } from "./hierarchy.js";
 import { readMenuTree, type MenuTreeNode } from "./tree.js";
 import {
   executeWordPressBatch,
@@ -63,8 +65,6 @@ export interface MenuUpdateInput {
 export interface MenuDeleteInput {
   /** 菜单 term ID。 */
   id: number;
-  /** 菜单没有回收站，必须显式传 true 确认永久删除。 */
-  force?: boolean;
 }
 
 /** WordPress 菜单项支持的来源类型。 */
@@ -122,42 +122,44 @@ export interface MenuItemUpdateInput {
 export interface MenuItemDeleteInput {
   /** 菜单项 post ID。 */
   id: number;
-  /** 是否跳过回收站并永久删除；默认 false。 */
-  force?: boolean;
 }
 
 /** 菜单统一查询工具输入。 */
 export interface MenuQueryInput extends Partial<MenuGetInput>, MenuListInput {
-  /** 查询操作；list 返回菜单分页，get 返回单个菜单及其菜单项。 */
-  operation: "list" | "get";
+  /** 分别读取菜单目录、完整菜单树、单个菜单项或主题位置。 */
+  operation: "list" | "get" | "item" | "locations";
+  /** 单个菜单项的完整模式保留原生响应，概览模式只读取常用字段。 */
+  detail?: "overview" | "full";
 }
 
 /** 菜单或菜单项统一创建工具输入。 */
 export interface MenuCreateToolInput {
-  /** true 操作菜单项，省略或 false 操作菜单。 */
-  item?: boolean;
+  /** 显式区分菜单和菜单项，避免将编号写入错误的资源。 */
+  target: "menu" | "item";
   /** 单条创建数据。 */
   data?: MenuDataInput | MenuItemDataInput;
-  /** 批量创建对象数组 JSON 文件。 */
+  /** 内联条目，创建时编号仅用于关联来源，更新时必须提供目标编号。 */
+  items?: MenuBatchInputItem[];
+  /** 批量写入的对象数组 JSON 文件。 */
   jsonFile?: string;
 }
 
 /** 菜单或菜单项统一更新工具输入。 */
 export interface MenuUpdateToolInput extends MenuCreateToolInput {
+  /** 共用同一份数据的批量更新目标。 */
+  ids?: number[];
   /** 单条更新的菜单 term ID 或菜单项 post ID。 */
   id?: number;
 }
 
 /** 菜单或菜单项统一删除工具输入。 */
 export interface MenuDeleteToolInput {
-  /** true 操作菜单项，省略或 false 操作菜单。 */
-  item?: boolean;
+  /** 显式区分菜单和菜单项，避免将编号写入错误的资源。 */
+  target: "menu" | "item";
   /** 单条删除 ID。 */
   id?: number;
-  /** 批量删除对象数组 JSON 文件。 */
-  jsonFile?: string;
-  /** 永久删除确认；菜单必须为 true，菜单项默认进入回收站。 */
-  force?: boolean;
+  /** 批量删除的菜单或菜单项编号。 */
+  ids?: number[];
 }
 
 /** 菜单批量操作的单项结果。 */
@@ -198,8 +200,8 @@ export interface MenuBatchResult {
 
 /** WordPress 菜单列表的组合返回结果。 */
 export interface MenuListResult {
-  /** 当前分页的菜单及其完整菜单树。 */
-  menus: MenuGetResult[];
+  /** 当前分页的菜单目录，仅保留编号、名称和主题位置。 */
+  menus: Record<string, unknown>[];
   /** 菜单分页信息。 */
   pagination: Pagination;
   /** 当前主题注册的菜单位置及其已分配菜单 ID。 */
@@ -217,6 +219,12 @@ export interface MenuGetResult {
 /** 拒绝非布尔开关，避免直接调用领域函数时把字符串 false 当作真值。 */
 function assertOptionalBoolean(value: unknown, field: string): void {
   if (value !== undefined && typeof value !== "boolean") throw new TypeError(`${field} must be a boolean.`);
+}
+
+/** 对直接调用和协议调用统一校验写入目标，不允许旧版开关与新参数混用。 */
+function assertMenuTarget(input: MenuCreateToolInput | MenuDeleteToolInput): void {
+  if ("item" in input || (input.target !== "menu" && input.target !== "item"))
+    throw new TypeError("Specify target=menu or target=item instead of the item flag.");
 }
 
 /** 断言数值为正整数 ID。 */
@@ -292,12 +300,12 @@ function assertCreatableMenuItem(data: MenuItemDataInput): void {
   }
 }
 
-/** 批量 JSON 文件中的中性操作对象。 */
+/** 文件和内联批量写入共用的条目。 */
 interface MenuBatchInputItem {
-  /** 创建时可选来源 ID，更新和删除时为目标 ID。 */
+  /** 创建时可选来源 ID，更新时为目标 ID。 */
   id?: number;
   /** 创建或更新的数据对象。 */
-  data?: MenuDataInput | MenuItemDataInput;
+  data: MenuDataInput | MenuItemDataInput;
 }
 
 /** 已准备好的菜单批量子请求。 */
@@ -325,9 +333,9 @@ function assertOptionalStringArray(value: unknown, label: string): void {
   }
 }
 
-/** 校验批量菜单或菜单项 data 对象，并保留显式清空值。 */
-function parseMenuBatchData(value: unknown, item: boolean, index: number): MenuDataInput | MenuItemDataInput {
-  const label = `Menu batch item ${index + 1} data`;
+/** 按目标类型校验单条或批量业务字段，并保留显式清空值。 */
+function parseMenuData(value: unknown, item: boolean, index?: number): MenuDataInput | MenuItemDataInput {
+  const label = index === undefined ? "Menu data" : `Menu batch item ${index + 1} data`;
   if (!isJsonObject(value)) throw new Error(`${label} must be a JSON object.`);
   const menuFields = new Set(["name", "slug", "description", "locations", "autoAdd"]);
   const itemFields = new Set([
@@ -354,6 +362,9 @@ function parseMenuBatchData(value: unknown, item: boolean, index: number): MenuD
         throw new Error(`${label}.${field} must be a string.`);
     }
     assertOptionalStringArray(value.locations, `${label}.locations`);
+    const locations = value.locations as string[] | undefined;
+    if (locations?.some((location) => !location.trim()) || (locations && new Set(locations).size !== locations.length))
+      throw new Error("Menu locations must be unique non-blank names.");
     if (value.autoAdd !== undefined && typeof value.autoAdd !== "boolean")
       throw new Error(`${label}.autoAdd must be a boolean.`);
     return value as MenuDataInput;
@@ -386,21 +397,17 @@ function parseMenuBatchData(value: unknown, item: boolean, index: number): MenuD
   return value as unknown as MenuItemDataInput;
 }
 
-/** 从对象数组 JSON 文件读取菜单批量操作输入。 */
+/** 读取并逐项校验菜单或菜单项的批量写入参数。 */
 async function readMenuBatchItems(
-  jsonFile: string,
+  input: MenuCreateToolInput | MenuUpdateToolInput,
   item: boolean,
-  operation: "create" | "update" | "delete",
+  operation: "create" | "update",
 ): Promise<MenuBatchInputItem[]> {
-  const values = await readJsonObjectArrayFile(jsonFile, {
-    label: `Menu batch ${operation} JSON file`,
-    maxBytes: MAX_MENU_JSON_BYTES,
-    minItems: 1,
-  });
+  const values = await readWriteBatch(input, operation, MAX_MENU_JSON_BYTES);
   const seenIds = new Set<number>();
   return values.map((value, index) => {
     const label = `Menu batch ${operation} item ${index + 1}`;
-    assertExactFields(value, operation === "delete" ? new Set(["id"]) : new Set(["id", "data"]), label);
+    assertExactFields(value, new Set(["id", "data"]), label);
     if (operation !== "create" || value.id !== undefined) assertPositiveId(value.id, `${label} id`);
     if (operation !== "create") {
       const id = value.id as number;
@@ -409,7 +416,7 @@ async function readMenuBatchItems(
     }
     return {
       id: value.id as number | undefined,
-      ...(operation === "delete" ? {} : { data: parseMenuBatchData(value.data, item, index) }),
+      data: parseMenuData(value.data, item, index),
     };
   });
 }
@@ -433,7 +440,7 @@ function summarizeMenuBatch(item: boolean, items: MenuBatchItemResult[]): MenuBa
   };
 }
 
-/** 读取一页菜单及各自完整树；只有显式请求时读取主题位置目录。 */
+/** 读取一页菜单目录；只有显式请求时读取主题位置目录。 */
 export async function listMenus(client: WordPressClient, input: MenuListInput): Promise<MenuListResult> {
   assertMenuPagination(input);
   assertOptionalBoolean(input.includeLocations, "includeLocations");
@@ -449,23 +456,20 @@ export async function listMenus(client: WordPressClient, input: MenuListInput): 
       }),
     })
     .then(toListResult);
-  const trees: MenuGetResult[] = [];
-  for (const menu of menus.items) {
+  const directory = menus.items.map((menu) => {
     assertPositiveId(menu.id, "Menu id");
-    trees.push({
-      menu: projectResource(menu, ["id", "name", "locations"]),
-      items: await readMenuTree(client, menu.id),
-    });
-  }
-  const locations =
-    input.includeLocations === true
-      ? await client.request<Record<string, unknown>>({ method: "GET", path: "wp/v2/menu-locations" })
-      : undefined;
+    return projectResource(menu, ["id", "name", "locations"]);
+  });
   return {
-    menus: trees,
+    menus: directory,
     pagination: menus.pagination,
-    ...(locations === undefined ? {} : { locations: locations.data }),
+    ...(input.includeLocations ? { locations: await getMenuLocations(client) } : {}),
   };
+}
+
+/** 只读取当前主题注册的位置及绑定关系，不额外请求菜单目录。 */
+async function getMenuLocations(client: WordPressClient) {
+  return (await client.request<Record<string, unknown>>({ method: "GET", path: "wp/v2/menu-locations" })).data;
 }
 
 /** 读取单个菜单和全部菜单项，统一返回精简树，不受 detail 模式影响。 */
@@ -483,6 +487,7 @@ export async function getMenu(client: WordPressClient, input: MenuGetInput): Pro
 
 /** 创建 WordPress 导航菜单。 */
 export async function createMenu(client: WordPressClient, input: MenuCreateInput): Promise<unknown> {
+  parseMenuData(input.data, false);
   const body = buildMenuBody(input.data);
   if (typeof input.data.name !== "string" || input.data.name.trim() === "") {
     throw new TypeError("Menu creation requires a non-blank name.");
@@ -499,6 +504,7 @@ export async function createMenu(client: WordPressClient, input: MenuCreateInput
 /** 更新 WordPress 导航菜单及其主题位置分配。 */
 export async function updateMenu(client: WordPressClient, input: MenuUpdateInput): Promise<unknown> {
   assertPositiveId(input.id, "Menu id");
+  parseMenuData(input.data, false);
   const body = buildMenuBody(input.data);
   if (Object.keys(body).length === 0) throw new Error("No menu update fields were provided.");
   return client
@@ -510,12 +516,15 @@ export async function updateMenu(client: WordPressClient, input: MenuUpdateInput
     .then((response) => response.data);
 }
 
+/** 拒绝旧版删除参数，避免把明确要求移入回收站的调用误执行为永久删除。 */
+function assertMenuDeleteInput(input: MenuDeleteInput | MenuItemDeleteInput | MenuDeleteToolInput): void {
+  if ("force" in input) throw new TypeError("Menu deletion is permanent. Omit force.");
+}
+
 /** 永久删除 WordPress 导航菜单。 */
 export async function deleteMenu(client: WordPressClient, input: MenuDeleteInput): Promise<unknown> {
   assertPositiveId(input.id, "Menu id");
-  if (input.force !== true) {
-    throw new Error("Menus do not support trash; set force to true to confirm permanent deletion.");
-  }
+  assertMenuDeleteInput(input);
   return client
     .request<unknown>({
       method: "DELETE",
@@ -527,7 +536,9 @@ export async function deleteMenu(client: WordPressClient, input: MenuDeleteInput
 
 /** 创建 WordPress 导航菜单项。 */
 export async function createMenuItem(client: WordPressClient, input: MenuItemCreateInput): Promise<unknown> {
+  parseMenuData(input.data, true);
   assertCreatableMenuItem(input.data);
+  await validateMenuHierarchy(client, [{ data: input.data }]);
   return client
     .request<unknown>({
       method: "POST",
@@ -540,7 +551,8 @@ export async function createMenuItem(client: WordPressClient, input: MenuItemCre
 /** 更新 WordPress 导航菜单项，并支持调整父级、顺序或所属菜单。 */
 export async function updateMenuItem(client: WordPressClient, input: MenuItemUpdateInput): Promise<unknown> {
   assertPositiveId(input.id, "Menu item id");
-  if (input.data.menuId !== undefined) assertPositiveId(input.data.menuId, "Menu item menuId");
+  parseMenuData(input.data, true);
+  await validateMenuHierarchy(client, [input]);
   const body = buildMenuItemBody(input.data);
   if (Object.keys(body).length === 0) throw new Error("No menu item update fields were provided.");
   return client
@@ -552,59 +564,77 @@ export async function updateMenuItem(client: WordPressClient, input: MenuItemUpd
     .then((response) => response.data);
 }
 
-/** 删除 WordPress 导航菜单项；可选择移入回收站或永久删除。 */
+/** 菜单项不支持回收站，调用原生接口时始终执行永久删除。 */
 export async function deleteMenuItem(client: WordPressClient, input: MenuItemDeleteInput): Promise<unknown> {
   assertPositiveId(input.id, "Menu item id");
+  assertMenuDeleteInput(input);
   return client
     .request<unknown>({
       method: "DELETE",
       path: `wp/v2/menu-items/${input.id}`,
-      query: { force: input.force === true },
+      query: { force: true },
     })
     .then((response) => response.data);
 }
 
-/** 根据 operation 统一执行菜单列表或单条查询。 */
+/** 按操作分派查询，分页和搜索只应用于目录，详情按目标编号读取。 */
 export async function queryMenus(
   client: WordPressClient,
   input: MenuQueryInput,
-): Promise<MenuListResult | MenuGetResult> {
+): Promise<MenuListResult | MenuGetResult | Record<string, unknown>> {
   for (const field of ["itemId", "includeItems", "allItems"]) {
-    if (Object.hasOwn(input, field))
-      throw new Error(`${field} is no longer supported; menu queries return complete trees.`);
+    if (Object.hasOwn(input, field)) throw new Error(`${field} is no longer supported.`);
   }
   if (input.operation === "list") {
-    if (input.id !== undefined) {
-      throw new Error("Menu list does not accept get-only fields.");
-    }
+    if (input.id !== undefined) throw new Error("Menu list does not accept id.");
     return listMenus(client, input);
   }
-  if (input.operation === "get") {
-    if (input.id === undefined) throw new Error("Menu get requires id.");
-    if (
-      input.search !== undefined ||
-      input.includeLocations !== undefined ||
-      input.page !== undefined ||
-      input.perPage !== undefined
-    )
-      throw new Error(
-        "Menu get does not accept search, includeLocations or pagination; it always returns a complete tree.",
-      );
-    return getMenu(client, input as MenuGetInput);
+  if (
+    input.search !== undefined ||
+    input.includeLocations !== undefined ||
+    input.page !== undefined ||
+    input.perPage !== undefined
+  )
+    throw new Error("Only list accepts search, includeLocations or pagination.");
+  if (input.operation === "locations") {
+    if (input.id !== undefined) throw new Error("Menu locations does not accept id.");
+    return { locations: await getMenuLocations(client) };
   }
-  throw new TypeError("operation must be list or get.");
+  if (input.operation === "get") return getMenu(client, input as MenuGetInput);
+  if (input.operation !== "item") throw new TypeError("Unknown menu operation.");
+  assertPositiveId(input.id, "Menu item id");
+  return (
+    await client.request<Record<string, unknown>>({
+      method: "GET",
+      path: `wp/v2/menu-items/${input.id}`,
+      query: {
+        context: "edit",
+        ...(input.detail === "full"
+          ? {}
+          : { _fields: "id,menus,parent,menu_order,title,url,type,object,object_id,status" }),
+      },
+    })
+  ).data;
 }
 
 /** 准备菜单创建或更新批量子请求。 */
 async function prepareMenuWriteBatch(
+  client: WordPressClient,
   input: MenuCreateToolInput | MenuUpdateToolInput,
   operation: "create" | "update",
 ): Promise<PreparedMenuBatchEntry[]> {
-  const item = input.item === true;
-  const values = await readMenuBatchItems(input.jsonFile as string, item, operation);
+  const item = input.target === "item";
+  const values = await readMenuBatchItems(input, item, operation);
   const route = item ? "menu-items" : "menus";
-  return values.map((value, index) => {
-    const data = value.data as MenuDataInput | MenuItemDataInput;
+  const assigned = new Set<string>();
+  const entries: PreparedMenuBatchEntry[] = values.map((value, index) => {
+    const data = value.data;
+    if (!item) {
+      for (const location of (data as MenuDataInput).locations ?? []) {
+        if (assigned.has(location)) throw new Error(`Multiple menus claim location ${location}.`);
+        assigned.add(location);
+      }
+    }
     if (operation === "create") {
       if (item) assertCreatableMenuItem(data as MenuItemDataInput);
       else if (typeof (data as MenuDataInput).name !== "string" || (data as MenuDataInput).name!.trim() === "")
@@ -627,6 +657,15 @@ async function prepareMenuWriteBatch(
       },
     };
   });
+  if (item)
+    await validateMenuHierarchy(
+      client,
+      values.map((value) => ({
+        id: operation === "update" ? value.id : undefined,
+        data: value.data as MenuItemDataInput,
+      })),
+    );
+  return entries;
 }
 
 /** 执行菜单或菜单项批量创建或更新。 */
@@ -635,7 +674,7 @@ async function executeMenuWriteBatch(
   input: MenuCreateToolInput | MenuUpdateToolInput,
   operation: "create" | "update",
 ): Promise<MenuBatchResult> {
-  const entries = await prepareMenuWriteBatch(input, operation);
+  const entries = await prepareMenuWriteBatch(client, input, operation);
   const outcomes = await executeWordPressBatch(
     client,
     entries,
@@ -659,38 +698,31 @@ async function executeMenuWriteBatch(
       };
     return { ...base, success: null, state };
   });
-  return summarizeMenuBatch(input.item === true, results);
+  return summarizeMenuBatch(input.target === "item", results);
 }
 
-/** 根据 item 与 data/jsonFile 统一创建菜单或菜单项。 */
+/** 根据目标类型和写入来源 统一创建菜单或菜单项。 */
 export async function createMenus(
   client: WordPressClient,
   input: MenuCreateToolInput,
 ): Promise<unknown | MenuBatchResult> {
-  assertOptionalBoolean(input.item, "item");
-  const hasSingle = input.data !== undefined;
-  const hasBatch = input.jsonFile !== undefined;
-  if (hasSingle === hasBatch)
-    throw new Error("Provide data for one menu object or jsonFile for a batch, but not both.");
-  if (hasBatch) return executeMenuWriteBatch(client, input, "create");
-  return input.item === true
+  assertMenuTarget(input);
+  if (isBatchWrite(input)) return executeMenuWriteBatch(client, input, "create");
+  if (input.data === undefined) throw new Error("Single menu create requires data.");
+  return input.target === "item"
     ? createMenuItem(client, { data: input.data as MenuItemDataInput })
     : createMenu(client, { data: input.data as MenuDataInput });
 }
 
-/** 根据 item 与 id/data/jsonFile 统一更新菜单或菜单项。 */
+/** 根据目标类型和写入来源 统一更新菜单或菜单项。 */
 export async function updateMenus(
   client: WordPressClient,
   input: MenuUpdateToolInput,
 ): Promise<unknown | MenuBatchResult> {
-  assertOptionalBoolean(input.item, "item");
-  const hasSingleField = input.id !== undefined || input.data !== undefined;
-  const hasCompleteSingle = input.id !== undefined && input.data !== undefined;
-  const hasBatch = input.jsonFile !== undefined;
-  if (hasBatch ? hasSingleField : !hasCompleteSingle)
-    throw new Error("Provide id and data for one menu object or jsonFile for a batch, but not both.");
-  if (hasBatch) return executeMenuWriteBatch(client, input, "update");
-  return input.item === true
+  assertMenuTarget(input);
+  if (isBatchWrite(input)) return executeMenuWriteBatch(client, input, "update");
+  if (input.id === undefined || input.data === undefined) throw new Error("Single menu update requires id and data.");
+  return input.target === "item"
     ? updateMenuItem(client, { id: input.id as number, data: input.data as MenuItemDataInput })
     : updateMenu(client, { id: input.id as number, data: input.data as MenuDataInput });
 }
@@ -698,21 +730,18 @@ export async function updateMenus(
 /** 批量删除菜单或菜单项。 */
 async function batchDeleteMenus(
   client: WordPressClient,
-  input: MenuDeleteToolInput & { jsonFile: string },
+  input: MenuDeleteToolInput & { ids: number[] },
 ): Promise<MenuBatchResult> {
-  const item = input.item === true;
-  if (!item && input.force !== true)
-    throw new Error("Menus do not support trash; set force to true to confirm permanent deletion.");
-  const values = await readMenuBatchItems(input.jsonFile, item, "delete");
+  const item = input.target === "item";
+  const ids = validateBatchIds(input.ids);
   const route = item ? "menu-items" : "menus";
-  const force = item ? input.force === true : true;
-  const entries: PreparedMenuBatchEntry[] = values.map((value, index) => ({
+  const entries: PreparedMenuBatchEntry[] = ids.map((id, index) => ({
     index,
-    id: value.id,
+    id,
     request: {
       method: "DELETE",
-      path: `wp/v2/${route}/${value.id}`,
-      query: { force, _fields: "id,deleted,previous.id" },
+      path: `wp/v2/${route}/${id}`,
+      query: { force: true, _fields: "id,deleted,previous.id" },
       body: {},
     },
   }));
@@ -734,17 +763,19 @@ async function batchDeleteMenus(
   return summarizeMenuBatch(item, results);
 }
 
-/** 根据 item 与 id/jsonFile 统一删除菜单或菜单项。 */
+/** 根据目标类型与 id/ids 统一删除菜单或菜单项。 */
 export async function deleteMenus(
   client: WordPressClient,
   input: MenuDeleteToolInput,
 ): Promise<unknown | MenuBatchResult> {
-  assertOptionalBoolean(input.item, "item");
+  assertMenuTarget(input);
+  assertMenuDeleteInput(input);
   const hasSingle = input.id !== undefined;
-  const hasBatch = input.jsonFile !== undefined;
-  if (hasSingle === hasBatch) throw new Error("Provide exactly one of id or jsonFile for menu deletion.");
-  if (hasBatch) return batchDeleteMenus(client, input as MenuDeleteToolInput & { jsonFile: string });
-  return input.item === true
-    ? deleteMenuItem(client, { id: input.id as number, force: input.force })
-    : deleteMenu(client, { id: input.id as number, force: input.force });
+  const hasBatch = input.ids !== undefined;
+  if ("jsonFile" in input || hasSingle === hasBatch)
+    throw new Error("Provide exactly one of id or ids for menu deletion.");
+  if (hasBatch) return batchDeleteMenus(client, input as MenuDeleteToolInput & { ids: number[] });
+  return input.target === "item"
+    ? deleteMenuItem(client, { id: input.id as number })
+    : deleteMenu(client, { id: input.id as number });
 }

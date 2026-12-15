@@ -11,13 +11,10 @@ import { toolError } from "../support/tool-error.js";
 import { resourceSchemas } from "../schemas/resources.js";
 import { tools, WP_API_TOOL_NAMES, type WpApiToolName } from "./index.js";
 
-/** 公共详情参数只在注册时添加一次。 */
-const detail = z
-  .enum(["overview", "full"])
-  .optional()
-  .describe("Overview by default. Full respects filters and paging.");
+/** 仅查询工具支持在概览和完整结果之间切换。 */
+const detail = z.enum(["overview", "full"]).optional();
 /** 仅声明支持响应内查找的工具接收此参数。 */
-const find = queryFindSchema.optional().describe("Find snippets before trimming. No count or exportOnly.");
+const find = queryFindSchema.optional();
 
 /** 统一记录诊断、交付结构化结果，并将执行异常转换为协议错误。 */
 function createToolCallback(toolName: WpApiToolName, context: WpApiToolContext) {
@@ -57,6 +54,7 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
     for (const name of WP_API_TOOL_NAMES) {
       if (!enabled(name)) continue;
       const tool = tools.get(name)!;
+      const shape = { ...tool.inputSchema(resources), ...(tool.query ? { find, detail } : {}) };
       server.registerTool(
         name,
         {
@@ -66,8 +64,8 @@ export function registerWpApiTools(server: McpServer, context: WpApiToolContext 
           description: tool.description,
           /** 领域副作用提示。 */
           annotations: tool.annotations,
-          /** 当前作用域下的专属字段和公共参数。 */
-          inputSchema: { ...tool.inputSchema(resources), ...(tool.supportsFind ? { find } : {}), detail },
+          /** 资源查询与写入工具严格拒绝未知字段，避免筛选条件或废弃参数被忽略。 */
+          inputSchema: !tool.query || tool.localPath === "listOutput" ? z.object(shape).strict() : shape,
           /** 业务结果统一交付到结构化结果字段。 */
           outputSchema: { result: z.unknown() },
         },

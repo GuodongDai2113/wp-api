@@ -14,6 +14,4 @@ export const fieldsSchema = z
     }
   }, "Use safe dot-separated field paths.")
   .optional()
-  .describe(
-    "Exact entity fields for get/list, e.g. id, title, meta.custom_field. Overrides detail; does not filter exports.",
-  );
+  .describe("Get/list dot paths override detail, not exports.");

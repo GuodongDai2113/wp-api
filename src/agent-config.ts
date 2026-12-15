@@ -1,66 +1,40 @@
 import { existsSync, readFileSync, mkdirSync, writeFileSync, renameSync, unlinkSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
-import { fileURLToPath } from "node:url";
 
 /** 支持的客户端名称。 */
 export const AGENTS = ["workbuddy", "opencode", "codex", "cursor", "claude"] as const;
-/** 客户端配置操作参数。 */
-export interface AgentConfigOptions {
-  /** 安装、移除或只读查看。 */
-  action: "install" | "remove" | "list";
-  /** 要操作的客户端。 */
-  agent: (typeof AGENTS)[number];
-  /** 工作项目的绝对或相对目录。 */
-  cwd: string;
-  /** 写入用户级或项目级配置。 */
-  scope: "user" | "project";
-  /** 自定义配置文件路径，优先于默认位置。 */
-  config?: string;
-  /** MCP 服务标识，不影响其他服务。 */
-  name: string;
-  /** 仅预览，不写入文件。 */
-  dryRun?: boolean;
-  /** 允许替换已有同名服务。 */
-  replace?: boolean;
-  /** 可选账号目录，需与配置页面使用同一目录。 */
-  accountDirectory?: string;
-}
+/** 支持的单个客户端名称。 */
+type Agent = (typeof AGENTS)[number];
+/** 两个安装器分别指定自己的全局命令。 */
+type Command = "wp-api" | "wp-api-pro";
 
 /** 确认值为配置对象，拒绝错误的数据形状。 */
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** 定位客户端配置文件；不扫描或读取无关的用户凭据文件。 */
-export function configPath(options: AgentConfigOptions): string {
-  if (options.config) return resolve(options.config);
-  const base = options.scope === "project" ? resolve(options.cwd) : homedir();
-  switch (options.agent) {
+/** 只定位当前用户的配置文件，不读取项目目录。 */
+function configPath(agent: Agent): string {
+  const home = homedir();
+  switch (agent) {
     case "codex":
-      return join(
-        options.scope === "user" && process.env.CODEX_HOME ? process.env.CODEX_HOME : join(base, ".codex"),
-        "config.toml",
-      );
+      return join(process.env.CODEX_HOME || join(home, ".codex"), "config.toml");
     case "workbuddy":
-      return join(base, ".workbuddy", "mcp.json");
     case "cursor":
-      return join(base, ".cursor", "mcp.json");
+      return join(home, "." + agent, "mcp.json");
     case "claude":
-      if (options.scope === "user")
-        throw new Error("Claude Code supports project scope here; use --scope project or --config explicitly.");
-      return join(base, ".mcp.json");
-    default: {
-      const directory =
-        options.scope === "project" ? base : join(process.env.XDG_CONFIG_HOME || join(base, ".config"), "opencode");
+      return process.env.CLAUDE_CONFIG_DIR
+        ? join(process.env.CLAUDE_CONFIG_DIR, ".claude.json")
+        : join(home, ".claude.json");
+    case "opencode": {
+      const directory = join(process.env.XDG_CONFIG_HOME || join(home, ".config"), "opencode");
       const json = join(directory, "opencode.json");
       const jsonc = join(directory, "opencode.jsonc");
-      if (existsSync(json) && existsSync(jsonc))
-        throw new Error("Both OpenCode config files exist; select one with --config.");
-      return existsSync(json) ? json : jsonc;
+      return existsSync(jsonc) || !existsSync(json) ? jsonc : json;
     }
   }
 }
@@ -77,64 +51,68 @@ function readDocument(text: string, toml: boolean): Record<string, unknown> {
   }
 }
 
-/** 生成不依赖 PATH、shell 或客户端 cwd 支持的本机启动命令。 */
-function launchEntry(options: AgentConfigOptions): Record<string, unknown> {
-  const project = resolve(options.cwd);
-  if (!statSync(project).isDirectory()) throw new Error("Project path must be a directory.");
-  const launcher = fileURLToPath(new URL("../bin/wp-api-launch.js", import.meta.url));
-  if (!existsSync(launcher)) throw new Error("Missing build output. Install the release package or run npm run build.");
-  const args = [
-    launcher,
-    "--cwd",
-    project,
-    ...(options.accountDirectory ? ["--account-directory", resolve(options.accountDirectory)] : []),
-  ];
-  if (options.agent === "opencode")
-    return {
-      /** OpenCode 将可执行文件和参数放在同一个数组中。 */
-      type: "local",
-      command: [process.execPath, ...args],
-    };
-  return { command: process.execPath, args };
-}
-
-/** 查看或更新单个 MCP 条目，校验配置、检测并发变化并保存原始备份。 */
-export function configureAgent(options: AgentConfigOptions): Record<string, unknown> {
-  if (!/^[A-Za-z0-9_-]+$/.test(options.name) || ["__proto__", "constructor", "prototype"].includes(options.name))
-    throw new Error("Invalid server name.");
-  const file = configPath(options);
+/** 在用户配置中切换或移除共享的 wp-api 条目，保留环境变量等客户端设置。 */
+function configureAgent(agent: Agent, command: Command, remove: boolean) {
+  const file = configPath(agent);
   const exists = existsSync(file);
   const original = exists ? readFileSync(file, "utf8") : undefined;
-  const toml = options.agent === "codex";
+  const toml = agent === "codex";
   const source = (original ?? (toml ? "" : "{}\n")).replace(/^\uFEFF/, "");
   const document = readDocument(source, toml);
-  const path = toml ? ["mcp_servers"] : options.agent === "opencode" ? ["mcp", "servers"] : ["mcpServers"];
-  let container = document;
-  for (const key of path) {
-    if (container[key] === undefined) container[key] = {};
-    if (!record(container[key])) throw new Error("MCP configuration must be an object; file was not changed.");
-    container = container[key] as Record<string, unknown>;
+  const section = toml ? "mcp_servers" : agent === "opencode" ? "mcp" : "mcpServers";
+  const container = document[section] === undefined ? {} : document[section];
+  if (!record(container)) throw new Error("MCP configuration must be an object; file was not changed.");
+  const name = "wp-api";
+  const current = container[name];
+  const path: (string | number)[] = [section, name];
+  let value: unknown;
+  if (current === undefined) {
+    if (remove) return { file, changed: false };
+    if (command === "wp-api-pro") throw new Error(`No wp-api entry found. Run wp-api-agent ${agent} first.`);
+    // 仅基础版可以新建服务，OpenCode 使用本地命令数组。
+    value =
+      agent === "opencode"
+        ? {
+            /** 使用本地进程提供 MCP 服务。 */
+            type: "local",
+            /** 通过客户端的 PATH 启动基础版。 */
+            command: [command],
+            /** 新增服务默认启用。 */
+            enabled: true,
+            /** 工具调用超时时间，单位为毫秒。 */
+            timeout: 300000,
+          }
+        : { command };
+    document[section] = container;
+    container[name] = value;
+  } else {
+    // 只管理当前客户端格式下的两个直接命令，避免覆盖同名的其他服务。
+    const launch = record(current) ? current.command : undefined;
+    const executable = agent === "opencode" && Array.isArray(launch) ? launch[0] : launch;
+    if (
+      !record(current) ||
+      current.url ||
+      (current.type && current.type !== (agent === "opencode" ? "local" : "stdio")) ||
+      (agent === "opencode" && !Array.isArray(launch)) ||
+      (executable !== "wp-api" && executable !== "wp-api-pro")
+    ) {
+      throw new Error("An unrelated wp-api entry exists; file was not changed.");
+    }
+    if (remove) {
+      delete container[name];
+    } else {
+      if (executable === command) return { file, changed: false };
+      // 切换时只替换可执行命令，保留参数、其他设置和 JSONC 注释。
+      path.push("command");
+      if (Array.isArray(launch)) path.push(0);
+      else current.command = command;
+      value = command;
+    }
   }
-  const present = Object.hasOwn(container, options.name);
-  if (options.action === "list") return { file, exists, servers: Object.keys(container), installed: present };
-  if (options.action === "remove" && !present) return { file, changed: false };
-  const entry = options.action === "install" ? launchEntry(options) : undefined;
-  if (present && entry && JSON.stringify(container[options.name]) === JSON.stringify(entry))
-    return { file, changed: false };
-  if (present && entry && !options.replace)
-    throw new Error(
-      "A different entry with this name exists. Use --replace to replace it, or --name to choose another name.",
-    );
-  if (entry) container[options.name] = entry;
-  else delete container[options.name];
   const updated = toml
     ? stringifyToml(document as Parameters<typeof stringifyToml>[0])
-    : applyEdits(
-        source,
-        modify(source, [...path, options.name], entry, { formattingOptions: { insertSpaces: true, tabSize: 2 } }),
-      );
+    : applyEdits(source, modify(source, path, value, { formattingOptions: { insertSpaces: true, tabSize: 2 } }));
   readDocument(updated, toml);
-  if (options.dryRun) return { file, changed: true, dryRun: true, name: options.name, entry: entry ?? null };
   mkdirSync(dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
   const backup = exists ? `${file}.${randomUUID()}.bak` : undefined;
@@ -148,4 +126,22 @@ export function configureAgent(options: AgentConfigOptions): Record<string, unkn
     if (existsSync(temporary)) unlinkSync(temporary);
   }
   return { file, changed: true, backup };
+}
+
+/** 仅基础版允许指定一次 --remove，两个入口都必须指定一个客户端。 */
+export function runAgent(command: Command): void {
+  try {
+    const args = process.argv.slice(2);
+    const remove = command === "wp-api" && args.length === 2 && args.includes("--remove");
+    const client = remove ? args.find((arg) => arg !== "--remove") : args[0];
+    const agent = AGENTS.find((name) => name === client);
+    if (!agent || (!remove && args.length !== 1)) {
+      const flags = command === "wp-api" ? " [--remove]" : "";
+      throw new Error(`Usage: ${command}-agent <${AGENTS.join("|")}>${flags}`);
+    }
+    process.stdout.write(JSON.stringify(configureAgent(agent, command, remove), null, 2) + "\n");
+  } catch (error) {
+    process.stderr.write((error instanceof Error ? error.message : String(error)) + "\n");
+    process.exitCode = 1;
+  }
 }
