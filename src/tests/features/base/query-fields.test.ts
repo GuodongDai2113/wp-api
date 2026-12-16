@@ -10,7 +10,7 @@ import { createDiagnosticFetch } from "../../../mcp/diagnostic-fetch.js";
 import { measureToolCall, type ToolDiagnostic } from "../../../mcp/diagnostics.js";
 import { executeWpApiTool, type WpApiToolInput, type WpApiToolName } from "../../../mcp/index.js";
 import { toToolResult } from "../../../mcp/result-presenter.js";
-import { projectResource } from "../../../features/support/projection.js";
+import { projectResource } from "../../../features/support/fields.js";
 import { mockClient, jsonResponse } from "../helpers.js";
 
 test("Resource and media requests preserve edit context and filter locally when needed", async () => {
@@ -19,7 +19,7 @@ test("Resource and media requests preserve edit context and filter locally when 
   const fields = ["content.raw", "meta.sku", "missing", "meta.sku"];
   const resource = await queryResource(mock.client, {
     operation: "get",
-    target: { type: "post", resource: "posts" },
+    target: { type: "post", post_type: "post" },
     id: 9,
     context: "edit",
     fields,
@@ -39,20 +39,20 @@ test("Direct service calls reject invalid fields before sending requests", async
     throw new Error("Unexpected remote request");
   });
   for (const fields of [[], ["meta.__proto__.x"], ["meta.constructor"], ["items.0.id"]]) {
-    await assert.rejects(listResource(mock.client, { target: { type: "post", resource: "posts" }, fields }), /fields/);
+    await assert.rejects(listResource(mock.client, { target: { type: "post", post_type: "post" }, fields }), /fields/);
     await assert.rejects(
-      getResource(mock.client, { target: { type: "post", resource: "posts" }, id: 1, fields }),
+      getResource(mock.client, { target: { type: "post", post_type: "post" }, id: 1, fields }),
       /fields/,
     );
     await assert.rejects(listMedia(mock.client, { fields }), /fields/);
     await assert.rejects(getMedia(mock.client, { mediaId: 1, fields }), /fields/);
   }
   await assert.rejects(
-    queryResource(mock.client, { operation: "count", target: { type: "post", resource: "posts" }, fields: ["id"] }),
+    queryResource(mock.client, { operation: "count", target: { type: "post", post_type: "post" }, fields: ["id"] }),
     /fields/,
   );
   await assert.rejects(
-    listResource(mock.client, { target: { type: "post", resource: "posts" }, exportOnly: true, fields: ["id"] }),
+    listResource(mock.client, { target: { type: "post", post_type: "post" }, exportOnly: true, fields: ["id"] }),
     /fields/,
   );
   assert.equal(mock.requests.length, 0);
@@ -71,7 +71,7 @@ test("Compact previews preserve full exports and pagination", async (t) => {
     );
   });
   const result = await listResource(mock.client, {
-    target: { type: "post", resource: "posts" },
+    target: { type: "post", post_type: "post" },
     fields: ["id"],
     outputFile,
   });

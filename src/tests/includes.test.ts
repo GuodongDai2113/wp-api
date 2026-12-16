@@ -16,12 +16,14 @@ import {
   get_object_taxonomies,
 } from "../includes/index.js";
 import {
-  registerWordPressResources,
+  createResourceResolver,
+  createBusinessRegistry,
   getResourceTargetConfig,
   resolveResourceTarget,
 } from "../features/base/resources/index.js";
-import { buildResourceQuery } from "../features/base/resources/filters.js";
-import { registerExtensionDefinitions, withExtensionScope } from "../features/support/extension-scope.js";
+import { buildResourceQuery } from "../includes/rest/filters.js";
+import { registerExtensionDefinitions } from "../features/base/extension-scope.js";
+import { withExtensionScope } from "../features/base/schema/tool-scope.js";
 
 test("文章与分类项保留核心字段、初始值和独立副本", () => {
   const post = new WP_Post({ ID: 42, post_type: "attachment" });
@@ -169,18 +171,20 @@ test("独立注册表支持反向关联、功能查询、标识校验及重复�
 });
 
 test("装配扩展后复用资源筛选、路由、分类关联与作用域", () => {
-  const wp = createWordPressRegistry();
-  wp.register_post_type("book", {
-    show_in_rest: true,
-    rest_base: "books",
-    hierarchical: true,
-    taxonomies: ["category", "post_tag"],
-    supports: ["page-attributes"],
+  const wp = createBusinessRegistry();
+  const resolveResourceTarget = createResourceResolver(wp);
+  registerExtensionDefinitions("library", () => {
+    wp.register_post_type("book", {
+      show_in_rest: true,
+      rest_base: "books",
+      hierarchical: true,
+      taxonomies: ["category", "post_tag"],
+      supports: ["page-attributes"],
+    });
+    wp.register_taxonomy("genre", "book", { show_in_rest: true, rest_base: "genres" });
+    wp.register_taxonomy("internal", "book");
+    wp.register_post_type("secret");
   });
-  wp.register_taxonomy("genre", "book", { show_in_rest: true, rest_base: "genres" });
-  wp.register_taxonomy("internal", "book");
-  wp.register_post_type("secret");
-  registerExtensionDefinitions("library", () => registerWordPressResources(wp));
   withExtensionScope(
     ["library"],
     () => true,
@@ -207,13 +211,13 @@ test("装配扩展后复用资源筛选、路由、分类关联与作用域", ()
   );
 });
 
-test("命名空间或路由冲突时不提交部分资源", () => {
+test("独立注册表拒绝命名空间或路由冲突且不污染默认注册表", () => {
   const wp = createWordPressRegistry();
   wp.register_taxonomy("topic", "note", { show_in_rest: true });
   const note = wp.register_post_type("note", { show_in_rest: true, rest_namespace: "catalog/v1" });
-  assert.throws(() => registerWordPressResources(wp), /namespace/);
+  assert.throws(() => createResourceResolver(wp)("post", "note"), /namespace/);
   note.rest_namespace = "wp/v2";
   note.rest_base = "posts";
-  assert.throws(() => registerWordPressResources(wp), /Duplicate REST route/);
+  assert.throws(() => createResourceResolver(wp)("post", "note"), /Duplicate REST route/);
   assert.throws(() => resolveResourceTarget("taxonomy", "topic"), /Unknown/);
 });

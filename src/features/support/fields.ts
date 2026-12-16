@@ -1,19 +1,11 @@
-/** 资源读取的字段集合与未指定字段时使用的预设。 */
-export interface ResourceProjectionInput {
-  /** overview 返回定位字段；full 保留完整实体。显式 fields 优先于预设。 */
-  detail?: "overview" | "full";
+/** 工具允许选择的响应字段。 */
+export interface ResourceFieldInput {
   /** 精确字段路径，支持 content.raw、meta.key 等点分隔对象路径；不支持数组索引。 */
   fields?: string[];
 }
 
-/** 校验读取选项并解析实际字段集合；undefined 表示完整返回。 */
-export function resolveProjection(
-  input: ResourceProjectionInput,
-  defaults: readonly string[],
-  defaultDetail: "overview" | "full",
-): string[] | undefined {
-  if (input.detail !== undefined && input.detail !== "overview" && input.detail !== "full")
-    throw new TypeError("detail must be overview or full.");
+/** 校验字段路径并去重，缺省时读取完整响应。 */
+export function validateFields(input: ResourceFieldInput): string[] | undefined {
   if (input.fields !== undefined) {
     if (
       !Array.isArray(input.fields) ||
@@ -29,7 +21,7 @@ export function resolveProjection(
     }
     return [...new Set(input.fields)];
   }
-  return (input.detail ?? defaultDetail) === "full" ? undefined : [...defaults];
+  return undefined;
 }
 
 /**
@@ -70,7 +62,6 @@ export function projectResource<T extends Record<string, unknown>>(
   }
   return output as T;
 }
-/** 处理 MCP 结果字段投影。 */
 
 /**
  * 将本地精确路径转换为上游顶层字段集合。

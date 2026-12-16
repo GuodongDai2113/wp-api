@@ -1,5 +1,4 @@
 import { constants } from "node:fs";
-/** 提供文件排他发布相关的原子操作。 */
 import { access, link, rm } from "node:fs/promises";
 
 /** 提前检查输出目标不存在，避免在常见冲突场景下执行无用工作。 */

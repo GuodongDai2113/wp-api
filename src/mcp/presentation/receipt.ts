@@ -1,4 +1,4 @@
-import { mutationReceipt } from "../../features/support/mutation-receipt.js";
+import { mutationReceipt } from "./mutation-receipt.js";
 import { tools, type WpApiToolName } from "../registry/index.js";
 
 /** 单条更新必须携带目标编号，创建禁止顶层编号；批量结果另按逐项回执处理。 */

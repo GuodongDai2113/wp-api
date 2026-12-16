@@ -1,16 +1,16 @@
-import { isBatchWrite, readWriteBatch, validateBatchIds } from "../../support/batch-input.js";
-import { toListResult, type Pagination } from "../../support/response.js";
+import { executeBatch } from "../batch-execution.js";
+import { isBatchWrite, readWriteBatch, validateBatchIds } from "../batch-input.js";
+import { toListResult, type Pagination } from "../../../includes/rest/response.js";
 import type { WordPressClient } from "../../../core/index.js";
-import { isJsonObject, type JsonObject } from "../../support/files/json.js";
-import { projectResource } from "../../support/projection.js";
+import { isJsonObject, type JsonObject } from "../../../includes/objects.js";
+import { projectResource } from "../../support/fields.js";
 import { validateMenuHierarchy } from "./hierarchy.js";
 import { readMenuTree, type MenuTreeNode } from "./tree.js";
 import {
-  executeWordPressBatch,
   normalizeWordPressBatchError,
   type WordPressBatchError,
   type WordPressBatchRequest,
-} from "../../support/wordpress.js";
+} from "../../../includes/rest/batch.js";
 
 /** 菜单批量 JSON 文件允许占用的最大字节数。 */
 const MAX_MENU_JSON_BYTES = 25 * 1024 * 1024;
@@ -675,7 +675,7 @@ async function executeMenuWriteBatch(
   operation: "create" | "update",
 ): Promise<MenuBatchResult> {
   const entries = await prepareMenuWriteBatch(client, input, operation);
-  const outcomes = await executeWordPressBatch(
+  const outcomes = await executeBatch(
     client,
     entries,
     `Menu batch ${operation}`,
@@ -745,7 +745,7 @@ async function batchDeleteMenus(
       body: {},
     },
   }));
-  const outcomes = await executeWordPressBatch(client, entries, "Menu batch delete", (body, entry) => {
+  const outcomes = await executeBatch(client, entries, "Menu batch delete", (body, entry) => {
     const previous = isJsonObject(body.previous) ? body.previous : {};
     return (body.id ?? previous.id) === entry.id && body.deleted !== false;
   });

@@ -1,6 +1,6 @@
 import type { ResourceConfig } from "./definitions.js";
-import { assertUniquePositiveIds } from "../../support/validation.js";
-import { isJsonObject } from "../../support/files/json.js";
+import { assertUniquePositiveIds } from "../validation.js";
+import { isJsonObject } from "../objects.js";
 
 /** 禁止分类关联覆盖原生字段、查询条件或内部对象属性。 */
 const reserved = new Set([
@@ -22,6 +22,9 @@ const reserved = new Set([
   "featured_media",
   "menu_order",
   "author",
+  "comment_status",
+  "ping_status",
+  "password",
   "author_exclude",
   "include",
   "exclude",
@@ -46,12 +49,11 @@ const reserved = new Set([
   "__proto__",
 ]);
 
-/** 在提交注册表之前检查能力和字段冲突，任何错误都不得留下部分注册的资源。 */
+/** 解析路由时校验分类关联与 REST 字段冲突。 */
 export function validateResourceFields(config: ResourceConfig): void {
   if (
     config.type === "taxonomy" &&
-    ((config.deleteMode !== undefined && config.deleteMode !== "force") ||
-      config.taxonomies !== undefined ||
+    (config.taxonomies !== undefined ||
       config.categoryField !== undefined ||
       config.tagField !== undefined ||
       config.supportsMenuOrder)
@@ -86,9 +88,9 @@ export function validateResourceFields(config: ResourceConfig): void {
 export function taxonomyFields(
   config: ResourceConfig,
   input: {
-    /** 与原有分类参数兼容。 */
+    /** 内置分类目录编号。 */
     categories?: number[];
-    /** 与原有标签参数兼容。 */
+    /** 内置标签编号。 */
     tags?: number[];
     /** 按原生分类法标识指定的关联编号。 */
     taxonomies?: Record<string, number[]>;

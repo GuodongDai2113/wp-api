@@ -1,54 +1,53 @@
-import { readLocalFileWithinLimit } from "../../support/files/binary.js";
-/** 解析正文内联值与本地文件输入。 */
-
-/** 正文文件和已解析正文默认允许占用的最大 UTF-8 字节数。 */
-const DEFAULT_MAX_CONTENT_BYTES = 25 * 1024 * 1024;
-
-/** 资源写入服务支持的正文来源与读取限制。 */
-export interface ContentInputOptions {
-  /** 调用方直接传入的正文内容。 */
-  content?: string;
-  /** 保存正文内容的本地文件路径。 */
-  contentFile?: string;
-  /** 正文允许占用的最大 UTF-8 字节数，默认 25 MiB。 */
-  maxBytes?: number;
+import type {
+  PostResourceBodyInput as NativePost,
+  TaxonomyResourceBodyInput as NativeTerm,
+} from "../../../includes/rest/types.js";
+import { resolveContentInput } from "../../support/files/content.js";
+import { convertHtmlToGutenberg } from "../../support/content-utils/gutenberg.js";
+import { readJsonObjectFile } from "../../support/files/json.js";
+import { isJsonObject } from "../../../includes/objects.js";
+import { assertResourceBodyFields } from "../../../includes/rest/validation.js";
+import { resourceName, type ResourceTarget } from "./definitions.js";
+import { postKeys, termKeys, type PostResourceBodyInput, type TaxonomyResourceBodyInput } from "./types.js";
+/** 文件读取和区块转换前的业务输入。 */
+export type AnyResourceBodyInput = Partial<PostResourceBodyInput & TaxonomyResourceBodyInput>;
+/** 解析内联或文件形式的 WordPress REST meta。 */
+async function resolveResourceMeta(input: AnyResourceBodyInput): Promise<Record<string, unknown> | undefined> {
+  if (input.meta !== undefined && input.metaFile !== undefined) {
+    throw new Error("Provide either meta or metaFile, not both.");
+  }
+  if (input.meta !== undefined) {
+    if (!isJsonObject(input.meta)) {
+      throw new Error("meta must be a JSON object.");
+    }
+    return input.meta;
+  }
+  if (input.metaFile === undefined) {
+    return undefined;
+  }
+  return readJsonObjectFile(input.metaFile, { label: "Meta file" });
 }
 
-/** 校验正文大小上限必须是正安全整数。 */
-function normalizeMaxContentBytes(maxBytes: number | undefined): number {
-  const normalized = maxBytes ?? DEFAULT_MAX_CONTENT_BYTES;
-  if (!Number.isSafeInteger(normalized) || normalized <= 0) {
-    throw new TypeError("Content maxBytes must be a positive safe integer.");
+/** 先校验工具字段与目标能力，再读取本地文件并生成原生写入数据。 */
+export async function prepareResourceData(
+  target: ResourceTarget,
+  bodyInput: AnyResourceBodyInput,
+): Promise<NativePost & NativeTerm> {
+  const { contentFile, metaFile, gutenberg, ...inline } = bodyInput;
+  if (target.type === "taxonomy" && (contentFile !== undefined || gutenberg !== undefined))
+    throw new Error("Fields are not supported for " + resourceName(target) + ": contentFile, gutenberg.");
+  const mapping: Record<string, string> = target.type === "post" ? postKeys : termKeys;
+  const data: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(inline)) {
+    if (!Object.hasOwn(mapping, key))
+      throw new Error("Fields are not supported for " + resourceName(target) + ": " + key + ".");
+    if (value !== undefined) data[mapping[key]] = value;
   }
-  return normalized;
-}
-
-/** 校验内存中的正文没有超过配置的 UTF-8 字节上限。 */
-function assertContentWithinLimit(content: string, maxBytes: number, source: string): void {
-  if (Buffer.byteLength(content, "utf8") > maxBytes) {
-    throw new Error(`${source} exceeds the maximum allowed size of ${maxBytes} bytes.`);
+  assertResourceBodyFields(target, data);
+  if (metaFile !== undefined || inline.meta !== undefined) data.meta_input = await resolveResourceMeta(bodyInput);
+  if (target.type === "post") {
+    const content = await resolveContentInput({ content: inline.content, contentFile });
+    if (content !== undefined) data.post_content = gutenberg ? convertHtmlToGutenberg(content) : content;
   }
-}
-
-/** 校验资源正文输入，优先使用内联值，否则有界读取本地文件。 */
-export async function resolveContentInput({ content, contentFile, maxBytes }: ContentInputOptions = {}): Promise<
-  string | undefined
-> {
-  const contentLimit = normalizeMaxContentBytes(maxBytes);
-  if (content !== undefined && typeof content !== "string") {
-    throw new TypeError("Content must be a string.");
-  }
-  if (contentFile !== undefined && (typeof contentFile !== "string" || !contentFile.trim())) {
-    throw new TypeError("Content file must be a non-blank path.");
-  }
-  if (typeof content === "string") {
-    assertContentWithinLimit(content, contentLimit, "Inline content");
-    return content;
-  }
-
-  if (contentFile) {
-    return (await readLocalFileWithinLimit(contentFile, contentLimit, "Content file")).toString("utf8");
-  }
-
-  return undefined;
+  return data;
 }

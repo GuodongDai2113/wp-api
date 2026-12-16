@@ -1,5 +1,5 @@
 import type { WordPressClient } from "../../../core/index.js";
-import { toListResult } from "../../support/response.js";
+import { toListResult } from "../../../includes/rest/response.js";
 
 /** 菜单树节点；数组位置表示同级顺序，不重复输出父级和排序字段。 */
 export interface MenuTreeNode {

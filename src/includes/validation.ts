@@ -24,4 +24,22 @@ export function assertUniquePositiveIds(ids: number[] | undefined, label: string
     throw new Error(`${label} must not contain duplicate IDs.`);
   }
 }
-/** 提供 MCP 工具输入的公共校验。 */
+
+/** 校验可清空 ID 是非负安全整数。 */
+export function assertOptionalNonNegativeId(id: number | undefined, label: string): void {
+  if (id !== undefined && (!Number.isSafeInteger(id) || id < 0)) {
+    throw new Error(`${label} must be a non-negative integer.`);
+  }
+}
+
+/** 验证 WordPress 使用的 ISO 时间，避免无效日期被自动滚动到下个月。 */
+export function assertDateTime(value: unknown, label: string): void {
+  if (value === undefined) return;
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/.test(value) ||
+    !Number.isFinite(Date.parse(value)) ||
+    new Date(value.slice(0, 10)).toISOString().slice(0, 10) !== value.slice(0, 10)
+  )
+    throw new TypeError(label + " must be an ISO 8601 date-time.");
+}

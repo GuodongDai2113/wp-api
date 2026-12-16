@@ -1,9 +1,9 @@
-import { toListResult, type Pagination } from "../../support/response.js";
-import { compactObject } from "../../support/objects.js";
+import { toListResult, type Pagination } from "../../../includes/rest/response.js";
+import { compactObject, isJsonObject } from "../../../includes/objects.js";
 import { writeJsonArrayAtomically } from "../../support/files/json.js";
-import { getResourceTargetConfig, type ResourceTarget } from "./definitions.js";
+import { getResourceTargetConfig, type ResourceTarget } from "../../../includes/rest/definitions.js";
 import { type WordPressClient } from "../../../core/index.js";
-import { assertPositiveId } from "../../support/validation.js";
+import { assertPositiveId } from "../../../includes/validation.js";
 import {
   MAX_RESOURCE_BATCH_JSON_BYTES,
   type WordPressResourceEntity,
@@ -12,21 +12,19 @@ import {
   type ResourceBatchUpdateItem,
   type ResourceExportResult,
 } from "./types.js";
-import { isRecord } from "./validation.js";
-import { buildResourceQuery } from "./filters.js";
+import { buildResourceQuery } from "../../../includes/rest/filters.js";
 
-/** 导出元数据副本，并调用资源注册时提供的转换 Hook。 */
-function exportResourceMeta(target: ResourceTarget, meta: unknown): Record<string, unknown> | undefined {
-  if (!isRecord(meta)) return undefined;
-  const copy = structuredClone(meta);
-  return getResourceTargetConfig(target).exportMeta?.(copy) ?? copy;
+/** 导出元数据副本。 */
+function exportResourceMeta(meta: unknown): Record<string, unknown> | undefined {
+  if (!isJsonObject(meta)) return undefined;
+  return structuredClone(meta);
 }
 
 /** 只导出可回写的原始文本，拒绝将渲染结果当作编辑源。 */
 function extractEditableText(value: unknown): string | undefined {
   if (typeof value === "string") return value;
   if (value === undefined) return undefined;
-  if (isRecord(value) && typeof value.raw === "string") return value.raw;
+  if (isJsonObject(value) && typeof value.raw === "string") return value.raw;
   throw new Error("Transfer requires raw editable text; rendered content cannot be re-imported safely.");
 }
 
@@ -61,14 +59,14 @@ function createResourceTransferItem(entity: WordPressResourceEntity, target: Res
           categories: Array.isArray(categories) ? categories : undefined,
           /** 保留动态分类法关联，缺失字段不触发清空。 */
           taxonomies: associations.length ? Object.fromEntries(associations) : undefined,
-          meta: exportResourceMeta(target, entity.meta),
+          meta: exportResourceMeta(entity.meta),
         })
       : compactObject({
           name: typeof entity.name === "string" ? entity.name : undefined,
           slug: typeof entity.slug === "string" ? entity.slug : undefined,
           description: typeof entity.description === "string" ? entity.description : undefined,
           parent: hierarchical !== false && typeof entity.parent === "number" ? entity.parent : undefined,
-          meta: exportResourceMeta(target, entity.meta),
+          meta: exportResourceMeta(entity.meta),
         });
   return { id: entity.id, data: data as ResourceBatchBodyInput };
 }
@@ -90,8 +88,8 @@ export async function exportResourceJson(
           method: "GET",
           path: `wp/v2/${config.route}`,
           query: buildResourceQuery(
-            { ...input, orderBy: input.orderBy ?? "id", order: input.order ?? (input.orderBy ? undefined : "asc") },
-            { page, perPage: 100 },
+            { ...input, orderby: input.orderby ?? "id", order: input.order ?? (input.orderby ? undefined : "asc") },
+            { page, per_page: 100 },
             true,
           ),
         })

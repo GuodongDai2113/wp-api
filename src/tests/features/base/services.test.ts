@@ -18,16 +18,16 @@ import { executeWpApiTool } from "../../../mcp/index.js";
 import { mockClient, jsonResponse, requestBody } from "../helpers.js";
 
 /** 原生文章资源目标。 */
-const target = { type: "post", resource: "posts" } as const;
+const target = { type: "post", post_type: "post" } as const;
 
 test("Resource requests include the namespace and preserve pagination, edit context and counts", async () => {
   const { client, requests } = mockClient(() => jsonResponse([{ id: 9 }], 200, [21, 3]));
-  const result = await listResource(client, { target, page: 2, perPage: 10, include: [9, 10] });
+  const result = await listResource(client, { target, page: 2, per_page: 10, include: [9, 10] });
   assert.deepEqual(result, { items: [{ id: 9 }], pagination: { total: 21, totalPages: 3 } });
   assert.equal(requests[0].url.pathname, "/site/wp-json/wp/v2/posts");
   assert.equal(requests[0].url.searchParams.get("page"), "2");
   assert.equal(requests[0].url.searchParams.get("include"), "9,10");
-  assert.deepEqual(await countResource(client, { target, perPage: 10 }), {
+  assert.deepEqual(await countResource(client, { target, per_page: 10 }), {
     target,
     total: 21,
     totalPages: 3,
@@ -79,8 +79,8 @@ test("Media alt text can be cleared and categories support resource pagination",
   );
   assert.deepEqual(await updateMedia(client, { mediaId: 4, data: { altText: "" } }), { id: 4, alt_text: "" });
   assert.deepEqual(requestBody(requests[0]), { alt_text: "" });
-  const categories = { type: "taxonomy", resource: "categories" } as const;
-  const categoryResult = await listResource(client, { target: categories, parent: 0, hideEmpty: false });
+  const categories = { type: "taxonomy", taxonomy: "category" } as const;
+  const categoryResult = await listResource(client, { target: categories, parent: 0, hide_empty: false });
   assert.ok("items" in categoryResult);
   assert.deepEqual(categoryResult.items, []);
   assert.equal(requests[1].url.pathname, "/site/wp-json/wp/v2/categories");

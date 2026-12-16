@@ -1,5 +1,5 @@
 import type { WordPressClient } from "../../../core/index.js";
-import { assertPositiveId } from "../../support/validation.js";
+import { assertPositiveId } from "../../../includes/validation.js";
 import type { MenuItemDataInput } from "./service.js";
 import { readMenuTree } from "./tree.js";
 

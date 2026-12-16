@@ -5,43 +5,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { registerResources } from "../../features/base/resources/definitions.js";
-import { registerExtensionDefinitions } from "../../features/support/extension-scope.js";
+import { businessRegistry } from "../../features/base/resources/definitions.js";
+import { registerExtensionDefinitions } from "../../features/base/extension-scope.js";
 import { createWpApiMcpServer, executeWpApiTool } from "../../mcp/index.js";
 import { jsonResponse, mockClient, requestBody } from "../features/helpers.js";
 
-/** 用独立的注册键、原生标识和路由验证拓展不会依赖复数命名约定。 */
+/** 用原生标识和路由验证拓展不会依赖复数命名约定。 */
 test("Post and term tools isolate extension identifiers and route CRUD by registration", async (t) => {
-  registerExtensionDefinitions("library", () =>
-    registerResources({
-      /** 自定义文章类型及关联分类字段。 */
-      books: {
-        /** 内容资源类型。 */
-        type: "post",
-        /** WordPress 注册的文章类型。 */
-        wpName: "book",
-        /** 自定义 REST 路径。 */
-        route: "library-books",
-        /** 删除时先移入回收站。 */
-        deleteMode: "trash",
-        /** 写入分类编号时使用的 REST 字段。 */
-        categoryField: "genres",
-        /** 额外注册独立的地区分类法。 */
-        taxonomies: { region: "regions" },
-      },
-      /** 省略原生标识时默认使用注册键。 */
-      genre: {
-        /** 分类项资源类型。 */
-        type: "taxonomy",
-        /** 分类法对应的 REST 路径。 */
-        route: "genres",
-      },
-    }),
-  );
-  assert.throws(
-    () => registerResources({ other: { type: "post", wpName: "book", route: "other", deleteMode: "trash" } }),
-    /Duplicate/,
-  );
+  registerExtensionDefinitions("library", () => {
+    businessRegistry.register_post_type("book", { show_in_rest: true, rest_base: "library-books" });
+    businessRegistry.register_taxonomy("genre", "book", { show_in_rest: true, rest_base: "genres" });
+    businessRegistry.register_taxonomy("region", "book", { show_in_rest: true, rest_base: "regions" });
+  });
+  assert.throws(() => businessRegistry.register_post_type("book"), /already registered/);
   const mock = mockClient(({ url, init }) => {
     if (init.method === "DELETE") return jsonResponse({ deleted: true, previous: { id: 7 } });
     if (init.method === "GET" && !url.pathname.endsWith("/7"))
@@ -70,7 +46,7 @@ test("Post and term tools isolate extension identifiers and route CRUD by regist
         const props = list.find((tool) => tool.name === `wp_${family}_${action}`)?.inputSchema.properties;
         assert.ok(props && !("target" in props));
         const expected = post ? ["post", "page"] : ["category", "post_tag"];
-        if (client === enabled) expected.push(post ? "book" : "genre");
+        if (client === enabled) expected.push(...(post ? ["book"] : ["genre", "region"]));
         assert.deepEqual((props[post ? "postType" : "taxonomy"] as { enum: string[] }).enum, expected);
         if (action === "delete") assert.equal("force" in props, post);
         if (action === "query") {
@@ -98,7 +74,7 @@ test("Post and term tools isolate extension identifiers and route CRUD by regist
   for (const family of ["post", "term"]) {
     const post = family === "post";
     const selector = post ? { postType: "book" } : { taxonomy: "genre" };
-    const data = post ? { title: "Test", categories: [5], taxonomies: { region: [2] } } : { name: "History" };
+    const data = post ? { title: "Test", taxonomies: { genre: [5], region: [2] } } : { name: "History" };
     for (const [action, args] of [
       ["query", { operation: "list" }],
       ["create", { operation: "create", data }],

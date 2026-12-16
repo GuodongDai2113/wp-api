@@ -1,4 +1,4 @@
-import { isBatchWrite } from "../../support/batch-input.js";
+import { isBatchWrite } from "../batch-input.js";
 import { type WordPressClient } from "../../../core/index.js";
 import {
   type WordPressResourceEntity,
@@ -9,7 +9,10 @@ import {
   type ResourceDeleteToolInput,
   type ResourceBatchResult,
 } from "./types.js";
-import { createResource, updateResource, deleteResource } from "./mutation.js";
+import { prepareResourceData } from "./input.js";
+import type { ResourceCreateInput, ResourceUpdateInput } from "./types.js";
+import { assertPositiveId } from "../../../includes/validation.js";
+import { createResource as insert, updateResource as update, deleteResource } from "../../../includes/rest/mutation.js";
 import { batchCreateResources, batchUpdateResources, batchDeleteResources } from "./batch.js";
 
 /** 保留原有公共入口，具体业务分别由查询、写入和批量模块负责。 */
@@ -46,7 +49,16 @@ export {
   type ResourceBatchResult,
 } from "./types.js";
 export { countResource, listResource, getResource, queryResource } from "./query.js";
-export { createResource, updateResource, deleteResource } from "./mutation.js";
+export { deleteResource };
+/** 单条创建时解析本地文件和正文转换，再调用核心创建接口。 */
+export async function createResource(client: WordPressClient, input: ResourceCreateInput) {
+  return insert(client, { ...input, data: await prepareResourceData(input.target, input.data) });
+}
+/** 单条更新先验证目标编号，避免无效请求读取本地文件。 */
+export async function updateResource(client: WordPressClient, input: ResourceUpdateInput) {
+  assertPositiveId(input.id, "Resource id");
+  return update(client, { ...input, data: await prepareResourceData(input.target, input.data) });
+}
 export { batchCreateResources, batchUpdateResources } from "./batch.js";
 
 /** 根据 data 或批量来源将统一创建工具分派到单条或批量实现。 */

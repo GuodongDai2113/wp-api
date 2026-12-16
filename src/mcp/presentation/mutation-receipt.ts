@@ -1,3 +1,5 @@
+import { isJsonObject } from "../../includes/objects.js";
+
 /** 单条资源操作的最小回执；不根据输入推断字段已成功保存。 */
 export interface MutationReceipt {
   /** 请求的操作类型。 */
@@ -20,9 +22,8 @@ export function mutationReceipt(
   value: unknown,
   requestedId?: number,
 ): MutationReceipt {
-  const data = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-  const previous =
-    typeof data.previous === "object" && data.previous !== null ? (data.previous as Record<string, unknown>) : {};
+  const data = isJsonObject(value) ? value : {};
+  const previous = isJsonObject(data.previous) ? data.previous : {};
   const returnedId = data.id ?? (operation === "delete" ? previous.id : undefined);
   const confirmed =
     typeof returnedId === "number" &&
@@ -38,4 +39,3 @@ export function mutationReceipt(
     ...(operation === "delete" && typeof data.deleted === "boolean" ? { deleted: data.deleted } : {}),
   };
 }
-/** 构建写操作的稳定回执。 */

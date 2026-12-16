@@ -1,15 +1,13 @@
-import { resolveDeleteForce } from "./validation.js";
-import { validateHierarchy } from "./hierarchy.js";
-import { readWriteBatch, validateBatchIds } from "../../support/batch-input.js";
-import { isJsonObject, type JsonObject } from "../../support/files/json.js";
-import { getResourceTargetConfig, type ResourceTarget } from "./definitions.js";
+import { executeBatch } from "../batch-execution.js";
+import { prepareResourceData, type AnyResourceBodyInput } from "./input.js";
+import { resolveDeleteForce } from "../../../includes/rest/validation.js";
+import { validateHierarchy } from "../../../includes/rest/hierarchy.js";
+import { readWriteBatch, validateBatchIds } from "../batch-input.js";
+import { isJsonObject, type JsonObject } from "../../../includes/objects.js";
+import { getResourceTargetConfig, type ResourceTarget } from "../../../includes/rest/definitions.js";
 import { type WordPressClient } from "../../../core/index.js";
-import {
-  executeWordPressBatch,
-  normalizeWordPressBatchError,
-  type WordPressBatchRequest,
-} from "../../support/wordpress.js";
-import { assertPositiveId } from "../../support/validation.js";
+import { normalizeWordPressBatchError, type WordPressBatchRequest } from "../../../includes/rest/batch.js";
+import { assertPositiveId } from "../../../includes/validation.js";
 import {
   MAX_RESOURCE_BATCH_JSON_BYTES,
   type WordPressResourceEntity,
@@ -22,7 +20,7 @@ import {
   type ResourceBatchItemResult,
   type ResourceBatchResult,
 } from "./types.js";
-import { assertTaxonomyIds, isRecord, type AnyResourceBodyInput, buildResourceBody } from "./validation.js";
+import { assertTaxonomyIds, buildResourceBody } from "../../../includes/rest/validation.js";
 
 /** 已校验大小的批量条目共用字段。 */
 interface PreparedBatchEntry {
@@ -145,7 +143,7 @@ async function prepareBatchCreateItems(input: ResourceBatchCreateInput): Promise
   for (const [index, item] of items.entries()) {
     assertBatchItemHasNoLocalFiles(item.data, index);
     if (item.id !== undefined) assertPositiveId(item.id, `Resource create item ${index + 1} source id`);
-    const body = await buildResourceBody(input.target, item.data, true);
+    const body = buildResourceBody(input.target, await prepareResourceData(input.target, item.data), true);
     if (Object.keys(body).length === 0)
       throw new Error(`Resource create item ${index + 1} requires at least one applicable field.`);
     const request: WordPressBatchRequest = {
@@ -171,7 +169,7 @@ async function prepareBatchUpdateItems(input: ResourceBatchUpdateInput): Promise
     assertPositiveId(id, `Resource update item ${index + 1} id`);
     if (seenIds.has(id)) throw new Error(`Duplicate resource update id: ${id}.`);
     seenIds.add(id);
-    const body = await buildResourceBody(input.target, item.data);
+    const body = buildResourceBody(input.target, await prepareResourceData(input.target, item.data));
     if (Object.keys(body).length === 0)
       throw new Error(`Resource update item ${index + 1} requires at least one update field.`);
     const request: WordPressBatchRequest = {
@@ -196,7 +194,7 @@ export async function batchCreateResources(
     input.target,
     entries.map((entry) => ({ parent: entry.request.body?.parent as number | undefined })),
   );
-  const outcomes = await executeWordPressBatch(
+  const outcomes = await executeBatch(
     client,
     entries,
     "Resource batch create",
@@ -227,12 +225,7 @@ export async function batchUpdateResources(
     input.target,
     entries.map((entry) => ({ id: entry.id, parent: entry.request.body?.parent as number | undefined })),
   );
-  const outcomes = await executeWordPressBatch(
-    client,
-    entries,
-    "Resource batch update",
-    (body, entry) => body.id === entry.id,
-  );
+  const outcomes = await executeBatch(client, entries, "Resource batch update", (body, entry) => body.id === entry.id);
   const items: ResourceBatchItemResult[] = outcomes.map(({ entry, state, response }) => {
     const base = { index: entry.index, id: entry.id };
     if (state === "succeeded") return { ...base, success: true };
@@ -265,8 +258,8 @@ export async function batchDeleteResources(
       body: {},
     },
   }));
-  const outcomes = await executeWordPressBatch(client, entries, "Resource batch delete", (body, entry) => {
-    const previous = isRecord(body.previous) ? body.previous : {};
+  const outcomes = await executeBatch(client, entries, "Resource batch delete", (body, entry) => {
+    const previous = isJsonObject(body.previous) ? body.previous : {};
     const returnedId = body.id ?? previous.id;
     return returnedId === entry.id && body.deleted !== false;
   });

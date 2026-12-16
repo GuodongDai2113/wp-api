@@ -1,4 +1,4 @@
-import { MAX_INLINE_ITEMS } from "../../features/support/batch-input.js";
+import { MAX_INLINE_ITEMS } from "../../features/base/batch-input.js";
 import { z } from "zod";
 import { normalizeRestApiDomain } from "../../features/base/router/service.js";
 

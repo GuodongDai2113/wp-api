@@ -1,12 +1,9 @@
 import { open } from "node:fs/promises";
 
-/** 转义 Content-Disposition 文件名中的特殊字符。 */
-export function escapeContentDispositionFilename(filename: string): string {
-  return filename.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-}
-
 /** 在读取前后检查本地普通文件大小，并返回不超过指定上限的字节。 */
 export async function readLocalFileWithinLimit(filePath: string, maxBytes: number, fileKind: string): Promise<Buffer> {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0)
+    throw new TypeError("maxBytes must be a positive safe integer.");
   const fileHandle = await open(filePath, "r");
   try {
     const fileStats = await fileHandle.stat();

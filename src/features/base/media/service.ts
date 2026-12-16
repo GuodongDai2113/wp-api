@@ -1,8 +1,8 @@
 import { uploadMediaFile } from "./upload.js";
-import { toListResult, type ListResult } from "../../support/response.js";
+import { toListResult, type ListResult } from "../../../includes/rest/response.js";
 import type { WordPressClient } from "../../../core/index.js";
-import { assertPositiveId, assertPerPage, assertUniquePositiveIds } from "../../support/validation.js";
-import { projectResource, resolveProjection, toRestFields } from "../../support/projection.js";
+import { assertPositiveId, assertPerPage, assertUniquePositiveIds } from "../../../includes/validation.js";
+import { projectResource, validateFields, toRestFields } from "../../support/fields.js";
 
 /** 媒体批量导入输入，每个条目使用与单文件上传相同的字段。 */
 export interface MediaBatchImportInput {
@@ -238,7 +238,7 @@ export async function listMedia(
   client: WordPressClient,
   input: MediaListInput,
 ): Promise<ListResult<MediaUploadPayload>> {
-  const fields = resolveProjection({ fields: input.fields }, [], "full");
+  const fields = validateFields({ fields: input.fields });
   if (input.page !== undefined) assertPositiveId(input.page, "Media page");
   assertPerPage(input.perPage);
   assertUniquePositiveIds(input.include, "Media include");
@@ -273,7 +273,7 @@ export async function listMedia(
 
 /** 按附件 ID 读取媒体；仅显式 edit 时请求可编辑原始字段。 */
 export async function getMedia(client: WordPressClient, input: MediaGetInput): Promise<MediaUploadPayload> {
-  const fields = resolveProjection({ fields: input.fields }, [], "full");
+  const fields = validateFields({ fields: input.fields });
   assertPositiveId(input.mediaId, "Media id");
   if (input.context !== undefined && input.context !== "view" && input.context !== "edit") {
     throw new TypeError("Media context must be view or edit.");

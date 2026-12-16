@@ -98,12 +98,25 @@ function createResourceTools<T extends "post" | "term">(family: T) {
   }
 
   /** 将协议参数转换为共用服务的内部目标，调用方不能覆盖该目标。 */
-  function adapt<Input>(service: (client: WordPressClient, input: Input) => unknown) {
+  function adapt<Input>(service: (client: WordPressClient, input: Input) => unknown, collection = false) {
     const run = remote(service);
     return (client: WordPressClient, input: WpApiToolInput) => {
       const { postType, taxonomy, ...args } = input;
       const target = post ? resolveResourceTarget("post", postType) : resolveResourceTarget("taxonomy", taxonomy);
-      return run(client, { ...args, target });
+      if (!collection) return run(client, { ...args, target });
+      const { perPage, hideEmpty, orderBy, modifiedBefore, modifiedAfter, parentExclude, authorExclude, ...rest } =
+        args;
+      return run(client, {
+        ...rest,
+        target,
+        /** 将工具参数 perPage 转换为 REST 字段。 */ per_page: perPage,
+        /** 将工具参数 hideEmpty 转换为 REST 字段。 */ hide_empty: hideEmpty,
+        /** 将工具参数 orderBy 转换为 REST 字段。 */ orderby: orderBy,
+        /** 将工具参数 modifiedBefore 转换为 REST 字段。 */ modified_before: modifiedBefore,
+        /** 将工具参数 modifiedAfter 转换为 REST 字段。 */ modified_after: modifiedAfter,
+        /** 将工具参数 parentExclude 转换为 REST 字段。 */ parent_exclude: parentExclude,
+        /** 将工具参数 authorExclude 转换为 REST 字段。 */ author_exclude: authorExclude,
+      });
     };
   }
 
@@ -198,7 +211,7 @@ function createResourceTools<T extends "post" | "term">(family: T) {
         overwrite: z.boolean().optional().describe("Atomically replace outputFile on success."),
       }),
       /** 调用对应的领域服务。 */
-      handler: adapt(queryResource),
+      handler: adapt(queryResource, true),
     },
     {
       /** 工具的协议名称。 */

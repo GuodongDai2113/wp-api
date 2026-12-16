@@ -1,7 +1,7 @@
 import { validateHierarchy } from "./hierarchy.js";
 import { getResourceTargetConfig } from "./definitions.js";
-import { type WordPressClient } from "../../../core/index.js";
-import { assertPositiveId } from "../../support/validation.js";
+import { type WordPressClient } from "../../core/index.js";
+import { assertPositiveId } from "../validation.js";
 import {
   type WordPressResourceEntity,
   type ResourceCreateInput,
@@ -15,10 +15,10 @@ export async function createResource(
   client: WordPressClient,
   input: ResourceCreateInput,
 ): Promise<WordPressResourceEntity> {
-  const body = await buildResourceBody(input.target, input.data, true);
+  const body = buildResourceBody(input.target, input.data, true);
   if (Object.keys(body).length === 0)
     throw new Error("At least one applicable resource field is required to create a resource.");
-  await validateHierarchy(client, input.target, [{ parent: input.data.parent }]);
+  await validateHierarchy(client, input.target, [{ parent: body.parent as number | undefined }]);
   return client
     .request<WordPressResourceEntity>({
       method: "POST",
@@ -34,9 +34,9 @@ export async function updateResource(
   input: ResourceUpdateInput,
 ): Promise<WordPressResourceEntity> {
   assertPositiveId(input.id, "Resource id");
-  const body = await buildResourceBody(input.target, input.data);
+  const body = buildResourceBody(input.target, input.data);
   if (Object.keys(body).length === 0) throw new Error("No update fields were provided.");
-  await validateHierarchy(client, input.target, [{ id: input.id, parent: input.data.parent }]);
+  await validateHierarchy(client, input.target, [{ id: input.id, parent: body.parent as number | undefined }]);
   return client
     .request<WordPressResourceEntity>({
       method: "POST",

@@ -1,4 +1,5 @@
-import { registrationOwner, isDefinitionEnabled, isScopedToolEnabled } from "../../support/extension-scope.js";
+import { registrationOwner, isDefinitionEnabled } from "../extension-scope.js";
+import { isScopedToolEnabled } from "./tool-scope.js";
 
 /** 各模式所属拓展，原生模式没有拓展归属。 */
 const schemaOwners = new Map<string, string | undefined>();

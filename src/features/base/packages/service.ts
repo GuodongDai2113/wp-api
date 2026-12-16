@@ -1,7 +1,18 @@
-import { toPackageListResult, type ListResult } from "../../support/response.js";
-import type { WordPressClient } from "../../../core/index.js";
-import { assertPerPage, assertPositiveId } from "../../support/validation.js";
-/** 管理 WordPress 插件与主题。 */
+import { toListResult, type ListResult } from "../../../includes/rest/response.js";
+import type { RestResponse, WordPressClient } from "../../../core/index.js";
+import { assertPerPage, assertPositiveId } from "../../../includes/validation.js";
+
+/** 原生插件和主题接口返回完整集合；无分页头时根据完整数组计算统计信息。 */
+function toPackageListResult<T>(response: RestResponse<T[]>): ListResult<T> {
+  if (!Array.isArray(response.data)) throw new TypeError("Expected an array in the package list response.");
+  return toListResult({
+    ...response,
+    pagination: {
+      total: response.pagination?.total ?? response.data.length,
+      totalPages: response.pagination?.totalPages ?? (response.data.length ? 1 : 0),
+    },
+  });
+}
 
 /** MCP 软件包工具支持的软件包类型。 */
 export type WordPressPackageType = "plugin" | "theme";

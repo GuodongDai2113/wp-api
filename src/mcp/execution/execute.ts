@@ -1,5 +1,5 @@
-import { withExtensionScope } from "../../features/support/extension-scope.js";
-import { resolveProjection } from "../../features/support/projection.js";
+import { withExtensionScope } from "../../features/base/schema/tool-scope.js";
+import { validateFields } from "../../features/support/fields.js";
 import { isToolEnabled, validateExtensions } from "../extensions.js";
 import { tools, type WpApiToolName } from "../registry/index.js";
 import type { WpApiToolInput, WpApiToolContext } from "../types.js";
@@ -30,7 +30,7 @@ async function executeScopedTool(toolName: WpApiToolName, input: WpApiToolInput,
     ) {
       throw new TypeError("fields requires post/term/media get or list with an inline result.");
     }
-    resolveProjection({ fields: input.fields as string[] }, [], "full");
+    validateFields({ fields: input.fields as string[] });
   }
 
   const mode = search ? "full" : detail;

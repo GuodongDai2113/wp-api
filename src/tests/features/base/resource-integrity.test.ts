@@ -1,3 +1,4 @@
+import { createWordPressRegistry } from "../../../includes/index.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -5,9 +6,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import {
-  registerResources,
-  getResourceNames,
-  type ResourceConfig,
+  businessRegistry,
+  createResourceResolver,
+  resolveResourceTarget,
 } from "../../../features/base/resources/definitions.js";
 import {
   listResource,
@@ -18,33 +19,26 @@ import {
 import { writeJsonArrayAtomically } from "../../../features/support/files/json.js";
 import { mockClient, jsonResponse, requestBody } from "../helpers.js";
 
-/** 验证同批注册失败时不会留下局部定义。 */
-test("Resource registrations reject ambiguous routes and field collisions atomically", () => {
-  const config = { type: "post", route: "books", deleteMode: "trash" } as const;
-  const conflicts: Partial<ResourceConfig>[] = [
-    { route: "posts" },
-    { tagField: "genres", categoryField: "genres" },
-    { taxonomies: { genre: "status" } },
-    { taxonomies: { a: "genres", b: "genres" } },
-  ];
-  for (const invalid of conflicts) {
-    assert.throws(
-      () => registerResources({ novels: { ...config, route: "novels" }, books: { ...config, ...invalid } }),
-      /Duplicate|reserved/,
-    );
-    assert.ok(!getResourceNames().includes("novels"));
+/** 独立注册表中的路由与分类字段冲突在解析时拒绝，默认注册表不受影响。 */
+test("Resource resolution rejects ambiguous routes and field collisions", () => {
+  for (const fields of [[], ["status"], ["genres", "genres"]]) {
+    const registry = createWordPressRegistry();
+    registry.register_post_type("book", { show_in_rest: true, rest_base: fields.length ? "books" : "posts" });
+    for (const [index, field] of fields.entries())
+      registry.register_taxonomy("genre" + index, "book", { show_in_rest: true, rest_base: field });
+    assert.throws(() => createResourceResolver(registry)("post", "book"), /Duplicate|reserved/);
+    assert.throws(() => resolveResourceTarget("post", "book"), /Unknown/);
   }
 });
 
 /** 使用同一扩展定义验证查询、导出与回写的分类法映射一致。 */
 test("Dynamic taxonomies survive export and import with stable paging and digest", async (t) => {
-  registerResources({
-    guides: { type: "post", route: "guides", deleteMode: "trash", taxonomies: { region: "regions" } },
-  });
+  businessRegistry.register_post_type("guide", { show_in_rest: true, rest_base: "guides" });
+  businessRegistry.register_taxonomy("region", "guide", { show_in_rest: true, rest_base: "regions" });
   const dir = await mkdtemp(join(tmpdir(), "resource-map-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const outputFile = join(dir, "guides.json");
-  const target = { type: "post", resource: "guides" } as const;
+  const target = resolveResourceTarget("post", "guide");
   const mock = mockClient(({ init }) =>
     init.method === "GET"
       ? jsonResponse([{ id: 4, regions: [5], content: { raw: "正文\u2028文本", rendered: "changed" } }], 200, [1, 1])
@@ -97,7 +91,7 @@ test("Invalid exports preserve the existing file and remove temporary files", as
     );
     await assert.rejects(
       listResource(mock.client, {
-        target: { type: "post", resource: "posts" },
+        target: { type: "post", post_type: "post" },
         outputFile,
         exportOnly: true,
         overwrite: true,
@@ -116,7 +110,7 @@ test("Invalid exports preserve the existing file and remove temporary files", as
 
 /** 父级校验拒绝自指、批内循环、不存在的祖先以及远端已有的回环。 */
 test("Hierarchy validation rejects invalid parent chains before any writes", async () => {
-  const target = { type: "taxonomy", resource: "categories" } as const;
+  const target = { type: "taxonomy", taxonomy: "category" } as const;
   const mock = mockClient(({ url }) =>
     url.pathname.endsWith("/9")
       ? jsonResponse({ code: "missing", message: "missing" }, 404)

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { replaceContentText } from "../../../features/support/content-utils/index.js";
-import { resolveContentInput } from "../../../features/base/resources/input.js";
+import { resolveContentInput } from "../../../features/support/files/content.js";
 
 test("Content utilities process text independently of features, files and transport", async () => {
   const directory = fileURLToPath(new URL("../../../../../src/features/support/content-utils/", import.meta.url));

@@ -47,7 +47,7 @@ test("Base modules load only native resources and schemas without extension impo
       throw new Error("Native schema contains plugin-specific fields");
     }
     console.log(JSON.stringify({
-      resources: Object.keys(base.resources.RESOURCE_DEFINITIONS),
+      resources: base.resources.getResourceNames(),
       schemas: base.schema.WP_SCHEMA_NAMES,
       install: "installPackage" in base.packages
     }));
@@ -57,7 +57,7 @@ test("Base modules load only native resources and schemas without extension impo
   );
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), {
-    resources: ["posts", "pages", "categories", "tags"],
+    resources: ["post", "page", "category", "post_tag"],
     schemas: ["post", "page", "category", "tag", "menu", "settings", "media"],
     install: false,
   });

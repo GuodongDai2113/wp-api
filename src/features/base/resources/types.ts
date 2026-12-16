@@ -1,148 +1,35 @@
-import { type Pagination } from "../../support/response.js";
-import { type PostResourceTarget, type ResourceTarget, type TaxonomyResourceTarget } from "./definitions.js";
-import { type WordPressBatchError } from "../../support/wordpress.js";
+import { type Pagination } from "../../../includes/rest/response.js";
+import { type PostResourceTarget, type TaxonomyResourceTarget, type ResourceTarget } from "./definitions.js";
+import { type WordPressBatchError } from "../../../includes/rest/batch.js";
 
+import type {
+  ResourceListInput as PageInput,
+  ResourceGetInput as GetInput,
+  PostResourceBodyInput as NativePost,
+  TaxonomyResourceBodyInput as NativeTerm,
+  WordPressResourceEntity,
+} from "../../../includes/rest/types.js";
+export * from "../../../includes/rest/types.js";
 /** 单个资源批量 JSON 文件允许占用的最大字节数。 */
 export const MAX_RESOURCE_BATCH_JSON_BYTES = 25 * 1024 * 1024;
 
-/** WordPress REST 资源实体中资源工具会读取的字段集合。 */
-export interface WordPressResourceEntity {
-  /** 实体 ID。 */
-  id?: number;
-  /** 内容资源标题对象。 */
-  title?: { raw?: string; rendered?: string };
-  /** 资源 slug。 */
-  slug?: string;
-  /** 内容资源状态。 */
-  status?: string;
-  /** 内容资源摘要对象。 */
-  excerpt?: { raw?: string; rendered?: string };
-  /** 内容资源正文对象。 */
-  content?: { raw?: string; rendered?: string };
-  /** 特色媒体附件 ID。 */
-  featured_media?: number;
-  /** 文章分类 ID。 */
-  categories?: number[];
-  /** 已通过 REST 暴露的 meta。 */
-  meta?: Record<string, unknown>;
-  /** taxonomy 名称。 */
-  name?: string;
-  /** taxonomy 描述。 */
-  description?: string;
-  /** taxonomy 父级 ID。 */
-  parent?: number;
-  /** 允许保留 WordPress 或插件返回的其他字段。 */
-  [key: string]: unknown;
-}
-
-/** WordPress 原生文章集合可选的排序字段，层级文章类型可按菜单顺序排序。 */
-export const POST_ORDER_FIELDS = [
-  "author",
-  "date",
-  "id",
-  "include",
-  "modified",
-  "parent",
-  "relevance",
-  "slug",
-  "include_slugs",
-  "title",
-  "menu_order",
-] as const;
-
-/** 分类项集合允许的原生排序字段。 */
-export const TERM_ORDER_FIELDS = [
-  "id",
-  "include",
-  "name",
-  "slug",
-  "include_slugs",
-  "term_group",
-  "description",
-  "count",
-] as const;
-
-/** 计数和列表使用同一默认分页大小。 */
+/** 工具列表和计数共享的默认分页大小。 */
 export const DEFAULT_PER_PAGE = 20;
-
-/** 资源集合查询共享字段。 */
-export interface ResourceQueryInput {
-  /** 要查询的判别资源目标。 */
-  target: ResourceTarget;
-  /** 按单个或多个固定链接别名匹配。 */
-  slug?: string | string[];
-  /** 文章作者编号。 */
-  author?: number | number[];
-  /** 排除指定作者的文章。 */
-  authorExclude?: number[];
-  /** 排除指定父级的子页面。 */
-  parentExclude?: number[];
-  /** 只查询与指定文章关联的分类项。 */
-  post?: number;
-  /** 文章修改时间下限。 */
-  modifiedAfter?: string;
-  /** 文章修改时间上限。 */
-  modifiedBefore?: string;
-  /** 以分类法原生标识筛选文章。 */
-  taxonomies?: Record<string, number[]>;
-  /** 按分类编号筛选文章。 */
-  categories?: number[];
-  /** 按标签编号筛选文章。 */
-  tags?: number[];
-  /** 排序方向。 */
-  order?: "asc" | "desc";
-  /** 用于 REST 排序的字段名。 */
-  orderBy?: (typeof POST_ORDER_FIELDS)[number] | (typeof TERM_ORDER_FIELDS)[number];
-  /** 要排除的文章编号。 */
-  exclude?: number[];
-  /** 仅返回此时间之后发布的文章。 */
-  after?: string;
-  /** 仅返回此时间之前发布的文章。 */
-  before?: string;
-  /** 可选全文搜索文本。 */
-  search?: string;
-  /** 单个或多个资源状态。 */
-  status?: string | string[];
-  /** 可选资源 ID 白名单。 */
-  include?: number[];
-  /** 层级资源父级筛选；0 表示仅返回顶级术语。 */
-  parent?: number;
-  /** taxonomy 查询是否隐藏没有关联对象的空术语。 */
-  hideEmpty?: boolean;
-}
-
-/** 资源计数工具输入。 */
-export interface ResourceCountInput extends ResourceQueryInput {
-  /** 用于计算总页数的每页条目数，默认 20。 */
-  perPage?: number;
-}
-
-/** 资源列表工具输入。 */
-export interface ResourceListInput extends ResourceQueryInput {
-  /** 精确实体字段路径，下推到 REST _fields 并在本地兜底投影，不影响导出。 */
+/** 详情查询允许选择精确字段路径。 */
+export interface ResourceGetInput extends Omit<GetInput, "_fields"> {
+  /** 需要返回的字段路径。 */
   fields?: string[];
-  /** 当前内联结果页码。 */
-  page?: number;
-  /** 当前内联结果每页条目数。 */
-  perPage?: number;
+}
+
+/** 业务列表支持同时导出完整集合。 */
+export interface ResourceListInput extends Omit<PageInput, "_fields"> {
+  /** 预览返回的精确字段路径。 */ fields?: string[];
   /** 可选全量 JSON 对象数组输出路径，可直接用于批量更新或创建。 */
   outputFile?: string;
   /** 仅导出全部匹配记录，省略列表预览请求；必须同时提供 outputFile。 */
   exportOnly?: boolean;
   /** 是否在导出全部成功后原子替换已存在的输出文件。 */
   overwrite?: boolean;
-}
-
-/** 单个资源读取工具输入。 */
-export interface ResourceGetInput {
-  /** 精确实体字段路径，下推到 REST _fields 并在本地兜底投影，不影响导出。 */
-  fields?: string[];
-  /** 要读取的判别资源目标。 */
-  target: ResourceTarget;
-  /** 要读取的正安全整数资源 ID。 */
-  id: number;
-  /** 读取上下文；edit 请求编辑权限并返回可编辑的原始内容，默认保持 WordPress view 行为。 */
-  context?: "view" | "edit";
 }
 
 /** 统一资源查询工具输入；operation 决定执行计数、列表或单条读取。 */
@@ -155,78 +42,98 @@ export interface ResourceQueryToolInput extends ResourceListInput {
   context?: "view" | "edit";
 }
 
-/** Post 类型资源创建和更新共享的写入字段。 */
-export interface PostResourceBodyInput {
-  /** 站点当地发布时间。 */
-  date?: string;
-  /** 格林尼治标准发布时间。 */
-  dateGmt?: string;
-  /** 按注册的分类法标识指定关联编号。 */
-  taxonomies?: Record<string, number[]>;
-  /** 标签编号，空数组清空关联。 */
-  tags?: number[];
-  /** 层级内容的父级编号，零表示顶级。 */
-  parent?: number;
-  /** 页面或支持该字段的自定义文章的排序值。 */
-  menuOrder?: number;
+/** 工具协议字段与原生文章属性的对应关系。 */
+export const postKeys = {
   /** 文章、页面或产品标题。 */
-  title?: string;
-  /** 资源 slug。 */
-  slug?: string;
-  /** 文章、页面或产品状态。 */
-  status?: string;
+  title: "post_title",
+  /** 直接传入的正文内容。 */
+  content: "post_content",
   /** 文章、页面或产品摘要。 */
-  excerpt?: string;
-  /** 直接传入的正文内容，优先级高于 contentFile。 */
-  content?: string;
-  /** 保存正文内容的本地文件路径。 */
-  contentFile?: string;
-  /** 是否把解析后的 HTML 正文转换为 Gutenberg 区块标记。 */
-  gutenberg?: boolean;
-  /** 特色媒体附件 ID，0 表示清空。 */
-  featuredMedia?: number;
-  /** 分类 ID 数组；映射字段由资源注册配置决定，空数组表示清空。 */
-  categories?: number[];
-  /** 目标 REST 资源已经注册并允许写入的 meta 字段。 */
-  meta?: Record<string, unknown>;
-  /** 保存完整 WordPress REST meta 对象的本地 JSON 文件路径。 */
-  metaFile?: string;
-}
-
-/** Taxonomy 类型资源创建和更新共享的写入字段。 */
-export interface TaxonomyResourceBodyInput {
-  /** taxonomy 资源名称。 */
-  name?: string;
+  excerpt: "post_excerpt",
+  /** 文章、页面或产品状态。 */
+  status: "post_status",
   /** 资源 slug。 */
-  slug?: string;
-  /** taxonomy 资源描述。 */
-  description?: string;
-  /** taxonomy 父级 ID，0 表示移除父级。 */
-  parent?: number;
-  /** 目标 REST taxonomy 已经注册并允许写入的 meta 字段。 */
-  meta?: Record<string, unknown>;
-  /** 保存完整 WordPress REST meta 对象的本地 JSON 文件路径。 */
+  slug: "post_name",
+  /** 层级内容的父级编号，零表示顶级。 */
+  parent: "post_parent",
+  /** 页面或支持该字段的自定义文章的排序值。 */
+  menuOrder: "menu_order",
+  /** 站点当地发布时间。 */
+  date: "post_date",
+  /** 格林尼治标准发布时间。 */
+  dateGmt: "post_date_gmt",
+  /** 作者编号。 */
+  author: "post_author",
+  /** 评论开放状态。 */
+  commentStatus: "comment_status",
+  /** 通告开放状态。 */
+  pingStatus: "ping_status",
+  /** 文章密码，空字符串清除密码。 */
+  password: "post_password",
+  /** 分类 ID 数组；映射字段由资源注册配置决定，空数组表示清空。 */
+  categories: "post_category",
+  /** 标签编号，空数组清空关联。 */
+  tags: "tags_input",
+  /** 按注册的分类法标识指定关联编号。 */
+  taxonomies: "tax_input",
+  /** 目标 REST 资源已经注册并允许写入的 meta 字段。 */
+  meta: "meta_input",
+  /** 特色媒体附件 ID，0 表示清空。 */
+  featuredMedia: "featured_media",
+} as const satisfies Record<string, keyof NativePost>;
+
+/** 分类项工具字段与原生属性的对应关系。 */
+export const termKeys = {
+  /** 分类项名称。 */
+  name: "name",
+  /** 固定链接别名。 */
+  slug: "slug",
+  /** 分类项描述。 */
+  description: "description",
+  /** 父级编号。 */
+  parent: "parent",
+  /** 分类项元数据。 */
+  meta: "meta_input",
+} as const satisfies Record<string, keyof NativeTerm>;
+
+/** 从原生写入字段推导工具参数类型，工具端只接受数字作者编号。 */
+type PostFields = {
+  /** 映射后的工具字段值。 */
+  [Key in keyof typeof postKeys]?: Key extends "author" ? number : NativePost[(typeof postKeys)[Key]];
+};
+/** 分类项工具字段的取值类型由原生定义提供。 */
+type TermFields = {
+  /** 映射后的分类项工具字段值。 */
+  [Key in keyof typeof termKeys]?: NativeTerm[(typeof termKeys)[Key]];
+};
+
+/** 文章业务支持从本地文件读取正文和元数据。 */
+export interface PostResourceBodyInput extends PostFields {
+  /** 正文文件路径，内联正文优先。 */
+  contentFile?: string;
+  /** 是否在提交前转换为区块标记。 */
+  gutenberg?: boolean;
+  /** 本地元数据文件路径。 */
   metaFile?: string;
 }
-
+/** 分类项业务允许单独提供元数据文件。 */
+export interface TaxonomyResourceBodyInput extends TermFields {
+  /** 本地元数据文件路径。 */
+  metaFile?: string;
+}
 /** 资源写入工具能够处理的两类数据联合。 */
 export type ResourceBodyInput = PostResourceBodyInput | TaxonomyResourceBodyInput;
 
 /** 单条资源创建工具输入。 */
 export type ResourceCreateInput =
-  | { target: PostResourceTarget; data: PostResourceBodyInput }
-  | { target: TaxonomyResourceTarget; data: TaxonomyResourceBodyInput };
+  | { /** 文章目标。 */ target: PostResourceTarget; /** 工具输入的文章数据。 */ data: PostResourceBodyInput }
+  | {
+      /** 分类项目标。 */ target: TaxonomyResourceTarget;
+      /** 工具输入的分类项数据。 */ data: TaxonomyResourceBodyInput;
+    };
 
-/** 单条资源更新工具输入。 */
-export type ResourceUpdateInput =
-  | { target: PostResourceTarget; id: number; data: PostResourceBodyInput }
-  | { target: TaxonomyResourceTarget; id: number; data: TaxonomyResourceBodyInput };
-
-/** 单条资源删除工具输入。 */
-export interface ResourceDeleteInput extends Pick<ResourceGetInput, "target" | "id"> {
-  /** 仅文章类型可选择永久删除，分类项始终直接删除。 */
-  force?: boolean;
-}
+/** 业务更新可选择文件或内联数据。 */
+export type ResourceUpdateInput = ResourceCreateInput & { /** 需要更新的资源编号。 */ id: number };
 
 /** 批量工具允许直接提供的 Post 字段，不支持逐项本地文件。 */
 export type PostResourceBatchBodyInput = Omit<PostResourceBodyInput, "contentFile" | "metaFile">;
@@ -290,18 +197,6 @@ export interface ResourceDeleteToolInput {
   ids?: number[];
   /** 仅文章类型可选择永久删除，分类项始终直接删除。 */
   force?: boolean;
-}
-
-/** 资源计数工具返回结构。 */
-export interface ResourceCountResult {
-  /** 对应的判别资源目标。 */
-  target: ResourceTarget;
-  /** 匹配查询的资源总数。 */
-  total: number;
-  /** 按 perPage 计算的总页数。 */
-  totalPages: number;
-  /** 实际用于计算分页的每页条目数。 */
-  perPage: number;
 }
 
 /** 资源 JSON 对象数组导出结果。 */
@@ -370,4 +265,16 @@ export interface ResourceBatchResult {
   recovery?: string;
   /** 与输入顺序一致的逐项结果。 */
   items: ResourceBatchItemResult[];
+}
+
+/** 资源计数返回结构。 */
+export interface ResourceCountResult {
+  /** 对应的判别资源目标。 */
+  target: ResourceTarget;
+  /** 匹配查询的资源总数。 */
+  total: number;
+  /** 按 perPage 计算的总页数。 */
+  totalPages: number;
+  /** 实际用于计算分页的每页条目数。 */
+  perPage: number;
 }

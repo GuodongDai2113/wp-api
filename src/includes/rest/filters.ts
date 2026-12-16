@@ -1,22 +1,59 @@
 import { taxonomyFields } from "./taxonomy.js";
-import { compactObject } from "../../support/objects.js";
+import { compactObject } from "../objects.js";
 import { getResourceTargetConfig } from "./definitions.js";
-import { type QueryParameters } from "../../../core/index.js";
-import { assertPerPage, assertPositiveId, assertUniquePositiveIds } from "../../support/validation.js";
-import { POST_ORDER_FIELDS, TERM_ORDER_FIELDS, type ResourceQueryInput, type ResourceCountInput } from "./types.js";
-import { assertOptionalNonNegativeId, assertDateTime } from "./validation.js";
+import { type QueryParameters } from "../../core/index.js";
+import {
+  assertOptionalNonNegativeId,
+  assertDateTime,
+  assertPerPage,
+  assertPositiveId,
+  assertUniquePositiveIds,
+} from "../validation.js";
+import {
+  POST_ORDER_FIELDS,
+  TERM_ORDER_FIELDS,
+  type ResourceQueryInput,
+  type ResourceCountInput,
+  type ResourceListInput,
+} from "./types.js";
+
+/** 集合接受的筛选与分页字段，排除路由目标和响应字段选择。 */
+export const collectionFields: ReadonlySet<string> = new Set([
+  "page",
+  "per_page",
+  "search",
+  "slug",
+  "include",
+  "exclude",
+  "order",
+  "orderby",
+  "parent",
+  "post",
+  "hide_empty",
+  "author",
+  "author_exclude",
+  "parent_exclude",
+  "status",
+  "modified_after",
+  "modified_before",
+  "after",
+  "before",
+  "categories",
+  "tags",
+  "taxonomies",
+] satisfies (keyof ResourceListInput)[]);
 
 /** 仅文章类型支持的集合筛选字段。 */
-export const postFilters = [
+const postFilters = [
   "status",
   "author",
   "taxonomies",
   "categories",
   "tags",
-  "authorExclude",
-  "parentExclude",
-  "modifiedAfter",
-  "modifiedBefore",
+  "author_exclude",
+  "parent_exclude",
+  "modified_after",
+  "modified_before",
   "after",
   "before",
 ] as const;
@@ -24,17 +61,18 @@ export const postFilters = [
 /** 计数、分页及全量导出共用相同的筛选约束。 */
 export function validateCollection(input: ResourceCountInput) {
   const config = getResourceTargetConfig(input.target);
-  assertPerPage(input.perPage);
-  for (const key of ["include", "exclude", "authorExclude", "parentExclude"] as const) {
+  assertPerPage(input.per_page);
+  if (input.search !== undefined && typeof input.search !== "string") throw new TypeError("Invalid search.");
+  for (const key of ["include", "exclude", "author_exclude", "parent_exclude"] as const) {
     if (input[key]?.length === 0) throw new TypeError(key + " must not be empty.");
     assertUniquePositiveIds(input[key], key);
   }
   if (input.order !== undefined && !["asc", "desc"].includes(input.order)) throw new TypeError("Invalid order.");
   const allowed: readonly string[] = config.type === "post" ? POST_ORDER_FIELDS : TERM_ORDER_FIELDS;
-  if (input.orderBy !== undefined && !allowed.includes(input.orderBy)) throw new TypeError("Invalid orderBy.");
-  if (input.orderBy === "relevance" && !input.search?.trim()) throw new TypeError("Relevance requires search.");
-  if (input.orderBy === "include" && !input.include) throw new TypeError("Ordering by include requires include.");
-  if (input.orderBy === "include_slugs" && !input.slug) throw new TypeError("Ordering by include_slugs requires slug.");
+  if (input.orderby !== undefined && !allowed.includes(input.orderby)) throw new TypeError("Invalid orderby.");
+  if (input.orderby === "relevance" && !input.search?.trim()) throw new TypeError("Relevance requires search.");
+  if (input.orderby === "include" && !input.include) throw new TypeError("Ordering by include requires include.");
+  if (input.orderby === "include_slugs" && !input.slug) throw new TypeError("Ordering by include_slugs requires slug.");
   if (input.post !== undefined) assertPositiveId(input.post, "Post");
   assertOptionalNonNegativeId(input.parent, "Parent");
   const slugs = Array.isArray(input.slug) ? input.slug : [input.slug];
@@ -45,18 +83,18 @@ export function validateCollection(input: ResourceCountInput) {
     if (invalid) throw new Error("Taxonomy resource queries do not support " + invalid + ".");
     if (config.hierarchical === false && input.parent !== undefined)
       throw new Error("Non-hierarchical terms do not support parent.");
-    if (input.hideEmpty !== undefined && typeof input.hideEmpty !== "boolean")
-      throw new Error("hideEmpty must be a boolean.");
+    if (input.hide_empty !== undefined && typeof input.hide_empty !== "boolean")
+      throw new Error("hide_empty must be a boolean.");
   } else {
-    if (input.post !== undefined || input.hideEmpty !== undefined)
-      throw new Error("Post queries do not support post or hideEmpty.");
-    if (!config.hierarchical && (input.parent !== undefined || input.parentExclude !== undefined))
+    if (input.post !== undefined || input.hide_empty !== undefined)
+      throw new Error("Post queries do not support post or hide_empty.");
+    if (!config.hierarchical && (input.parent !== undefined || input.parent_exclude !== undefined))
       throw new Error("Parent filters require a hierarchical type.");
     const states = Array.isArray(input.status) ? input.status : [input.status];
     if (input.status !== undefined && (!states.length || states.some((v) => typeof v !== "string" || !v.trim())))
       throw new TypeError("Invalid status.");
-    assertDateTime(input.modifiedAfter, "modifiedAfter");
-    assertDateTime(input.modifiedBefore, "modifiedBefore");
+    assertDateTime(input.modified_after, "modified_after");
+    assertDateTime(input.modified_before, "modified_before");
     if (typeof input.author === "number") assertPositiveId(input.author, "Author");
     else if (input.author !== undefined) {
       if (!input.author.length) throw new TypeError("Author must be a non-empty ID array.");
@@ -64,7 +102,7 @@ export function validateCollection(input: ResourceCountInput) {
     }
     if (input.categories && !config.categoryField) throw new Error("Unsupported categories filter.");
     if (input.tags && !config.tagField) throw new Error("Unsupported tags filter.");
-    if (input.orderBy === "menu_order" && !config.supportsMenuOrder) throw new Error("Unsupported menu_order.");
+    if (input.orderby === "menu_order" && !config.supportsMenuOrder) throw new Error("Unsupported menu_order.");
     assertDateTime(input.after, "after");
     assertDateTime(input.before, "before");
   }
@@ -74,7 +112,7 @@ export function validateCollection(input: ResourceCountInput) {
 /** 构造资源集合查询，并可覆盖分页窗口和编辑上下文。 */
 export function buildResourceQuery(
   input: ResourceQueryInput,
-  pagination?: { page: number; perPage: number },
+  pagination?: { /** 页码，省略时使用服务器默认页。 */ page?: number; /** 每页记录数。 */ per_page?: number },
   editContext = false,
 ): QueryParameters {
   const config = getResourceTargetConfig(input.target);
@@ -85,19 +123,19 @@ export function buildResourceQuery(
     author: Array.isArray(input.author) ? input.author.join(",") : input.author,
     ...taxonomyFields(config, input, true),
     /** 排除指定作者。 */
-    author_exclude: input.authorExclude?.join(","),
+    author_exclude: input.author_exclude?.join(","),
     /** 排除指定父级。 */
-    parent_exclude: input.parentExclude?.join(","),
+    parent_exclude: input.parent_exclude?.join(","),
     /** 修改日期的下限。 */
-    modified_after: input.modifiedAfter,
+    modified_after: input.modified_after,
     /** 修改日期的上限。 */
-    modified_before: input.modifiedBefore,
+    modified_before: input.modified_before,
     /** 限定指定文章的分类项。 */
     post: input.post,
     /** 排序方向。 */
     order: input.order,
     /** 排序字段。 */
-    orderby: input.orderBy,
+    orderby: input.orderby,
     /** 排除指定文章。 */
     exclude: input.exclude?.join(","),
     /** 发布时间下限。 */
@@ -108,9 +146,9 @@ export function buildResourceQuery(
     status: Array.isArray(input.status) ? input.status.join(",") : input.status,
     include: input.include?.join(","),
     parent: input.parent,
-    hide_empty: input.hideEmpty,
+    hide_empty: input.hide_empty,
     page: pagination?.page,
-    per_page: pagination?.perPage,
+    per_page: pagination?.per_page,
     context: editContext ? "edit" : undefined,
   }) as QueryParameters;
 }

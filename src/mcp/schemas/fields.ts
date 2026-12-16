@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { resolveProjection } from "../../features/support/projection.js";
+import { validateFields } from "../../features/support/fields.js";
 
 /** 资源和媒体共用字段选择规则，确保工具输入和领域投影接受相同的路径。 */
 export const fieldsSchema = z
@@ -7,7 +7,7 @@ export const fieldsSchema = z
   .min(1)
   .refine((fields) => {
     try {
-      resolveProjection({ fields }, [], "full");
+      validateFields({ fields });
       return true;
     } catch {
       return false;

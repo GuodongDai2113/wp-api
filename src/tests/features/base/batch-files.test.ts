@@ -1,26 +1,16 @@
+import { batchLimits, executeBatch } from "../../../features/base/batch-execution.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  executeWordPressBatch,
-  chunkWordPressBatchEntries,
-  isInvalidWordPressPageNumberError,
-  MAX_WORDPRESS_BATCH_REQUEST_BYTES,
-  type WordPressBatchRequest,
-} from "../../../features/support/wordpress.js";
+import { chunkWordPressBatchEntries, type WordPressBatchRequest } from "../../../includes/rest/batch.js";
 import { batchCreateResources, listResource } from "../../../features/base/resources/service.js";
 import { createMenus } from "../../../features/base/menus/service.js";
-import {
-  readBoundedJsonFileWithMetadata,
-  writeJsonFileAtomically,
-  readJsonObjectArrayFile,
-} from "../../../features/support/files/json.js";
+import { writeJsonArrayAtomically, readJsonObjectArrayFile } from "../../../features/support/files/json.js";
 import { readLocalFileWithinLimit } from "../../../features/support/files/binary.js";
-import { forEachDynamicPage } from "../../../features/support/pagination.js";
-import { compactObject } from "../../../features/support/objects.js";
-import { WordPressClient, WordPressError } from "../../../core/index.js";
+import { compactObject } from "../../../includes/objects.js";
+import { WordPressClient } from "../../../core/index.js";
 import { mockClient, jsonResponse, requestBody } from "../helpers.js";
 
 /** 创建具有独立查询参数的业务批量请求。 */
@@ -44,7 +34,7 @@ test("Partial batches preserve item associations and use core query encoding", a
       ],
     }),
   );
-  const result = await executeWordPressBatch(mock.client, entries(2), "Test", (body) => typeof body.id === "number");
+  const result = await executeBatch(mock.client, entries(2), "Test", (body) => typeof body.id === "number");
   assert.deepEqual(
     result.map((item) => item.state),
     ["succeeded", "failed"],
@@ -60,7 +50,7 @@ test("Transport failures preserve earlier results, mark the current chunk unknow
     const requests = requestBody(request).requests as unknown[];
     return jsonResponse({ responses: requests.map((_, item) => ({ status: 200, body: { id: item + 1 } })) });
   });
-  const result = await executeWordPressBatch(mock.client, entries(51), "Test", () => true);
+  const result = await executeBatch(mock.client, entries(51), "Test", () => true);
   assert.equal(mock.requests.length, 2);
   assert.deepEqual(
     result.map((item) => item.state),
@@ -76,12 +66,12 @@ test("Validation aborts and malformed responses distinguish skipped and unknown 
     }),
   );
   assert.deepEqual(
-    (await executeWordPressBatch(validation.client, entries(2), "Test", () => true)).map((item) => item.state),
+    (await executeBatch(validation.client, entries(2), "Test", () => true)).map((item) => item.state),
     ["not_executed", "failed"],
   );
   const malformed = mockClient(() => jsonResponse({ responses: [] }));
   assert.deepEqual(
-    (await executeWordPressBatch(malformed.client, entries(26), "Test", () => true)).map((item) => item.state),
+    (await executeBatch(malformed.client, entries(26), "Test", () => true)).map((item) => item.state),
     [...Array(25).fill("unknown"), "not_executed"],
   );
 });
@@ -92,7 +82,7 @@ test("Business failures preserve confirmed results and stop subsequent chunks", 
       responses: Array.from({ length: 25 }, (_, index) => ({ status: 200, body: index === 0 ? {} : { id: index } })),
     }),
   );
-  const result = await executeWordPressBatch(mock.client, entries(26), "Test", (body) => typeof body.id === "number");
+  const result = await executeBatch(mock.client, entries(26), "Test", (body) => typeof body.id === "number");
   assert.equal(result[0].state, "unknown");
   assert.equal(result[1].state, "succeeded");
   assert.equal(result[25].state, "not_executed");
@@ -100,16 +90,16 @@ test("Business failures preserve confirmed results and stop subsequent chunks", 
 
 test("Batch limits use item counts and encoded byte sizes before sending", async () => {
   assert.deepEqual(
-    chunkWordPressBatchEntries(entries(26), "Test").map((chunk) => chunk.length),
+    chunkWordPressBatchEntries(entries(26), "Test", batchLimits).map((chunk) => chunk.length),
     [25, 1],
   );
   const huge = entries(1);
-  huge[0].request.query = { _fields: "€".repeat(Math.ceil(MAX_WORDPRESS_BATCH_REQUEST_BYTES / 9)) };
+  huge[0].request.query = { _fields: "€".repeat(Math.ceil(batchLimits.requestBytes / 9)) };
   const mock = mockClient(() => {
     throw new Error("must not send");
   });
   await assert.rejects(
-    executeWordPressBatch(mock.client, huge, "Test", () => true),
+    executeBatch(mock.client, huge, "Test", () => true),
     /maximum batch request size/,
   );
   assert.equal(mock.requests.length, 0);
@@ -127,7 +117,7 @@ test("Response timeouts mark the current chunk unknown and stop subsequent chunk
         return new Response(new ReadableStream(), { headers: { "Content-Type": "application/json" } });
       },
     });
-    const result = await executeWordPressBatch(client, entries(26), "Test", () => true);
+    const result = await executeBatch(client, entries(26), "Test", () => true);
     assert.equal(sent, 1);
     assert.deepEqual(
       result.map((item) => item.state),
@@ -145,46 +135,13 @@ test("Total size checks cover all entries before any chunk is sent", async () =>
     throw new Error("must not send");
   });
   await assert.rejects(
-    executeWordPressBatch(mock.client, requests, "Test", () => true),
+    executeBatch(mock.client, requests, "Test", () => true),
     /maximum total batch size/,
   );
   assert.equal(mock.requests.length, 0);
 });
 
-test("Dynamic pagination handles shrinking collections, empty pages and out-of-range errors", async () => {
-  const consumed: number[] = [];
-  const pages = await forEachDynamicPage({
-    firstPage: { items: [1], pagination: { totalPages: 4 } },
-    loadPage: async () => ({ items: [2], pagination: { totalPages: 2 } }),
-    consumePage: async (items) => {
-      consumed.push(...items);
-    },
-  });
-  assert.equal(pages, 2);
-  assert.deepEqual(consumed, [1, 2]);
-  const error = new WordPressError("page invalid", { status: 400, wordpressCode: "rest_post_invalid_page_number" });
-  assert.equal(isInvalidWordPressPageNumberError(error), true);
-  assert.equal(
-    await forEachDynamicPage({
-      firstPage: { items: [1], pagination: { totalPages: 3 } },
-      loadPage: async () => {
-        throw error;
-      },
-      consumePage: async () => {},
-      isTerminalPageError: isInvalidWordPressPageNumberError,
-    }),
-    1,
-  );
-  assert.equal(
-    await forEachDynamicPage({
-      firstPage: { items: [], pagination: { totalPages: 0 } },
-      loadPage: async () => {
-        throw new Error("unexpected");
-      },
-      consumePage: async () => {},
-    }),
-    0,
-  );
+test("压缩请求对象仅移除未定义字段", () => {
   assert.deepEqual(compactObject({ a: false, b: 0, c: "", d: undefined }), { a: false, b: 0, c: "" });
 });
 
@@ -192,15 +149,22 @@ test("File operations enforce bounded reads, exclusive creation and digest check
   const directory = await mkdtemp(join(tmpdir(), "wp-api-files-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, "data.json");
-  await writeJsonFileAtomically({ outputFile: file, value: [{ id: 1 }] });
-  const original = await readBoundedJsonFileWithMetadata(file);
+  /** 生成一条用于验证流式导出和摘要检查的记录。 */
+  async function* rows() {
+    yield { id: 1 };
+  }
+  const original = await writeJsonArrayAtomically({ outputFile: file }, rows(), 1024);
   assert.deepEqual(await readJsonObjectArrayFile(file), [{ id: 1 }]);
-  await assert.rejects(writeJsonFileAtomically({ outputFile: file, value: [] }), /already exists/);
-  await assert.rejects(readBoundedJsonFileWithMetadata(file, { maxBytes: 1 }), /maximum allowed size/);
+  await assert.rejects(writeJsonArrayAtomically({ outputFile: file }, rows(), 1024), /already exists/);
+  await assert.rejects(readJsonObjectArrayFile(file, { maxBytes: 1 }), /maximum allowed size/);
   await assert.rejects(readLocalFileWithinLimit(file, 1, "Test"), /maximum allowed size/);
   await writeFile(file, "[]");
   await assert.rejects(
-    writeJsonFileAtomically({ outputFile: file, value: {}, overwrite: true, expectedExistingSha256: original.sha256 }),
+    writeJsonArrayAtomically(
+      { outputFile: file, overwrite: true, expectedExistingSha256: original.sha256 },
+      rows(),
+      1024,
+    ),
     /changed before atomic replacement/,
   );
   assert.equal(await readFile(file, "utf8"), "[]");
@@ -212,7 +176,7 @@ test("Resource and menu batches separate query parameters and preserve importabl
   const file = join(directory, "input.json");
   const mock = mockClient(() => jsonResponse({ responses: [{ status: 201, body: { id: 11 } }] }));
   await writeFile(file, JSON.stringify([{ data: { title: "Title" } }]));
-  await batchCreateResources(mock.client, { target: { type: "post", resource: "posts" }, jsonFile: file });
+  await batchCreateResources(mock.client, { target: { type: "post", post_type: "post" }, jsonFile: file });
   await writeFile(file, JSON.stringify([{ data: { name: "Menu" } }]));
   await createMenus(mock.client, { target: "menu", jsonFile: file });
   assert.equal(mock.requests.length, 2);
@@ -221,7 +185,7 @@ test("Resource and menu batches separate query parameters and preserve importabl
   const read = mockClient(() =>
     jsonResponse([{ id: 9, title: { raw: "Post" }, content: { raw: "Body" }, status: "draft" }], 200, [1, 1]),
   );
-  await listResource(read.client, { target: { type: "post", resource: "posts" }, outputFile, exportOnly: true });
+  await listResource(read.client, { target: { type: "post", post_type: "post" }, outputFile, exportOnly: true });
   const exported = await readJsonObjectArrayFile(outputFile);
   assert.equal(exported[0].id, 9);
   assert.equal((exported[0].data as Record<string, unknown>).title, "Post");

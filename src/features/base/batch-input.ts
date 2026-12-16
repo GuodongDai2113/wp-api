@@ -1,5 +1,6 @@
-import { isJsonObject, readJsonObjectArrayFile, type JsonObject } from "./files/json.js";
-import { assertUniquePositiveIds } from "./validation.js";
+import { isJsonObject, type JsonObject } from "../../includes/objects.js";
+import { readJsonObjectArrayFile } from "../support/files/json.js";
+import { assertUniquePositiveIds } from "../../includes/validation.js";
 
 /** 内联批次的条目上限，文件导入仍按原有字节限制分块。 */
 export const MAX_INLINE_ITEMS = 100;
