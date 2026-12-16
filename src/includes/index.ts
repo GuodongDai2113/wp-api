@@ -12,5 +12,6 @@ export * from "./wordpress.js";
 export * from "./rest/entities.js";
 export type { PostQueryArgs, TermQueryArgs } from "./rest/query-adapter.js";
 export type { PostWriteFields, PostUpdateFields, TermWriteFields, TermUpdateFields } from "./rest/write-fields.js";
-export type { PostResourceBodyInput, TaxonomyResourceBodyInput } from "./rest/types.js";
-export type { ListResult, Pagination } from "./rest/response.js";
+
+/** 站点 REST 操作与公共输入、输出类型。 */
+export * from "./rest/index.js";

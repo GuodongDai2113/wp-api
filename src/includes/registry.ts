@@ -233,19 +233,3 @@ export function createWordPressRegistry(captureVisibility?: () => () => boolean)
 
 /** 描述可传入资源适配层的独立注册表。 */
 export type WordPressRegistry = ReturnType<typeof createWordPressRegistry>;
-/** 默认注册表供单一上下文直接使用，多个扩展应分别创建独立注册表。 */
-export const defaultRegistry = createWordPressRegistry();
-/** 提供与 WordPress 同名的默认注册和查询函数。 */
-export const {
-  register_post_type,
-  register_taxonomy,
-  register_taxonomy_for_object_type,
-  get_post_type_object,
-  get_taxonomy,
-  post_type_exists,
-  taxonomy_exists,
-  get_post_types,
-  get_taxonomies,
-  get_object_taxonomies,
-  post_type_supports,
-} = defaultRegistry;

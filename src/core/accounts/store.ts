@@ -2,7 +2,6 @@ import { normalizeBaseUrl } from "../rest/url.js";
 import { mkdir, readFile, writeFile, rename, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { randomBytes, randomUUID, createCipheriv, createDecipheriv } from "node:crypto";
-import { z } from "zod";
 import { resolveAccountDirectory } from "./paths.js";
 
 /** 保存在内存中的完整 WordPress 连接凭据。 */
@@ -31,50 +30,69 @@ export interface ConfigStoreOptions {
   directory?: string;
 }
 
-/** 密码密文的严格结构；旧版明文值不能通过验证。 */
-const encryptedSchema = z
-  .object({
-    /** 每次加密使用独立的 96 位随机数。 */
-    nonce: z.string().regex(/^[0-9a-f]{24}$/),
-    /** GCM 完整性认证标签。 */
-    tag: z.string().regex(/^[0-9a-f]{32}$/),
-    /** 非空密码的十六进制密文。 */
-    ciphertext: z.string().regex(/^(?:[0-9a-f]{2})+$/),
-  })
-  .strict();
-/** 新版账号文件结构，不接受旧数据库配置或明文账号格式。 */
-const documentSchema = z
-  .object({
-    /** 文件格式版本。 */
-    version: z.literal(1),
-    /** 已保存的账号记录。 */
-    accounts: z.array(
-      z
-        .object({
-          /** 唯一账号名称。 */
-          name: z
-            .string()
-            .min(1)
-            .max(100)
-            .refine((value) => value === value.trim()),
-          /** WordPress 地址。 */
-          siteUrl: z.string().url(),
-          /** WordPress 登录名。 */
-          username: z
-            .string()
-            .min(1)
-            .refine((value) => value === value.trim()),
-          /** 已加密的应用密码。 */
-          app_password: encryptedSchema,
-        })
-        .strict(),
-    ),
-  })
-  .strict();
-/** 本地账号文件的已验证结构。 */
-type AccountDocument = z.infer<typeof documentSchema>;
-/** 单个密码的加密结果。 */
-type EncryptedPassword = z.infer<typeof encryptedSchema>;
+/** 已加密的密码字段，所有字节均按小写十六进制存储。 */
+interface EncryptedPassword {
+  /** 每次加密独立生成的 96 位随机数。 */
+  nonce: string;
+  /** 用于验证密文完整性的 128 位认证标签。 */
+  tag: string;
+  /** 非空密码密文。 */
+  ciphertext: string;
+}
+
+/** 本地账号文件只接受第一版加密格式。 */
+interface AccountDocument {
+  /** 账号格式版本。 */
+  version: 1;
+  /** 保留连接信息和密文，禁止存储明文密码。 */
+  accounts: Array<
+    PublicClient & {
+      /** WordPress 登录名。 */
+      username: string;
+      /** 已绑定账号名称的密码密文。 */
+      app_password: EncryptedPassword;
+    }
+  >;
+}
+
+/** 严格比较 JSON 对象的自有字段，拒绝缺失字段、额外字段和数组。 */
+function hasFields(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.hasOwn(value, key))
+  );
+}
+
+/** 账号名称和登录名必须非空且不含首尾空白。 */
+function validName(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value === value.trim();
+}
+
+/** 读写共用同一套结构校验，站点地址还须通过客户端的地址规范化检查。 */
+function isAccountDocument(value: unknown): value is AccountDocument {
+  if (!hasFields(value, ["version", "accounts"]) || value.version !== 1 || !Array.isArray(value.accounts)) return false;
+  return value.accounts.every((entry: unknown) => {
+    if (!hasFields(entry, ["name", "username", "siteUrl", "app_password"])) return false;
+    const password = entry.app_password;
+    return (
+      validName(entry.name) &&
+      entry.name.length <= 100 &&
+      validName(entry.username) &&
+      typeof entry.siteUrl === "string" &&
+      URL.canParse(entry.siteUrl) &&
+      hasFields(password, ["nonce", "tag", "ciphertext"]) &&
+      typeof password.nonce === "string" &&
+      /^[0-9a-f]{24}$/.test(password.nonce) &&
+      typeof password.tag === "string" &&
+      /^[0-9a-f]{32}$/.test(password.tag) &&
+      typeof password.ciphertext === "string" &&
+      /^(?:[0-9a-f]{2})+$/.test(password.ciphertext)
+    );
+  });
+}
 
 /** 校验并规范化输入快照，在加密前确定名称，确保认证数据和保存名称一致。 */
 function normalizeStoredClient(client: StoredClient): StoredClient {
@@ -161,7 +179,9 @@ export class ConfigStore {
   private async read(): Promise<{ document: AccountDocument; key: Buffer | null }> {
     let document: AccountDocument;
     try {
-      document = documentSchema.parse(JSON.parse(await readFile(join(this.directory, "accounts.json"), "utf8")));
+      const parsed: unknown = JSON.parse(await readFile(join(this.directory, "accounts.json"), "utf8"));
+      if (!isAccountDocument(parsed)) throw new Error();
+      document = parsed;
       if (new Set(document.accounts.map((entry) => entry.name)).size !== document.accounts.length) throw new Error();
       for (const entry of document.accounts) normalizeBaseUrl(entry.siteUrl);
     } catch (error) {
@@ -223,7 +243,7 @@ export class ConfigStore {
     };
     if (index < 0) document.accounts.push(entry);
     else document.accounts[index] = entry;
-    if (!documentSchema.safeParse(document).success) throw new Error("Invalid account details.");
+    if (!isAccountDocument(document)) throw new Error("Invalid account details.");
     await this.write(document);
     return { name: client.name, siteUrl: client.siteUrl };
   }

@@ -1,7 +1,7 @@
 import { taxonomyFields } from "./taxonomy.js";
 import { assertOptionalNonNegativeId, assertDateTime, assertPositiveId } from "../validation.js";
 import { compactObject, isJsonObject } from "../objects.js";
-import { resourceName, getResourceTargetConfig, type ResourceConfig, type ResourceTarget } from "./definitions.js";
+import type { ResourceConfig } from "./definitions.js";
 import { type PostResourceBodyInput, type TaxonomyResourceBodyInput, type ResourceBodyInput } from "./types.js";
 
 /** 校验 taxonomy ID 数组仅包含正安全整数，并允许空数组清空关联。 */
@@ -45,8 +45,7 @@ const termKeys = new Set<string>([
 ] satisfies (keyof TaxonomyResourceBodyInput)[]);
 
 /** 校验原生字段和已注册的文章、分类能力。 */
-export function assertResourceBodyFields(target: ResourceTarget, input: AnyResourceBodyInput): void {
-  const config = getResourceTargetConfig(target);
+export function assertResourceBodyFields(config: ResourceConfig, input: AnyResourceBodyInput): void {
   const allowed = config.type === "post" ? postKeys : termKeys;
   const unsupportedFields = Object.keys(input).filter((key) => !allowed.has(key));
   if (config.type === "post") {
@@ -56,7 +55,7 @@ export function assertResourceBodyFields(target: ResourceTarget, input: AnyResou
     if (input.post_category !== undefined && !config.categoryField) unsupportedFields.push("post_category");
   } else if (input.parent !== undefined && !config.hierarchical) unsupportedFields.push("parent");
   if (unsupportedFields.length > 0) {
-    throw new Error(`Fields are not supported for ${resourceName(target)}: ${unsupportedFields.join(", ")}.`);
+    throw new Error(`Fields are not supported for ${config.wpName}: ${unsupportedFields.join(", ")}.`);
   }
 }
 
@@ -67,13 +66,12 @@ function normalizeDate(value?: string) {
 
 /** 校验内联数据并转换为 WordPress REST 请求体。 */
 export function buildResourceBody(
-  target: ResourceTarget,
+  config: ResourceConfig,
   input: ResourceBodyInput,
   create = false,
 ): Record<string, unknown> {
   const bodyInput = input as AnyResourceBodyInput;
-  assertResourceBodyFields(target, bodyInput);
-  const config = getResourceTargetConfig(target);
+  assertResourceBodyFields(config, bodyInput);
   const { meta_input: meta, post_content: content } = bodyInput;
   if (meta !== undefined && !isJsonObject(meta)) throw new TypeError("meta must be a JSON object.");
   for (const key of [

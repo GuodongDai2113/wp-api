@@ -1,4 +1,4 @@
-import { defaultRegistry, type WordPressRegistry } from "../registry.js";
+import type { WordPressRegistry } from "../registry.js";
 import { deriveRoutes } from "./routes.js";
 import { validateResourceFields } from "./taxonomy.js";
 
@@ -60,9 +60,6 @@ function checkedRoutes(registry: WordPressRegistry, selection?: Parameters<typeo
   return configs;
 }
 
-/** 实例目标只关联所属注册表，读取时重新检查当前可见性和路由。 */
-const sources = new WeakMap<ResourceTarget, WordPressRegistry>();
-
 /** 按类型和原生标识定位唯一的公开路由。 */
 function lookup(registry: WordPressRegistry, type: ResourceType, identifier: unknown) {
   if (typeof identifier === "string") {
@@ -76,22 +73,26 @@ function lookup(registry: WordPressRegistry, type: ResourceType, identifier: unk
 
 /** 为站点注册表创建目标解析函数。 */
 export function createResourceResolver(registry: WordPressRegistry) {
+  /** 按文章类型创建目标，保留具体类型以便约束写入字段。 */
+  function resolve(type: "post", identifier: unknown): PostResourceTarget;
+  /** 按分类法创建目标，保留分类项字段约束。 */
+  function resolve(type: "taxonomy", identifier: unknown): TaxonomyResourceTarget;
+  /** 接受调用时才能确定的资源类型。 */
+  function resolve(type: ResourceType, identifier: unknown): ResourceTarget;
   /** 校验端点后构造不可修改的原生目标。 */
-  return function resolve(type: ResourceType, identifier: unknown): ResourceTarget {
+  function resolve(type: ResourceType, identifier: unknown): ResourceTarget {
     const { wpName } = lookup(registry, type, identifier);
     const target: ResourceTarget = type === "post" ? { type, post_type: wpName } : { type, taxonomy: wpName };
-    sources.set(target, registry);
     return Object.freeze(target);
-  };
+  }
+  return resolve;
 }
 
-/** 通过默认注册表解析原生目标。 */
-export const resolveResourceTarget = createResourceResolver(defaultRegistry);
-
-/** 读取目标所属站点的当前 REST 配置。 */
-export function getResourceTargetConfig(target: ResourceTarget): ResourceConfig {
+/** 仅按调用方指定的注册表读取资源配置，目标自身不携带站点信息。 */
+export function getResourceTargetConfig(target: ResourceTarget, registry: WordPressRegistry): ResourceConfig {
   if (typeof target !== "object" || target === null) throw new Error("Resource target must be an object.");
-  return lookup(sources.get(target) ?? defaultRegistry, target.type, resourceName(target));
+  if (target.type !== "post" && target.type !== "taxonomy") throw new TypeError("Invalid resource type.");
+  return lookup(registry, target.type, resourceName(target));
 }
 
 /** 枚举站点公开的文章类型与分类法。 */

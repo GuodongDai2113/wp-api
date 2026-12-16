@@ -1,28 +1,15 @@
 import {
-  HttpError,
-  createBatchRequest,
-  type WordPressClient,
+  batchItemResponse,
+  chunkBatchEntries as chunkWordPressBatchEntries,
+  type BatchRequester,
+  type BatchLimits,
   type QueryParameters,
   type BatchResult,
+  type WordPressBatchSubresponse,
 } from "../../core/index.js";
-import type { WordPressBatchSubresponse } from "../../core/contracts/batch.js";
 import { isJsonObject } from "../objects.js";
 
-/** WordPress batch/v1 默认支持的单批最大子请求数。 */
-const WORDPRESS_BATCH_SIZE = 25;
-
-/** 调用方根据站点和业务约束提供的批量请求字节上限。 */
-export interface BatchLimits {
-  /** 每个请求体允许的最大字节数。 */
-  requestBytes: number;
-  /** 所有请求体累计允许的最大字节数。 */
-  totalBytes: number;
-}
-
-/** 用 UTF-8 编码计算实际发送的 JSON 字节数。 */
-const encoder = new TextEncoder();
-/** 空 WordPress batch/v1 请求包装的序列化字节数。 */
-const EMPTY_WORDPRESS_BATCH_PAYLOAD_BYTES = encoder.encode(JSON.stringify({ requests: [] })).byteLength;
+export { chunkWordPressBatchEntries, type BatchLimits };
 
 /** 发送给 WordPress batch/v1 的单个写入子请求。 */
 export interface WordPressBatchRequest {
@@ -44,52 +31,6 @@ export interface WordPressBatchError {
   message: string;
   /** 子请求 HTTP 状态码。 */
   status: number;
-}
-
-/** 同时按条目数和序列化字节数校验并切分 WordPress batch 子请求。 */
-export function chunkWordPressBatchEntries<TEntry extends { request: WordPressBatchRequest }>(
-  entries: readonly TEntry[],
-  label: string,
-  limits: BatchLimits,
-): TEntry[][] {
-  if (![limits.requestBytes, limits.totalBytes].every((size) => Number.isSafeInteger(size) && size > 0))
-    throw new TypeError("Invalid batch limits.");
-  const chunks: TEntry[][] = [];
-  let chunk: TEntry[] = [];
-  let chunkBytes = EMPTY_WORDPRESS_BATCH_PAYLOAD_BYTES;
-  let totalPayloadBytes = 0;
-
-  for (const [index, entry] of entries.entries()) {
-    const requestBytes = encoder.encode(
-      JSON.stringify(
-        createBatchRequest([{ id: String(index), request: entry.request }], { validation: "normal" }).body!.requests[0],
-      ),
-    ).byteLength;
-    if (EMPTY_WORDPRESS_BATCH_PAYLOAD_BYTES + requestBytes > limits.requestBytes) {
-      throw new Error(
-        `${label} item ${index + 1} exceeds the maximum batch request size of ${limits.requestBytes} bytes.`,
-      );
-    }
-
-    const additionBytes = requestBytes + (chunk.length === 0 ? 0 : 1);
-    if (chunk.length >= WORDPRESS_BATCH_SIZE || chunkBytes + additionBytes > limits.requestBytes) {
-      chunks.push(chunk);
-      totalPayloadBytes += chunkBytes;
-      chunk = [];
-      chunkBytes = EMPTY_WORDPRESS_BATCH_PAYLOAD_BYTES;
-    }
-    chunkBytes += requestBytes + (chunk.length === 0 ? 0 : 1);
-    chunk.push(entry);
-  }
-
-  if (chunk.length > 0) {
-    chunks.push(chunk);
-    totalPayloadBytes += chunkBytes;
-  }
-  if (totalPayloadBytes > limits.totalBytes) {
-    throw new Error(`${label} exceeds the maximum total batch size of ${limits.totalBytes} bytes.`);
-  }
-  return chunks;
 }
 
 /** 从 WordPress batch 子响应中提取稳定的错误码、消息和状态。 */
@@ -132,7 +73,7 @@ export interface BatchExecutionOutcome<T> {
  * 单个有效失败响应不会阻止后续块。不得重试任何块，避免重复创建。
  */
 export async function executeWordPressBatch<T extends { request: WordPressBatchRequest }>(
-  client: WordPressClient,
+  client: BatchRequester,
   entries: readonly T[],
   label: string,
   confirmsSuccess: (body: Record<string, unknown>, entry: T) => boolean,
@@ -166,16 +107,11 @@ export async function executeWordPressBatch<T extends { request: WordPressBatchR
     }
     for (const [index, entry] of chunk.entries()) {
       const item = batch.items[index];
-      if (item.state === "failed" && item.error.code === "BATCH_VALIDATION_ABORTED") {
+      const response = batchItemResponse(item);
+      if (response === null) {
         outcomes.push({ entry, state: "not_executed" });
         continue;
       }
-      const response: WordPressBatchSubresponse | undefined =
-        item.state === "succeeded"
-          ? { status: item.response.status, body: item.response.data }
-          : item.error instanceof HttpError
-            ? { status: item.error.status, body: item.error.responseBody }
-            : undefined;
       if (response && isSuccessfulWordPressBatchResponse(response) && confirmsSuccess(response.body, entry)) {
         outcomes.push({ entry, state: "succeeded", response });
       } else if (response && response.status >= 400 && response.status <= 599) {

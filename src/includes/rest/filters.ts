@@ -1,6 +1,6 @@
 import { taxonomyFields } from "./taxonomy.js";
 import { compactObject } from "../objects.js";
-import { getResourceTargetConfig } from "./definitions.js";
+import type { ResourceConfig } from "./definitions.js";
 import { type QueryParameters } from "../../core/index.js";
 import {
   assertOptionalNonNegativeId,
@@ -59,8 +59,7 @@ const postFilters = [
 ] as const;
 
 /** 计数、分页及全量导出共用相同的筛选约束。 */
-export function validateCollection(input: ResourceCountInput) {
-  const config = getResourceTargetConfig(input.target);
+export function validateCollection(input: ResourceCountInput, config: ResourceConfig) {
   assertPerPage(input.per_page);
   if (input.search !== undefined && typeof input.search !== "string") throw new TypeError("Invalid search.");
   for (const key of ["include", "exclude", "author_exclude", "parent_exclude"] as const) {
@@ -106,16 +105,15 @@ export function validateCollection(input: ResourceCountInput) {
     assertDateTime(input.after, "after");
     assertDateTime(input.before, "before");
   }
-  return config;
 }
 
 /** 构造资源集合查询，并可覆盖分页窗口和编辑上下文。 */
 export function buildResourceQuery(
   input: ResourceQueryInput,
+  config: ResourceConfig,
   pagination?: { /** 页码，省略时使用服务器默认页。 */ page?: number; /** 每页记录数。 */ per_page?: number },
   editContext = false,
 ): QueryParameters {
-  const config = getResourceTargetConfig(input.target);
   return compactObject({
     /** 一个或多个精确匹配的别名。 */
     slug: Array.isArray(input.slug) ? input.slug.join(",") : input.slug,

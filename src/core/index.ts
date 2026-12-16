@@ -1,3 +1,4 @@
+export type { RestRequester, BatchRequester } from "./contracts/client.js";
 export * from "./errors/index.js";
 export { normalizeBaseUrl } from "./rest/url.js";
 export { WordPressClient, type WordPressClientOptions } from "./client.js";
@@ -24,7 +25,8 @@ export type {
 } from "./transport/authentication.js";
 export type { FetchImplementation } from "./transport/http.js";
 
-export { createBatchRequest } from "./rest/batch.js";
+export type { WordPressBatchSubresponse } from "./contracts/batch.js";
+export { createBatchRequest, chunkBatchEntries, type BatchLimits, batchItemResponse } from "./rest/batch.js";
 
 /** 本地 JSON 客户管理和客户实体装配入口。 */
 export * from "./accounts/registry.js";

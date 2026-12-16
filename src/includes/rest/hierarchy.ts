@@ -1,5 +1,5 @@
-import type { WordPressClient } from "../../core/index.js";
-import { getResourceTargetConfig, type ResourceTarget } from "./definitions.js";
+import type { RestRequester } from "../../core/index.js";
+import type { ResourceConfig } from "./definitions.js";
 
 /** 写入中显式指定的父级关系，创建条目的来源编号不参与目标校验。 */
 interface ParentChange {
@@ -11,8 +11,8 @@ interface ParentChange {
 
 /** 先检查批次内部的父链，再通过同类型单条路由读取缺失祖先，避免跨类型父级和循环。 */
 export async function validateHierarchy(
-  client: WordPressClient,
-  target: ResourceTarget,
+  client: RestRequester,
+  config: ResourceConfig,
   changes: ParentChange[],
 ): Promise<void> {
   const parents = new Map<number, number>();
@@ -35,7 +35,6 @@ export async function validateHierarchy(
     }
     for (const visited of path) local.add(visited);
   }
-  const config = getResourceTargetConfig(target);
   const checked = new Set<number>();
   for (const start of roots) {
     let id = start;

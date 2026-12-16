@@ -1,3 +1,4 @@
+import type { RestRequester, BatchRequester } from "./contracts/client.js";
 import type { WordPressClientInput, WordPressClientContext } from "./accounts/registry.js";
 import {
   DEFAULT_REQUEST_TIMEOUT_MS,
@@ -41,7 +42,7 @@ export interface WordPressClientOptions {
 }
 
 /** 面向业务服务的统一 WordPress 通信客户端。 */
-export class WordPressClient {
+export class WordPressClient implements RestRequester, BatchRequester {
   /** 客户名称；匿名或临时客户为 undefined。 */
   readonly name: string | undefined;
   /** 当前客户实际请求的规范化站点根地址。 */

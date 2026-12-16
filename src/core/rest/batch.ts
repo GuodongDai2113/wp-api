@@ -254,3 +254,74 @@ export function parseBatchResponse<TData = unknown>(
     failed: results.filter((item) => item.state === "failed").length,
   };
 }
+
+/** WordPress batch/v1 默认支持的单批最大子请求数。 */
+const WORDPRESS_BATCH_SIZE = 25;
+
+/** 调用方根据站点和业务约束提供的批量请求字节上限。 */
+export interface BatchLimits {
+  /** 每个请求体允许的最大字节数。 */
+  requestBytes: number;
+  /** 所有请求体累计允许的最大字节数。 */
+  totalBytes: number;
+}
+
+/** 用 UTF-8 编码计算实际发送的 JSON 字节数。 */
+const encoder = new TextEncoder();
+/** 空 WordPress batch/v1 请求包装的序列化字节数。 */
+const EMPTY_WORDPRESS_BATCH_PAYLOAD_BYTES = encoder.encode(JSON.stringify({ requests: [] })).byteLength;
+
+/** 同时按条目数和序列化字节数校验并切分 WordPress batch 子请求。 */
+export function chunkBatchEntries<TEntry extends { /** 待编码的子请求。 */ request: RestRequest }>(
+  entries: readonly TEntry[],
+  label: string,
+  limits: BatchLimits,
+): TEntry[][] {
+  if (![limits.requestBytes, limits.totalBytes].every((size) => Number.isSafeInteger(size) && size > 0))
+    throw new TypeError("Invalid batch limits.");
+  const authenticated = entries[0]?.request.authenticated !== false;
+  const chunks: TEntry[][] = [];
+  let chunk: TEntry[] = [];
+  let chunkBytes = EMPTY_WORDPRESS_BATCH_PAYLOAD_BYTES;
+  let totalPayloadBytes = 0;
+
+  for (const [index, entry] of entries.entries()) {
+    if ((entry.request.authenticated !== false) !== authenticated)
+      throw new TypeError("Batch items must share the same authentication mode.");
+    const requestBytes = encoder.encode(
+      JSON.stringify(buildSubrequest({ id: String(index), request: entry.request })),
+    ).byteLength;
+    if (EMPTY_WORDPRESS_BATCH_PAYLOAD_BYTES + requestBytes > limits.requestBytes) {
+      throw new Error(
+        `${label} item ${index + 1} exceeds the maximum batch request size of ${limits.requestBytes} bytes.`,
+      );
+    }
+
+    const additionBytes = requestBytes + (chunk.length === 0 ? 0 : 1);
+    if (chunk.length >= WORDPRESS_BATCH_SIZE || chunkBytes + additionBytes > limits.requestBytes) {
+      chunks.push(chunk);
+      totalPayloadBytes += chunkBytes;
+      chunk = [];
+      chunkBytes = EMPTY_WORDPRESS_BATCH_PAYLOAD_BYTES;
+    }
+    chunkBytes += requestBytes + (chunk.length === 0 ? 0 : 1);
+    chunk.push(entry);
+  }
+
+  if (chunk.length > 0) {
+    chunks.push(chunk);
+    totalPayloadBytes += chunkBytes;
+  }
+  if (totalPayloadBytes > limits.totalBytes) {
+    throw new Error(`${label} exceeds the maximum total batch size of ${limits.totalBytes} bytes.`);
+  }
+  return chunks;
+}
+
+/** 将批量结果转换为可供上层判断的响应，未执行返回空值，无法确认返回 undefined。 */
+export function batchItemResponse(item: BatchResultItem): WordPressBatchSubresponse | null | undefined {
+  if (item.state === "succeeded") return { status: item.response.status, body: item.response.data };
+  if (item.error.code === "BATCH_VALIDATION_ABORTED") return null;
+  if (item.error instanceof HttpError) return { status: item.error.status, body: item.error.responseBody };
+  return undefined;
+}
