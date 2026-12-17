@@ -346,7 +346,7 @@ export function App() {
                   required={!isEditing}
                   optional={isEditing}
                   description={
-                    isEditing ? "Leave blank to keep the current password." : "Required for new connections."
+                    isEditing ? "Required if the site URL or username changes." : "Required for new connections."
                   }
                   placeholder="xxxx xxxx xxxx xxxx"
                   autoComplete="new-password"

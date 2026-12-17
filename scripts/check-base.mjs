@@ -15,11 +15,13 @@ const forbidden =
   /elementor|chufan|jelly-|wp_seo_|wp_inquiry_|wp_packages_(activate|deactivate|install)|custom_code_|\/extension\//i;
 for (const { path } of pack.files) {
   assert.match(path, /^(?:package\.json|README\.md|LICENSE|build\/(?:app|bin|src)\/.+)$/);
+  assert.doesNotMatch(path, /^build\/src\/(?:core|includes|features)\//);
   assert.doesNotMatch(path, /\/(?:tests|extension)\/|\.map$/);
   if (path.endsWith(".js")) assert.doesNotMatch(readFileSync(path, "utf8"), forbidden, path);
 }
 assert.ok(pack.files.some((file) => file.path === "LICENSE"));
-assert.ok(pack.files.some((file) => file.path === "build/src/mcp/edition.js"));
+for (const entry of ["accounts/index", "services/index", "mcp/edition"])
+  assert.ok(pack.files.some((file) => file.path === "build/src/" + entry + ".js"));
 assert.deepEqual(EXTENSION_NAMES, []);
 assert.throws(() => createWpApiMcpServer({ extensions: ["packages"] }), /extensions/);
 await assert.rejects(executeWpApiTool("wp_packages_install"), /Unknown MCP tool/);
@@ -41,16 +43,13 @@ try {
       "wp_registry_query",
       "wp_packages_query",
       "wp_post_query",
-      "wp_post_create",
-      "wp_post_update",
+      "wp_post_upsert",
       "wp_post_delete",
       "wp_term_query",
-      "wp_term_create",
-      "wp_term_update",
+      "wp_term_upsert",
       "wp_term_delete",
       "wp_menu_query",
-      "wp_menu_create",
-      "wp_menu_update",
+      "wp_menu_upsert",
       "wp_menu_delete",
       "wp_settings_query",
       "wp_settings_update",
@@ -60,7 +59,7 @@ try {
       "wp_media_delete",
     ].sort(),
   );
-  const schema = await client.callTool({ name: "wp_schema_query", arguments: { detail: "full" } });
+  const schema = await client.callTool({ name: "wp_schema_query", arguments: { full: true } });
   assert.ok(!schema.isError && schema.structuredContent);
   assert.doesNotMatch(JSON.stringify([tools, schema.structuredContent]), forbidden);
   console.log(`Base package verified with ${tools.length} tools and ${pack.entryCount} files.`);

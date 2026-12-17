@@ -1,7 +1,7 @@
 import { tools } from "../registry/index.js";
 import type { WpApiToolName } from "../registry/index.js";
 import type { WpApiToolInput, WpApiToolContext } from "../types.js";
-import { validateMediaBatchImport, type MediaBatchImportInput } from "../../features/base/media/service.js";
+import { validateMediaBatchImport, type MediaBatchImportInput } from "../../services/base/media/service.js";
 import { mkdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
@@ -171,7 +171,7 @@ export async function validateToolLocalPaths(
   const pathFields: Array<"contentFile" | "metaFile" | "filePath" | "file" | "jsonFile"> = [];
 
   if (
-    (tool?.resourceMutation === "create" || tool?.resourceMutation === "update") &&
+    tool?.resourceMutation === "upsert" &&
     typeof input.data === "object" &&
     input.data !== null &&
     !Array.isArray(input.data)
@@ -188,10 +188,7 @@ export async function validateToolLocalPaths(
     }
     validatedInput.data = resourceData;
     return validatedInput;
-  } else if (
-    (policy === "jsonFile" || ["wp_menu_create", "wp_menu_update", "wp_menu_delete"].includes(toolName)) &&
-    input.jsonFile !== undefined
-  ) {
+  } else if (policy === "jsonFile" && input.jsonFile !== undefined) {
     pathFields.push("jsonFile");
   } else if (policy === "file") {
     pathFields.push("file");

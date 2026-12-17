@@ -4,46 +4,57 @@ import {
   queryMedia,
   updateMediaItems,
   deleteMediaItems,
-} from "../../../features/base/media/service.js";
+} from "../../../services/base/media/service.js";
 import { z } from "zod";
-import { fieldsSchema } from "../../schemas/fields.js";
-import { nonBlankStringSchema, globalInputShape } from "../../schemas/common.js";
+import {
+  listOrGet,
+  entityReadShape,
+  entityFilters,
+  writeInputShape,
+  inlineItems,
+  deleteInputShape,
+  collectionQuery,
+  nonBlankStringSchema,
+} from "../../schemas/common.js";
 import { remote, type ToolDefinition } from "../../registry/definition.js";
 
-/** 媒体更新允许提交的完整字段集合。 */
+/** 上传和更新共用的媒体文本字段，空串表示显式清空。 */
+const mediaTextShape = {
+  /** 媒体标题。 */
+  title: z.string().optional(),
+  /** 附件替代文本。 */
+  altText: z.string().optional(),
+  /** 附件说明文字。 */
+  caption: z.string().optional(),
+  /** 附件描述。 */
+  description: z.string().optional(),
+};
+
+/** 媒体更新至少提交一个字段，编号零可解除父文章关联。 */
 const mediaDataSchema = z
   .object({
-    /** 媒体标题，可显式清空。 */
-    title: z.string().optional(),
-    /** 媒体替代文本，可显式清空。 */
-    altText: z.string().optional(),
-    /** 媒体说明文字，可显式清空。 */
-    caption: z.string().optional(),
-    /** 媒体描述，可显式清空。 */
-    description: z.string().optional(),
-    /** 媒体别名，由 WordPress 规范化。 */
+    ...mediaTextShape,
+    /** 附件别名。 */
     slug: z.string().optional(),
-    /** 所属文章 ID，0 表示解除关联。 */
+    /** 关联文章，零表示解除关联。 */
     post: z.number().int().nonnegative().optional(),
   })
   .strict()
   .refine((data) => Object.values(data).some((value) => value !== undefined), "At least one media field is required.");
 
-/** 单个媒体上传条目的字段结构。 */
+/** 单条与批量上传共用父文章限制和文本字段。 */
+const uploadShape = {
+  /** 父文章编号，零表示不关联。 */
+  post: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  ...mediaTextShape,
+};
+
+/** 每个批量条目必须指定独立路径。 */
 const mediaUploadItemSchema = z
   .object({
-    /** 服务端允许目录内的本地媒体路径。 */
+    /** 服务端允许目录内的本地文件路径。 */
     filePath: nonBlankStringSchema,
-    /** 创建附件时关联的文章 ID，0 表示不关联。 */
-    post: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
-    /** 附件标题。 */
-    title: z.string().optional(),
-    /** 附件替代文本。 */
-    altText: z.string().optional(),
-    /** 附件说明文字。 */
-    caption: z.string().optional(),
-    /** 附件描述。 */
-    description: z.string().optional(),
+    ...uploadShape,
   })
   .strict();
 
@@ -60,41 +71,28 @@ export const mediaTools = [
     /** 客户端展示标题。 */
     title: "Query WordPress media",
     /** 调用条件和操作说明。 */
-    description:
-      "List filtered media with pagination or get one attachment by ID. Overview lists include URLs and original dimensions; use fields or full for custom data or generated sizes.",
+    description: "List media with URLs and dimensions or get by id. Use full for generated sizes.",
     /** 操作的副作用与重试提示。 */
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     /** 连接解析方式。 */
     connection: "authenticated",
-    /** 支持在本次响应中查找文本。 */
-    supportsFind: true,
+    /** 查询支持文本查找和详情级别，由协议层处理详情。 */
+    query: "standard",
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
-      ...globalInputShape,
-      /** 精确选择返回实体字段，优先于概览和完整模式，不影响导出文件。 */
-      fields: fieldsSchema,
+      ...entityReadShape,
       /** 选择分页列表或按 ID 读取。 */
-      operation: z.enum(["list", "get"]),
-      /** get 操作必填的附件 ID。 */
-      mediaId: z.number().int().positive().optional(),
-      /** get 操作返回展示字段或可编辑原始字段。 */
-      context: z.enum(["view", "edit"]).optional(),
-      /** 列表页码，从 1 开始。 */
-      page: z.number().int().positive().optional(),
-      /** 单页附件数量，默认 20。 */
-      perPage: z.number().int().min(1).max(100).optional().describe("Page size; default 20."),
-      /** 媒体搜索文本。 */
-      search: z.string().optional(),
-      /** 包含的附件 ID 列表。 */
-      include: z.array(z.number().int().positive()).optional(),
-      /** 排除的附件 ID 列表。 */
-      exclude: z.array(z.number().int().positive()).optional(),
-      /** 限定所属文章，0 表示未关联文章。 */
-      parent: z.number().int().nonnegative().optional().describe("Parent post ID; 0 selects unattached media."),
-      /** WordPress 媒体大类。 */
-      mediaType: z.enum(["image", "video", "audio", "application", "text"]).optional(),
-      /** 精确的媒体 MIME 类型。 */
-      mimeType: z.string().optional().describe("MIME type, e.g. image/webp."),
+      operation: listOrGet,
+      /** 列表筛选条件与分页。 */
+      query: collectionQuery({
+        ...entityFilters,
+        /** 限定所属文章，0 表示未关联文章。 */
+        parent: z.number().int().nonnegative().optional().describe("Parent post ID; 0 selects unattached media."),
+        /** WordPress 媒体大类。 */
+        media_type: z.enum(["image", "video", "audio", "application", "text"]).optional(),
+        /** 精确的媒体 MIME 类型。 */
+        mime_type: z.string().optional().describe("E.g. image/webp."),
+      }),
     }),
     /** 调用对应的领域服务。 */
     handler: remote(queryMedia),
@@ -105,34 +103,14 @@ export const mediaTools = [
     /** 客户端展示标题。 */
     title: "Update WordPress media",
     /** 调用条件和操作说明。 */
-    description:
-      "Update one attachment or up to 100 attachments. Provide mediaId with data for one item, or items for a batch.",
+    description: "Update attachment metadata with id + data or items.",
     /** 操作的副作用与重试提示。 */
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     /** 连接解析方式。 */
     connection: "authenticated",
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
-      ...globalInputShape,
-      /** 要更新的附件 ID。 */
-      mediaId: z.number().int().positive().optional(),
-      /** 本次要修改的非空元数据集合。 */
-      data: mediaDataSchema.optional(),
-      /** 批量更新条目，和单条参数互斥。 */
-      items: z
-        .array(
-          z
-            .object({
-              /** 要更新的附件 ID。 */
-              mediaId: z.number().int().positive(),
-              /** 当前附件要更新的字段。 */
-              data: mediaDataSchema,
-            })
-            .strict(),
-        )
-        .min(1)
-        .max(100)
-        .optional(),
+      ...writeInputShape(mediaDataSchema),
     }),
     /** 调用对应的领域服务。 */
     handler: remote(updateMediaItems),
@@ -143,19 +121,14 @@ export const mediaTools = [
     /** 客户端展示标题。 */
     title: "Delete WordPress media permanently",
     /** 调用条件和操作说明。 */
-    description:
-      "Permanently delete one attachment or up to 100 attachments and their files. Provide mediaId or mediaIds and force=true.",
+    description: "Permanently delete attachments and files. Requires id or ids and force=true.",
     /** 操作的副作用与重试提示。 */
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     /** 连接解析方式。 */
     connection: "authenticated",
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
-      ...globalInputShape,
-      /** 要永久删除的附件 ID。 */
-      mediaId: z.number().int().positive().optional(),
-      /** 批量永久删除的唯一附件 ID。 */
-      mediaIds: z.array(z.number().int().positive()).min(1).max(100).optional(),
+      ...deleteInputShape,
       /** 显式确认永久删除附件及其文件。 */
       force: z.literal(true),
     }),
@@ -168,41 +141,18 @@ export const mediaTools = [
     /** 客户端展示标题。 */
     title: "Upload WordPress media",
     /** 调用条件和操作说明。 */
-    description:
-      "Upload one local file or 1-100 items. JPEG/PNG up to 32 MiB may be optimized to WebP; other files and failed optimizations retain the original. WordPress controls allowed types and sizes. Chinese filenames are supported.",
+    description: "Upload a local file or items. JPEG/PNG up to 32 MiB may convert to WebP.",
     /** 操作的副作用与重试提示。 */
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     /** 连接解析方式。 */
     connection: "authenticated",
-    /** 由领域服务按详情级别生成结果。 */
-    acceptsDetail: true,
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
-      ...globalInputShape,
       /** 单文件上传时使用的本地媒体路径。 */
-      filePath: z
-        .string()
-        .min(1)
-        .optional()
-        .describe("Single local media file path (Chinese filenames supported); mutually exclusive with items."),
-      /** 创建附件时关联的文章 ID，0 表示不关联。 */
-      post: z
-        .number()
-        .int()
-        .nonnegative()
-        .max(Number.MAX_SAFE_INTEGER)
-        .optional()
-        .describe("Parent post ID set in the initial upload; 0 leaves it unattached."),
-      /** 附件标题。 */
-      title: z.string().optional().describe("Media title."),
-      /** 附件替代文本。 */
-      altText: z.string().optional().describe("Media alt text."),
-      /** 附件说明文字。 */
-      caption: z.string().optional().describe("Media caption."),
-      /** 附件描述。 */
-      description: z.string().optional().describe("Media description."),
+      filePath: z.string().min(1).optional().describe("Local path instead of items."),
+      ...uploadShape,
       /** 批量上传条目，和单文件字段互斥。 */
-      items: z.array(mediaUploadItemSchema).min(1).max(100).optional(),
+      items: inlineItems(mediaUploadItemSchema),
     }),
     /** 调用对应的领域服务。 */
     handler: (client, input) => (input.items === undefined ? singleUpload(client, input) : batchUpload(client, input)),

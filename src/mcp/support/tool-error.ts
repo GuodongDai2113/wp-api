@@ -1,4 +1,4 @@
-import { WordPressError } from "../../core/index.js";
+import { WordPressError } from "@jellydai/wp-ts-sdk/client";
 /** 将未知异常转换为完整错误消息，不向会话暴露 HTML 页面或调用堆栈。 */
 export function toolError(error: unknown): { code: string; message: string } {
   const raw = error instanceof Error ? error.message : "Tool execution failed.";

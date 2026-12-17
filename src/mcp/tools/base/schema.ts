@@ -3,7 +3,7 @@ import {
   type SchemaQueryInput,
   getSchemaNames,
   WP_SCHEMA_SECTIONS,
-} from "../../../features/base/schema/service.js";
+} from "../../../services/base/schema/service.js";
 import { z } from "zod";
 import type { ToolDefinition } from "../../registry/definition.js";
 
@@ -21,19 +21,14 @@ export const schemaTools = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     /** 连接解析方式。 */
     connection: "local",
-    /** 支持在本次响应中查找文本。 */
-    supportsFind: true,
-    /** 由领域服务按详情级别生成结果。 */
-    acceptsDetail: true,
+    /** 查询支持文本查找和详情级别，由领域服务处理详情。 */
+    query: "domain",
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
       /** 本地模式名称，省略时返回目录。 */
-      schema: z.enum(getSchemaNames()).optional().describe("Schema name; omitted returns the catalog."),
+      schema: z.enum(getSchemaNames()).optional().describe("Omit for catalog."),
       /** 指定要读取的模式片段。 */
-      section: z
-        .enum(WP_SCHEMA_SECTIONS)
-        .optional()
-        .describe("Select one section of a named schema. Omit to use detail."),
+      section: z.enum(WP_SCHEMA_SECTIONS).optional().describe("Requires schema."),
     }),
     /** 调用对应的领域服务。 */
     handler: (input) => queryWpSchema(input as SchemaQueryInput),

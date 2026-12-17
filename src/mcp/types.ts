@@ -1,4 +1,5 @@
-import type { WordPressClient, WordPressClientContext, WordPressClientInput } from "../core/index.js";
+import type { WordPressClientContext, WordPressClientInput } from "../accounts/index.js";
+import type { WordPressClient } from "@jellydai/wp-ts-sdk/client";
 
 /** MCP 工具收到的原始 JSON 对象。 */
 export type WpApiToolInput = Record<string, unknown>;

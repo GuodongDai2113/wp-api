@@ -1,5 +1,12 @@
-import { mutationReceipt } from "../../features/support/mutation-receipt.js";
+import { mutationReceipt } from "./mutation-receipt.js";
 import { tools, type WpApiToolName } from "../registry/index.js";
+
+/** 单条更新必须携带目标编号，创建禁止顶层编号；批量结果另按逐项回执处理。 */
+function receiptAction(toolName: WpApiToolName, requestedId?: number) {
+  const action = tools.get(toolName)?.resourceMutation;
+  if (action === "upsert") return requestedId === undefined ? "create" : "update";
+  return action;
+}
 
 /** 为交付失败保留全部条目的定位信息，不从输入回显凭据或业务正文。 */
 export function summarizeDelivery(
@@ -8,7 +15,7 @@ export function summarizeDelivery(
   requestedId?: number,
 ): Record<string, unknown> {
   const data = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-  const action = tools.get(toolName)?.resourceMutation;
+  const action = receiptAction(toolName, requestedId);
   const isResourceBatch = action && Array.isArray(data.items) && typeof data.total === "number";
   if (action && !isResourceBatch) {
     return {
@@ -60,7 +67,7 @@ export function hasExecutionError(toolName: WpApiToolName, value: unknown, reque
   const data = value as Record<string, unknown>;
   const check = tools.get(toolName)?.executionError;
   if (check) return check(data);
-  const action = tools.get(toolName)?.resourceMutation;
+  const action = receiptAction(toolName, requestedId);
   if (action && Array.isArray(data.items) && typeof data.total === "number") {
     return ["failed", "unknown", "notExecuted"].some(
       (key) => typeof data[key] === "number" && (data[key] as number) > 0,
@@ -70,14 +77,7 @@ export function hasExecutionError(toolName: WpApiToolName, value: unknown, reque
     return mutationReceipt(action, value, requestedId).execution === "unknown";
   }
   return (
-    [
-      "wp_menu_create",
-      "wp_menu_update",
-      "wp_menu_delete",
-      "wp_media_upload",
-      "wp_media_update",
-      "wp_media_delete",
-    ].includes(toolName) &&
+    ["wp_menu_upsert", "wp_menu_delete", "wp_media_upload", "wp_media_update", "wp_media_delete"].includes(toolName) &&
     Array.isArray(data.items) &&
     ["failed", "unknown", "notExecuted"].some((key) => typeof data[key] === "number" && (data[key] as number) > 0)
   );

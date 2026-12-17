@@ -1,4 +1,3 @@
-import type { CommunicationOptions } from "../src/core/index.js";
 import { timingSafeEqual, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -6,9 +5,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ConfigStore } from "../src/core/accounts/store.js";
-import { HttpError } from "../src/core/index.js";
-import { createWordPressClient, normalizeClientSiteUrl } from "../src/core/accounts/registry.js";
+import { createAccountManager } from "@jellydai/wp-ts-sdk/accounts";
+import { HttpError } from "@jellydai/wp-ts-sdk/client";
+import { createWordPressClient, normalizeClientSiteUrl, type CommunicationOptions } from "../src/accounts/index.js";
 
 /** 配置请求体允许占用的最大字节数。 */
 const MAX_REQUEST_BYTES = 64 * 1024;
@@ -30,7 +29,7 @@ const STATIC_CONTENT_TYPES: Readonly<Record<string, string>> = Object.freeze({
 /** 启动本地配置服务时可覆盖的运行参数。 */
 export interface ConfigServerOptions {
   /** 直接覆盖连接测试的 core 超时和重试策略。 */
-  communication?: Partial<CommunicationOptions>;
+  communication?: CommunicationOptions;
   /** 覆盖空闲自动退出时间，便于受控运行环境调整生命周期。 */
   idleTimeoutMs?: number;
   /** 覆盖连接测试使用的 fetch 实现。 */
@@ -214,7 +213,7 @@ function launchBrowser(url: string): void {
 
 /** 启动只监听 IPv4 回环地址的一次性凭据配置服务。 */
 export async function startConfigServer(options: ConfigServerOptions = {}): Promise<ConfigServerHandle> {
-  const store = new ConfigStore({ directory: options.accountDirectory });
+  const store = createAccountManager({ directory: options.accountDirectory });
   const token = randomBytes(32).toString("base64url");
   let origin = "";
   let idleTimer: NodeJS.Timeout;
@@ -264,35 +263,34 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
 
     try {
       if (request.method === "GET" && requestUrl.pathname === "/api/clients") {
-        sendJson(response, 200, { clients: await store.listClientsForConfiguration() });
+        sendJson(response, 200, {
+          clients: (await store.list()).map((account) => ({ ...account, passwordSet: true })),
+        });
         return;
       }
       if ((request.method === "POST" || request.method === "PUT") && requestUrl.pathname === "/api/clients") {
         const form = parseClientForm(await readJsonBody(request), request.method === "PUT");
-        let appPassword = form.appPassword?.trim() ?? "";
-        const originalName = form.originalName ?? form.name;
-        if (request.method === "PUT" && !appPassword) {
-          const existing = await store.getClient(originalName);
-          if (!existing) throw new Error(`Client "${originalName}" not found.`);
-          if (appPassword.length === 0) appPassword = existing.appPassword;
-        }
-        const saved = await store.saveClient(
-          { name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword },
-          request.method === "PUT" ? originalName : undefined,
-        );
-        sendJson(response, 200, saved);
+        const appPassword = form.appPassword?.trim() ?? "";
+        const account = { name: form.name, siteUrl: form.siteUrl, username: form.username };
+        const saved =
+          request.method === "PUT"
+            ? await store.update(form.originalName ?? form.name, {
+                ...account,
+                ...(appPassword ? { appPassword } : {}),
+              })
+            : await store.create({ ...account, appPassword });
+        sendJson(response, 200, { name: saved.name, siteUrl: saved.siteUrl });
         return;
       }
       const clientRoute = requestUrl.pathname.match(/^\/api\/clients\/([^/]+)\/test$/);
       const deleteRoute = requestUrl.pathname.match(/^\/api\/clients\/([^/]+)$/);
       if (request.method === "POST" && clientRoute) {
-        const client = await store.getClient(decodeURIComponent(clientRoute[1]));
-        if (!client) throw new Error("Client not found.");
         try {
-          await createWordPressClient(client, undefined, {
-            fetchImpl: options.fetchImpl,
+          const client = await store.createClient(decodeURIComponent(clientRoute[1]), {
+            fetchImplementation: options.fetchImpl,
             communication: options.communication,
-          }).request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
+          });
+          await client.request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
         } catch (error) {
           sendJson(response, 400, { error: safeErrorMessage(error, true) });
           return;
@@ -301,24 +299,29 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
         return;
       }
       if (request.method === "DELETE" && deleteRoute) {
-        await store.removeClient(decodeURIComponent(deleteRoute[1]));
+        await store.remove(decodeURIComponent(deleteRoute[1]));
         sendJson(response, 200, { ok: true });
         return;
       }
       if (request.method === "POST" && requestUrl.pathname === "/api/test") {
         const form = parseClientForm(await readJsonBody(request), true);
-        let appPassword = form.appPassword?.trim() ?? "";
-        if (form.originalName && !appPassword) {
-          const existing = await store.getClient(form.originalName);
-          if (!appPassword) appPassword = existing?.appPassword ?? "";
+        const appPassword = form.appPassword?.trim() ?? "";
+        const existing = !appPassword && form.originalName ? await store.get(form.originalName) : null;
+        if (!appPassword && (!existing || existing.username !== form.username || existing.siteUrl !== form.siteUrl)) {
+          throw new Error("Provide an Application Password to test a new site or username.");
         }
-        if (!appPassword) throw new Error("Application Password must be provided for a connection test.");
         try {
-          await createWordPressClient(
-            { name: form.name, siteUrl: form.siteUrl, username: form.username, appPassword },
-            undefined,
-            { fetchImpl: options.fetchImpl, communication: options.communication },
-          ).request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
+          const client = existing
+            ? await store.createClient(existing.name, {
+                siteUrl: form.siteUrl,
+                fetchImplementation: options.fetchImpl,
+                communication: options.communication,
+              })
+            : createWordPressClient({ ...form, appPassword }, undefined, {
+                fetchImpl: options.fetchImpl,
+                communication: options.communication,
+              });
+          await client.request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
         } catch (error) {
           sendJson(response, 400, { error: safeErrorMessage(error, true) });
           return;

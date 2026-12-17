@@ -59,7 +59,7 @@ try {
         cwd: directory,
       }),
     );
-    assert.equal((await client.listTools()).tools.length, 23);
+    assert.equal((await client.listTools()).tools.length, 20);
     const result = await client.callTool({ name: "wp_schema_query", arguments: { schema: "post" } });
     assert.ok(!result.isError && result.structuredContent);
     console.log(`Verified installation of ${pack.name}@${pack.version}.`);
