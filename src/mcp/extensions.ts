@@ -1,5 +1,5 @@
 import { tools } from "./registry/index.js";
-import { EXTENSION_NAMES } from "#edition";
+import { EXTENSION_NAMES } from "./edition.js";
 export { EXTENSION_NAMES };
 
 /** 启动时校验拓展，空数组表示仅基础工具，不存在的拓展立即报错。 */

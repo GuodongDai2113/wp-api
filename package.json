@@ -1,6 +1,6 @@
 {
   "name": "@jellydai/wp-api",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": "JellyDai",
   "license": "MIT",
   "description": "A local MCP server for WordPress with 20 tools for content, media, menus, site settings and REST API discovery.",
@@ -37,9 +37,11 @@
   "files": [
     "build/bin",
     "build/src/*.js",
+    "build/src/*.d.ts",
     "build/src/accounts",
     "build/src/services",
     "build/src/mcp/*.js",
+    "build/src/mcp/*.d.ts",
     "build/src/mcp/execution",
     "build/src/mcp/presentation",
     "build/src/mcp/registry",
@@ -106,11 +108,18 @@
     "typescript-eslint": "^8.75.0",
     "vite": "^7.3.8"
   },
-  "imports": {
-    "#edition": "./build/src/mcp/edition.js"
-  },
   "packageManager": "npm@11.16.0",
   "allowScripts": {
     "esbuild@0.28.2": true
+  },
+  "exports": {
+    ".": "./build/src/index.js",
+    "./mcp": "./build/src/mcp/index.js",
+    "./services": "./build/src/services/index.js",
+    "./files": "./build/src/files.js",
+    "./agent": "./build/src/agent-config.js",
+    "./cli": "./build/src/cli.js",
+    "./package.json": "./package.json",
+    "./build/*": "./build/*"
   }
 }

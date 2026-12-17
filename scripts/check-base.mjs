@@ -22,6 +22,18 @@ for (const { path } of pack.files) {
 assert.ok(pack.files.some((file) => file.path === "LICENSE"));
 for (const entry of ["accounts/index", "services/index", "services/base/media/image-worker", "mcp/edition"])
   assert.ok(pack.files.some((file) => file.path === "build/src/" + entry + ".js"));
+
+/** 发布包的每个公共代码入口都必须带有配套类型声明。 */
+const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+for (const file of Object.values(manifest.exports)) {
+  if (!file.endsWith(".js")) continue;
+  const path = file.slice(2);
+  for (const expected of [path, path.replace(/\.js$/, ".d.ts")])
+    assert.ok(
+      pack.files.some((entry) => entry.path === expected),
+      expected,
+    );
+}
 assert.deepEqual(EXTENSION_NAMES, []);
 assert.throws(() => createWpApiMcpServer({ extensions: ["packages"] }), /extensions/);
 await assert.rejects(executeWpApiTool("wp_packages_install"), /Unknown MCP tool/);

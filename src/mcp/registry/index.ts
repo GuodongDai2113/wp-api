@@ -1,4 +1,3 @@
-import { extensionTools } from "#edition";
 import type { ToolDefinition } from "./definition.js";
 import { clientsTools } from "../tools/base/clients.js";
 import { schemaTools } from "../tools/base/schema.js";
@@ -10,7 +9,7 @@ import { settingsTools } from "../tools/base/settings.js";
 import { mediaTools } from "../tools/base/media.js";
 import { packagesTools } from "../tools/base/packages.js";
 
-/** 先注册原生工具，再装配当前版本的拓展，工具名联合类型直接来自定义。 */
+/** 基础工具列表独立于宿主后续装配的扩展。 */
 const definitions = [
   ...clientsTools,
   ...schemaTools,
@@ -22,11 +21,10 @@ const definitions = [
   ...settingsTools,
   ...mediaTools,
   ...packagesTools,
-  ...extensionTools,
 ] as const;
 
 /** 由已登记工具推导的名称集合。 */
-export type WpApiToolName = (typeof definitions)[number]["name"];
+export type WpApiToolName = (typeof definitions)[number]["name"] | `wp_${string}`;
 
 /** 创建唯一索引，在注册任何 SDK 回调之前发现重复名称。 */
 export function indexTools(tools: readonly ToolDefinition[]): ReadonlyMap<string, ToolDefinition> {
@@ -39,6 +37,21 @@ export function indexTools(tools: readonly ToolDefinition[]): ReadonlyMap<string
 }
 
 /** 注册与直接执行共用此索引，避免按名称前缀推测能力。 */
-export const tools = indexTools(definitions);
+export let tools = indexTools(definitions);
 /** 对外只读工具名称列表。 */
-export const WP_API_TOOL_NAMES = Object.freeze(definitions.map((tool) => tool.name));
+export let WP_API_TOOL_NAMES: readonly WpApiToolName[] = Object.freeze(definitions.map((tool) => tool.name));
+/** 防止嵌套安装时外层快照覆盖已提交的工具。 */
+let installing = false;
+/** 先检查完整索引，再执行扩展注册并一次性发布工具快照。 */
+export function installTools(additions: readonly ToolDefinition[], setup: () => void) {
+  const next = indexTools([...tools.values(), ...additions]);
+  if (installing) throw new TypeError("Nested extension registration is not supported.");
+  installing = true;
+  try {
+    setup();
+  } finally {
+    installing = false;
+  }
+  tools = next;
+  WP_API_TOOL_NAMES = Object.freeze([...next.keys()] as WpApiToolName[]);
+}

@@ -27,6 +27,7 @@ function extractEditableText(value: unknown): string | undefined {
 function createResourceTransferItem(entity: WordPressResourceEntity, config: ResourceConfig): ResourceBatchUpdateItem {
   assertPositiveId(entity.id, "Exported ID");
   const { categoryField, tagField, hierarchical, supportsMenuOrder, taxonomies } = config;
+  const meta = isJsonObject(entity.meta) ? (config.metaHooks?.exportMeta?.(entity.meta) ?? entity.meta) : undefined;
   const tags = tagField ? entity[tagField] : undefined;
   const categories = categoryField ? entity[categoryField] : undefined;
   const associations = Object.entries(taxonomies ?? {})
@@ -54,14 +55,14 @@ function createResourceTransferItem(entity: WordPressResourceEntity, config: Res
           categories: Array.isArray(categories) ? categories : undefined,
           /** 保留动态分类法关联，缺失字段不触发清空。 */
           taxonomies: associations.length ? Object.fromEntries(associations) : undefined,
-          meta: isJsonObject(entity.meta) ? entity.meta : undefined,
+          meta,
         })
       : compactObject({
           name: typeof entity.name === "string" ? entity.name : undefined,
           slug: typeof entity.slug === "string" ? entity.slug : undefined,
           description: typeof entity.description === "string" ? entity.description : undefined,
           parent: hierarchical !== false && typeof entity.parent === "number" ? entity.parent : undefined,
-          meta: isJsonObject(entity.meta) ? entity.meta : undefined,
+          meta,
         });
   return { id: entity.id, data: data as ResourceBatchBodyInput };
 }

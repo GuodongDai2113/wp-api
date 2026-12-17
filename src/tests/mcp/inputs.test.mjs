@@ -243,3 +243,54 @@ test("公共查找按 JSON Pointer 限定子树，路径重叠不重复计数，
   const missing = await run("wp_settings_query", { find: { text: "match", paths: ["/data/01"] } });
   assert.equal(missing.total, 0);
 });
+
+test("Public extension API scopes registered resources, rejects collisions and snapshots tools", async () => {
+  const { registerWpApiExtension, WP_API_TOOL_NAMES, executeWpApiTool } = await import("@jellydai/wp-api/mcp");
+  const { registerPostType, registerTaxonomy, getResourceConfig } = await import("@jellydai/wp-api/services");
+  const original = [...WP_API_TOOL_NAMES];
+  const definition = {
+    /** 独立测试扩展的标识。 */ name: "library",
+    /** 使用真实 SDK 注册资源。 */ setup() {
+      registerPostType("book", { /** 自定义集合地址。 */ restBase: "books" });
+      registerTaxonomy("genre", "book");
+    },
+    /** 只读取本地注册信息。 */ tools: [
+      {
+        /** 查询工具名。 */ name: "wp_library_query",
+        /** 工具标题。 */ title: "Library",
+        /** 说明工具用途。 */ description: "Look up a registered resource.",
+        /** 无写入行为。 */ annotations: { /** 只读提示。 */ readOnlyHint: true },
+        /** 不连接远端。 */ connection: "local",
+        /** 使用可见资源枚举。 */ inputSchema: ({ resourceSchema }) => ({
+          /** 原生资源标识。 */ resource: resourceSchema,
+        }),
+        /** 返回本地路由。 */ handler: ({ resource }) => getResourceConfig(resource).route,
+      },
+    ],
+  };
+  assert.throws(
+    () =>
+      registerWpApiExtension({
+        /** 用于验证同步约束的扩展名。 */ name: "delayed",
+        /** 不允许在异步操作后继续注册。 */ async setup() {},
+      }),
+    /synchronous/,
+  );
+  assert.throws(
+    () =>
+      registerWpApiExtension({
+        /** 外层扩展名。 */ name: "nested",
+        /** 验证嵌套装配不会覆盖工具快照。 */ setup() {
+          registerWpApiExtension(definition);
+        },
+      }),
+    /Nested/,
+  );
+  registerWpApiExtension(definition);
+  assert.equal(await executeWpApiTool("wp_library_query", { resource: "book" }), "books");
+  assert.equal(await executeWpApiTool("wp_library_query", { resource: "genre" }), "genre");
+  await assert.rejects(executeWpApiTool("wp_library_query", { resource: "book" }, { extensions: [] }), /disabled/);
+  assert.throws(() => registerWpApiExtension(definition), /duplicate extension/);
+  assert.throws(() => registerWpApiExtension({ ...definition, name: "collision" }), /Duplicate MCP tool/);
+  assert.deepEqual((await import("@jellydai/wp-api/mcp")).WP_API_TOOL_NAMES, [...original, "wp_library_query"]);
+});

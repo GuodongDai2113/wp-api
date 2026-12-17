@@ -39,6 +39,7 @@ export async function prepareResourceData(
   const data = { ...inline };
   assertResourceBodyFields(config, data);
   if (metaFile !== undefined || inline.meta !== undefined) data.meta = await resolveResourceMeta(bodyInput);
+  if (data.meta) config.metaHooks?.validateMeta?.(data.meta);
   if (target.type === "post") {
     const content = await resolveContentInput({ content: inline.content, contentFile });
     if (content !== undefined) data.content = gutenberg ? convertHtmlToGutenberg(content) : content;

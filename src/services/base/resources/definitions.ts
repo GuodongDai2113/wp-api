@@ -1,6 +1,8 @@
 import {
   createWordPress,
   createWordPressRegistry,
+  type PostTypeOptions,
+  type TaxonomyOptions,
   type WordPressRegistry,
   type ResourceType,
   type WordPressRest,
@@ -22,6 +24,7 @@ export type TaxonomyResourceTarget = Extract<SdkTarget, { type: "taxonomy" }>;
 export type ResourceTarget = PostResourceTarget | TaxonomyResourceTarget;
 /** 工具生成查询、批量请求和导出数据所需的端点能力。 */
 export interface ResourceConfig {
+  /** 当前注册对象附带的元数据处理规则。 */ metaHooks?: ResourceMetaHooks;
   /** 控制器类型。 */
   type: ResourceType;
   /** 原生注册标识。 */
@@ -58,6 +61,35 @@ export function createBusinessRegistry() {
 }
 /** 所有工具默认使用的业务注册表。 */
 export const businessRegistry = createBusinessRegistry();
+
+/** 在工具层处理文件输入和导出，SDK 只负责原生资源。 */
+export interface ResourceMetaHooks {
+  /** 完成内联或文件解析后、发出写请求前执行校验。 */
+  validateMeta?(meta: Readonly<Record<string, unknown>>): void;
+  /** 返回允许写入导出文件的元数据。 */
+  exportMeta?(meta: Readonly<Record<string, unknown>>): Record<string, unknown>;
+}
+/** 使用 SDK 注册对象作为键，隔离不同站点的同名资源。 */
+const hooks = new WeakMap<object, ResourceMetaHooks>();
+/** 向工具默认注册表添加文章类型，默认允许 REST 访问。 */
+export function registerPostType(
+  name: string,
+  options: PostTypeOptions & { /** 文章元数据规则。 */ metaHooks?: ResourceMetaHooks } = {},
+) {
+  const { metaHooks, ...args } = options;
+  const entry = businessRegistry.registerPostType(name, { /** 默认加入工具目录。 */ showInRest: true, ...args });
+  if (metaHooks) hooks.set(entry, metaHooks);
+}
+/** 注册分类法并关联文章类型，继承当前扩展的可见范围。 */
+export function registerTaxonomy(
+  name: string,
+  types: string | string[],
+  options: TaxonomyOptions & { /** 分类项元数据规则。 */ metaHooks?: ResourceMetaHooks } = {},
+) {
+  const { metaHooks, ...args } = options;
+  const entry = businessRegistry.registerTaxonomy(name, types, { /** 默认加入工具目录。 */ showInRest: true, ...args });
+  if (metaHooks) hooks.set(entry, metaHooks);
+}
 /** 站点独立的元数据接口，不保存账号或网络客户端。 */
 const catalogs = new WeakMap<WordPressRegistry, WordPressRest>();
 /** 单次操作生成的目标只关联当前站点。 */
@@ -87,8 +119,10 @@ export function registryFor(target: ResourceTarget) {
 export function getResourceTargetConfig(target: ResourceTarget, registry = registryFor(target)): ResourceConfig {
   const config = catalog(registry).getConfig(sdkTarget(target));
   if (config.namespace && config.namespace !== "wp/v2") throw new TypeError("Unsupported REST namespace.");
+  const entry = config.type === "post" ? registry.getPostType(config.slug) : registry.getTaxonomy(config.slug);
   const { category, post_tag, ...taxonomies } = config.type === "post" ? config.taxonomies : {};
   return {
+    /** 当前站点和资源的私有元数据规则。 */ metaHooks: entry ? hooks.get(entry) : undefined,
     /** 原生控制器类型。 */ type: config.type,
     /** 注册名称。 */ wpName: config.slug,
     /** 经过 SDK 校验的集合路径。 */ route: config.route,
@@ -125,4 +159,13 @@ export function getResourceNames(type?: ResourceType) {
     .resources()
     .filter((config) => (!type || config.type === type) && (!config.namespace || config.namespace === "wp/v2"))
     .map((config) => config.slug);
+}
+
+/** 为不区分文章与分类的扩展解析唯一目标，拒绝同名资源误写。 */
+export function getResourceConfig(name: string): ResourceConfig {
+  const post = getResourceNames("post").includes(name);
+  const taxonomy = getResourceNames("taxonomy").includes(name);
+  if (post && taxonomy) throw new TypeError("Ambiguous resource: " + name);
+  if (!post && !taxonomy) throw new TypeError("Unknown resource: " + name);
+  return getResourceTargetConfig(resolveResourceTarget(post ? "post" : "taxonomy", name));
 }

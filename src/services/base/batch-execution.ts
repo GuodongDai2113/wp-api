@@ -7,7 +7,7 @@ import {
 } from "@jellydai/wp-ts-sdk/includes";
 import type { BatchRequester } from "@jellydai/wp-ts-sdk/client";
 /** 菜单与资源写入共用的请求体预算，全部分块通过预检后才允许发送。 */
-const batchLimits = Object.freeze({
+export const batchLimits = Object.freeze({
   /** 单个 HTTP 请求体最多八兆字节。 */
   requestBytes: 8 * 1024 * 1024,
   /** 单次业务操作累计最多二十五兆字节。 */

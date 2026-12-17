@@ -18,8 +18,7 @@
     "types": ["node", "vite/client"],
     "noEmitOnError": true,
     "paths": {
-      "@/*": ["./app/src/*"],
-      "#edition": ["./src/mcp/edition.ts"]
+      "@/*": ["./app/src/*"]
     }
   },
   "include": ["bin/**/*.ts", "app/**/*.ts", "app/**/*.tsx", "src/**/*.ts"],

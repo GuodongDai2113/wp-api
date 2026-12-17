@@ -4,7 +4,6 @@ import type { z } from "zod";
 import type { WordPressClient } from "@jellydai/wp-ts-sdk/client";
 import type { WpApiToolContext, WpApiToolInput } from "../types.js";
 import type { resourceSchemas } from "../schemas/resources.js";
-import type { EXTENSION_NAMES } from "../extensions.js";
 
 /** 每个工具的协议元数据与执行策略，动态参数在服务装配时生成。 */
 interface Metadata {
@@ -17,7 +16,7 @@ interface Metadata {
   /** 标识读写、破坏性、幂等性及外部交互。 */
   annotations: ToolAnnotations;
   /** 省略表示所有实例都提供的基础能力。 */
-  extension?: (typeof EXTENSION_NAMES)[number];
+  extension?: string;
   /** 指定执行前需要校验的本地文件，列表导出仅在 list 操作时生效。 */
   localPath?: "file" | "jsonFile" | "listOutput";
   /** 共用资源服务的写入动作，用于生成回执及判定批量失败。 */

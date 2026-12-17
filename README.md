@@ -218,7 +218,7 @@ CI tests Node.js 22.14.0, 22 and 24 on Linux and Node.js 24 on Windows. Use npm 
 
 ## GitHub releases
 
-Push a stable tag such as `v2.0.0` on the tested commit with the matching version in `package.json`. Optionally add English release notes in `.github/releases/v2.0.0.md` before tagging.
+Push a stable tag such as `v2.1.0` on the tested commit with the matching version in `package.json`. Optionally add English release notes in `.github/releases/v2.1.0.md` before tagging.
 
 The release workflow runs the full verification suite and publishes a [GitHub Release](https://github.com/GuodongDai2113/wp-api/releases) with the `@jellydai/wp-api` tarball and its SHA-256 checksum. Publishing to [npm](https://www.npmjs.com/package/@jellydai/wp-api) remains a separate step.
 
@@ -227,3 +227,24 @@ The release workflow runs the full verification suite and publishes a [GitHub Re
 Report issues on [GitHub](https://github.com/GuodongDai2113/wp-api/issues). Remove credentials, encryption keys and private site data before posting.
 
 Copyright © 2026 JellyDai. Released under the [MIT License](https://github.com/GuodongDai2113/wp-api/blob/main/LICENSE).
+
+## Extension API
+
+Use the public package entry points to install trusted extensions before starting the server. The default CLI installs none.
+
+```ts
+import { registerWpApiExtension } from "@jellydai/wp-api/mcp";
+import { registerPostType, registerTaxonomy } from "@jellydai/wp-api/services";
+
+registerWpApiExtension({
+  /** 扩展标识决定资源和工具的可见范围。 */
+  name: "library",
+  /** 宿主将以下原生类型注册到 SDK。 */
+  setup() {
+    registerPostType("book");
+    registerTaxonomy("genre", "book");
+  },
+});
+```
+
+The optional `tools` array inherits the extension name. Resource options accept `metaHooks.validateMeta` for write validation and `metaHooks.exportMeta` for export filtering. Pass `extensions: []` to create a base-only server. Use `@jellydai/wp-api/cli` for CLI settings and server identity, `/files` for bounded file operations and `/agent` for agent configuration.
