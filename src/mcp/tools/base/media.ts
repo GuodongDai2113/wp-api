@@ -4,7 +4,7 @@ import {
   queryMedia,
   updateMediaItems,
   deleteMediaItems,
-} from "../../../features/base/media/service.js";
+} from "../../../services/base/media/service.js";
 import { z } from "zod";
 import { fieldsSchema } from "../../schemas/fields.js";
 import { nonBlankStringSchema, globalInputShape } from "../../schemas/common.js";

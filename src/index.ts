@@ -1,4 +1,3 @@
-/** 新版 wp-api 服务端模块的公共出口。 */
-export * from "./core/index.js";
-export * from "./features/index.js";
-export * from "./includes/index.js";
+/** 公开账号适配和服务入口，客户端与原生资源接口由 SDK 提供。 */
+export * from "./accounts/index.js";
+export * from "./services/index.js";

@@ -1,6 +1,7 @@
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import type { z } from "zod";
-import type { WordPressClient } from "../../core/index.js";
+
+import type { WordPressClient } from "@jellydai/wp-ts-sdk/client";
 import type { WpApiToolContext, WpApiToolInput } from "../types.js";
 import type { resourceSchemas } from "../schemas/resources.js";
 import type { EXTENSION_NAMES } from "../extensions.js";

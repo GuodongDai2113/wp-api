@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { queryRegistry } from "../../../features/base/resources/registry.js";
+import { queryRegistry } from "../../../services/base/resources/registry.js";
 import { remote, type ToolDefinition } from "../../registry/definition.js";
 import { globalInputShape } from "../../schemas/common.js";
 

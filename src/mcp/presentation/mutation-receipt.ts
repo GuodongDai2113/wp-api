@@ -1,4 +1,4 @@
-import { isJsonObject } from "../../includes/objects.js";
+import { isJsonObject } from "../../services/support/objects.js";
 
 /** 单条资源操作的最小回执；不根据输入推断字段已成功保存。 */
 export interface MutationReceipt {

@@ -1,5 +1,5 @@
-import { withExtensionScope } from "../../features/base/schema/tool-scope.js";
-import { validateFields } from "../../features/support/fields.js";
+import { withExtensionScope } from "../../services/base/schema/tool-scope.js";
+import { validateFields } from "../../services/support/fields.js";
 import { isToolEnabled, validateExtensions } from "../extensions.js";
 import { tools, type WpApiToolName } from "../registry/index.js";
 import type { WpApiToolInput, WpApiToolContext } from "../types.js";

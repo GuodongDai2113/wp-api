@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { withExtensionScope } from "../../features/base/schema/tool-scope.js";
+import { withExtensionScope } from "../../services/base/schema/tool-scope.js";
 import { measureToolCall, writeDiagnostic } from "../diagnostics.js";
 import { isToolEnabled, validateExtensions } from "../extensions.js";
 import { executeWpApiTool } from "../execution/execute.js";

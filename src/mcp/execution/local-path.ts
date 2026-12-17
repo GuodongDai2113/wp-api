@@ -1,7 +1,7 @@
 import { tools } from "../registry/index.js";
 import type { WpApiToolName } from "../registry/index.js";
 import type { WpApiToolInput, WpApiToolContext } from "../types.js";
-import { validateMediaBatchImport, type MediaBatchImportInput } from "../../features/base/media/service.js";
+import { validateMediaBatchImport, type MediaBatchImportInput } from "../../services/base/media/service.js";
 import { mkdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 

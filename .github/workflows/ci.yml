@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        node: ["20.19.0", "22.x", "24.x"]
+        node: ["22.14.0", "22.x", "24.x"]
         include:
           - os: windows-latest
             node: "24.x"
@@ -40,8 +40,8 @@ jobs:
       - name: Check formatting, lint and types
         if: matrix.os == 'ubuntu-latest' && matrix.node == '24.x'
         run: npm run check
-      - name: Run tests
-        run: npm test
+      - name: Test services with simulated WordPress responses
+        run: npm run test:services
       - name: Build and verify the public package
         run: npm run test:public
       - name: Test a production-only installation

@@ -1,5 +1,5 @@
-import { resourceOverview } from "../../features/base/resources/options.js";
-import { getResourceTargetConfig, resolveResourceTarget } from "../../features/base/resources/definitions.js";
+import { resourceOverview } from "../../services/base/resources/options.js";
+import { getResourceTargetConfig, resolveResourceTarget } from "../../services/base/resources/definitions.js";
 import type { WpApiToolName } from "../registry/index.js";
 import type { WpApiToolInput } from "../types.js";
 

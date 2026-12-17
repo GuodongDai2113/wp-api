@@ -1,4 +1,5 @@
-import { queryStoredClients, type StoredClientQueryInput } from "../../../core/index.js";
+import { queryStoredClients, type StoredClientQueryInput } from "../../../accounts/index.js";
+
 import { z } from "zod";
 import { nonBlankStringSchema } from "../../schemas/common.js";
 import type { ToolDefinition } from "../../registry/definition.js";

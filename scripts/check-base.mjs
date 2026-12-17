@@ -15,11 +15,13 @@ const forbidden =
   /elementor|chufan|jelly-|wp_seo_|wp_inquiry_|wp_packages_(activate|deactivate|install)|custom_code_|\/extension\//i;
 for (const { path } of pack.files) {
   assert.match(path, /^(?:package\.json|README\.md|LICENSE|build\/(?:app|bin|src)\/.+)$/);
+  assert.doesNotMatch(path, /^build\/src\/(?:core|includes|features)\//);
   assert.doesNotMatch(path, /\/(?:tests|extension)\/|\.map$/);
   if (path.endsWith(".js")) assert.doesNotMatch(readFileSync(path, "utf8"), forbidden, path);
 }
 assert.ok(pack.files.some((file) => file.path === "LICENSE"));
-assert.ok(pack.files.some((file) => file.path === "build/src/mcp/edition.js"));
+for (const entry of ["accounts/index", "services/index", "mcp/edition"])
+  assert.ok(pack.files.some((file) => file.path === "build/src/" + entry + ".js"));
 assert.deepEqual(EXTENSION_NAMES, []);
 assert.throws(() => createWpApiMcpServer({ extensions: ["packages"] }), /extensions/);
 await assert.rejects(executeWpApiTool("wp_packages_install"), /Unknown MCP tool/);

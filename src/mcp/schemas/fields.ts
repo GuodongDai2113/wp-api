@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { validateFields } from "../../features/support/fields.js";
+import { validateFields } from "../../services/support/fields.js";
 
 /** 资源和媒体共用字段选择规则，确保工具输入和领域投影接受相同的路径。 */
 export const fieldsSchema = z

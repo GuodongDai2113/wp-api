@@ -1,4 +1,4 @@
-import { queryPackages } from "../../../features/base/packages/service.js";
+import { queryPackages } from "../../../services/base/packages/service.js";
 import { z } from "zod";
 import { nonBlankStringSchema, globalInputShape, packageTypeSchema } from "../../schemas/common.js";
 import { remote, type ToolDefinition } from "../../registry/definition.js";

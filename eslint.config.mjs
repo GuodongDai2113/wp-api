@@ -24,13 +24,8 @@ export default defineConfig(
     },
   },
   {
-    // 账号解析错误可能附带凭据，禁止把底层异常传给调用方。
-    files: ["src/core/accounts/store.ts"],
-    rules: { "preserve-caught-error": "off" },
-  },
-  {
-    // URL 与 HTML 校验使用正则显式拒绝控制字符。
-    files: ["src/core/rest/url.ts", "src/features/support/content-utils/gutenberg.ts"],
+    // HTML 校验使用正则显式拒绝控制字符。
+    files: ["src/services/support/content-utils/gutenberg.ts"],
     rules: { "no-control-regex": "off" },
   },
 );

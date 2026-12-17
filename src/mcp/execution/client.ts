@@ -1,5 +1,6 @@
-import { WordPressClient, type WordPressClientInput } from "../../core/index.js";
-import { normalizeRestApiDomain } from "../../features/base/router/service.js";
+import { resolveWordPressClient, type WordPressClientInput } from "../../accounts/index.js";
+import { WordPressClient } from "@jellydai/wp-ts-sdk/client";
+import { normalizeRestApiDomain } from "../../services/base/router/service.js";
 import { createDiagnosticFetch } from "../diagnostic-fetch.js";
 import type { WpApiToolInput, WpApiToolContext } from "../types.js";
 
@@ -17,7 +18,7 @@ function readOptionalString(input: WpApiToolInput, key: string): string | undefi
 
 /** 通过保存的客户配置建立连接，并让请求参与当前调用的诊断。 */
 function savedClient(input: WordPressClientInput, context: WpApiToolContext) {
-  const resolver = context.resolveClientImpl ?? WordPressClient.fromSaved;
+  const resolver = context.resolveClientImpl ?? resolveWordPressClient;
   return resolver(input, { ...context, fetchImpl: createDiagnosticFetch(context.fetchImpl) });
 }
 

@@ -3,7 +3,7 @@ import {
   type SchemaQueryInput,
   getSchemaNames,
   WP_SCHEMA_SECTIONS,
-} from "../../../features/base/schema/service.js";
+} from "../../../services/base/schema/service.js";
 import { z } from "zod";
 import type { ToolDefinition } from "../../registry/definition.js";
 

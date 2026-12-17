@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getResourceNames } from "../../features/base/resources/definitions.js";
+import { getResourceNames } from "../../services/base/resources/definitions.js";
 
 /** 在当前服务的拓展作用域内生成资源枚举，避免缓存其他实例的资源。 */
 export function resourceSchemas() {

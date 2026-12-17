@@ -1,5 +1,5 @@
 import { getQueryOverviewFields } from "../support/query-projection.js";
-import { projectResource, validateFields } from "../../features/support/fields.js";
+import { projectResource, validateFields } from "../../services/support/fields.js";
 import type { WpApiToolName } from "../registry/index.js";
 import type { WpApiToolInput } from "../types.js";
 /** 工具输出模式：概览精简业务正文字段，完整模式保留全部结果。 */

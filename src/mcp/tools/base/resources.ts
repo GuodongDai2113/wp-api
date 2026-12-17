@@ -5,9 +5,10 @@ import {
   deleteResources,
   queryResource,
   updateResources,
-} from "../../../features/base/resources/service.js";
-import { resolveResourceTarget } from "../../../features/base/resources/definitions.js";
-import type { WordPressClient } from "../../../core/index.js";
+} from "../../../services/base/resources/service.js";
+import { resolveResourceTarget } from "../../../services/base/resources/definitions.js";
+
+import type { WordPressClient } from "@jellydai/wp-ts-sdk/client";
 import type { WpApiToolInput } from "../../types.js";
 import type { resourceSchemas } from "../../schemas/resources.js";
 import { z } from "zod";

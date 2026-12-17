@@ -1,6 +1,6 @@
-import { MAX_INLINE_ITEMS } from "../../features/base/batch-input.js";
+import { MAX_INLINE_ITEMS } from "../../services/base/batch-input.js";
 import { z } from "zod";
-import { normalizeRestApiDomain } from "../../features/base/router/service.js";
+import { normalizeRestApiDomain } from "../../services/base/router/service.js";
 
 /** 判断站点地址是否是适合作为 WordPress 根地址的 HTTP(S) URL。 */
 export function isSafeSiteUrl(value: string): boolean {

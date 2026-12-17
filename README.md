@@ -4,7 +4,7 @@ Manage WordPress from an MCP client. The server runs locally, communicates with 
 
 ## Quick start
 
-Install Node.js 20.19 or later. For site access, create a WordPress application password for a dedicated user with only the permissions you need.
+Install Node.js 22.14 or later. For site access, create a WordPress application password for a dedicated user with only the permissions you need.
 
 ```bash
 npm install -g @jellydai/wp-api
@@ -12,7 +12,7 @@ wp-api --version
 wp-api-config
 ```
 
-In the browser, enter a connection name such as `Production`, the site URL, your WordPress username and the application password. Test the connection and save it. When editing a connection, leave the password blank to keep the current one.
+In the browser, enter a connection name such as `Production`, the site URL, your WordPress username and the application password. Test the connection and save it. Leave the password blank to rename a connection. Changing the site URL or username requires a new application password.
 
 ## Connect an MCP client
 
@@ -118,7 +118,7 @@ Use `wp_registry_query` with a saved `client`, a `resource` (`postTypes`, `taxon
 
 ## Account storage
 
-The server stores accounts in a local JSON file and encrypts application passwords. The default directory depends on your operating system.
+The server uses `@jellydai/wp-ts-sdk` for WordPress requests, batch operations and account management. It stores accounts in a local JSON file and encrypts application passwords. The default directory depends on your operating system.
 
 - Windows — `%APPDATA%/wp-api`
 - macOS and Linux — `$XDG_CONFIG_HOME/wp-api` or `~/.config/wp-api` if unset
@@ -133,7 +133,9 @@ Uninstalling leaves your account file and encryption key in place.
 
 ## Build from source
 
-Use Node.js 24 for development (see `.nvmrc`) and npm 11. The server supports Node.js 20.19 or later. Run these commands from the repository root.
+The MCP tools call `src/services`, and `src/accounts` handles saved connections.
+
+Use Node.js 24 for development (see `.nvmrc`) and npm 11. The server supports Node.js 22.14 or later. Run these commands from the repository root.
 
 ```bash
 npm ci
@@ -145,20 +147,21 @@ Packaging rebuilds the server and configuration UI and checks the release files 
 
 ## Development checks
 
-| Command                | Purpose                                                                                              |
-| ---------------------- | ---------------------------------------------------------------------------------------------------- |
-| `npm run format`       | Apply Prettier to source, documentation and configuration files.                                     |
-| `npm run format:check` | Check formatting without writing files.                                                              |
-| `npm run lint`         | Run ESLint and fail on warnings.                                                                     |
-| `npm run lint:fix`     | Apply automatic lint fixes.                                                                          |
-| `npm run typecheck`    | Check TypeScript without emitting files.                                                             |
-| `npm run check`        | Check formatting, lint and types.                                                                    |
-| `npm test`             | Compile and run all tests.                                                                           |
-| `npm run test:public`  | Rebuild and inspect the public package and tool list.                                                |
-| `npm run test:install` | Install the current build in a temporary directory and test it over stdio. Requires registry access. |
-| `npm run verify`       | Run all checks, tests, the release build and the installation test in order.                         |
+| Command                 | Purpose                                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------- |
+| `npm run format`        | Apply Prettier to source, documentation and configuration files.                                     |
+| `npm run format:check`  | Check formatting without writing files.                                                              |
+| `npm run lint`          | Run ESLint and fail on warnings.                                                                     |
+| `npm run lint:fix`      | Apply automatic lint fixes.                                                                          |
+| `npm run typecheck`     | Check TypeScript without emitting files.                                                             |
+| `npm run check`         | Check formatting, lint and types.                                                                    |
+| `npm test`              | Run the service tests and public package checks.                                                     |
+| `npm run test:services` | Compile and run isolated service tests with the WordPress SDK and simulated HTTP responses.          |
+| `npm run test:public`   | Rebuild and inspect the public package and tool list.                                                |
+| `npm run test:install`  | Install the current build in a temporary directory and test it over stdio. Requires registry access. |
+| `npm run verify`        | Run static checks, service tests, package checks and the installation test.                          |
 
-CI tests Node.js 20.19.0, 22 and 24 on Linux and Node.js 24 on Windows. Use npm to update dependencies and commit the resulting `package-lock.json`. Keep source comments in Chinese and all user-facing text in English.
+CI tests Node.js 22.14.0, 22 and 24 on Linux and Node.js 24 on Windows. Use npm to update dependencies and commit the resulting `package-lock.json`. Keep source comments in Chinese and all user-facing text in English.
 
 ## GitHub releases
 

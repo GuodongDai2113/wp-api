@@ -1,4 +1,4 @@
-import { createMenus, deleteMenus, queryMenus, updateMenus } from "../../../features/base/menus/service.js";
+import { createMenus, deleteMenus, queryMenus, updateMenus } from "../../../services/base/menus/service.js";
 import { z } from "zod";
 import { nonBlankStringSchema, globalInputShape, deleteInputShape, upsertInputShape } from "../../schemas/common.js";
 import { remote, upsert, type ToolDefinition } from "../../registry/definition.js";

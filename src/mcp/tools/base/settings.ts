@@ -1,4 +1,4 @@
-import { querySettings, updateSettings } from "../../../features/base/settings/service.js";
+import { querySettings, updateSettings } from "../../../services/base/settings/service.js";
 import { z } from "zod";
 import { globalInputShape } from "../../schemas/common.js";
 import { remote, type ToolDefinition } from "../../registry/definition.js";

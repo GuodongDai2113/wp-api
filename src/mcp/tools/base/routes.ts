@@ -1,4 +1,4 @@
-import { getApiRoute } from "../../../features/base/router/service.js";
+import { getApiRoute } from "../../../services/base/router/service.js";
 import { z } from "zod";
 import { nonBlankStringSchema, restApiDomainSchema } from "../../schemas/common.js";
 import { remote, type ToolDefinition } from "../../registry/definition.js";
