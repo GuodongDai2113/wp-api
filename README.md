@@ -14,6 +14,10 @@ wp-api-config
 
 In the browser, enter a connection name such as `Production`, the site URL, your WordPress username and the application password. Test the connection and save it. Leave the password blank to rename a connection. Changing the site URL or username requires a new application password.
 
+## Upgrading from 1.x
+
+Use Node.js 22.14 or later and npm 10 or later. Restart the MCP server and refresh the tool list. There are now 20 tools. Update saved prompts and integrations that call separate create and update tools, pass flat collection filters or select full records with `detail`. See [Tools](#tools) for the new inputs. The agent installer now manages user configuration. Remove obsolete project entries manually if they would start a second server.
+
 ## Connect an MCP client
 
 Run the command for your client.
@@ -36,7 +40,7 @@ Ask your client to call `wp_schema_query` with the following arguments to see wh
 { "schema": "post", "section": "write" }
 ```
 
-Omit `section` for an overview or set `detail` to `full` for the complete definition.
+Omit `section` for an overview or set `full` to `true` for the complete definition.
 
 Once you have saved a connection, try these prompts with your own connection name.
 
@@ -59,7 +63,53 @@ The server provides 20 tools. Plugin and theme access is read-only. Other operat
 | Read and update site settings                | `wp_settings_query`, `wp_settings_update`                                 |
 | Inspect plugins and themes                   | `wp_packages_query`                                                       |
 
-Only query tools accept `detail` and `find`. Queries default to `overview`. Single writes return the service response without overview filtering. Batch operations retain their per-item results. Remove `detail` from write calls.
+### Tool inputs for agents
+
+Choose the target and operation first. Send only the parameters needed for that operation. Unknown keys are rejected, including keys inside `query`.
+
+| Purpose         | Parameters                                                                                                                                                  |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connect         | `client` is a saved connection name. Use `wp_client_query` to discover names. A `siteUrl` override must be same-origin.                                     |
+| Select a target | Keep `postType`, `taxonomy`, `packageType` or menu write `target` at the top level.                                                                         |
+| List            | Set `operation` to `list`. Put filters, `page` (starts at 1) and `per_page` (1–100) inside `query` for posts, terms, media, menus and packages.             |
+| Count           | Posts and terms accept `operation` set to `count` with the same filters. Omit `page`. Use `per_page` to calculate total pages.                              |
+| Get             | Use `id` for posts, terms, media or menus. Registry and client lookups use `name`. Package lookups use `package`. Omit `query`.                             |
+| Limit output    | Queries default to an overview. Use `fields` for specific post, term or media paths, or `full: true` for complete records. Explicit fields take precedence. |
+| Find text       | `query.search` filters records at the site. `find.text` searches the current response. Omit `find`, `fields` and `full` for counts and export-only calls.   |
+| Write           | Use `data` for changed fields, `id` for one target, `ids` for a shared action or `items` for distinct changes. File uploads use `filePath`.                 |
+
+For example, ask `wp_post_query` for five recent drafts and return just the identifiers and titles.
+
+```json
+{
+  "client": "Production",
+  "postType": "post",
+  "operation": "list",
+  "query": { "status": "draft", "orderby": "modified", "order": "desc", "per_page": 5 },
+  "fields": ["id", "title.rendered"]
+}
+```
+
+Read the editable text of one result with the same tool.
+
+```json
+{
+  "client": "Production",
+  "postType": "post",
+  "operation": "get",
+  "id": 42,
+  "context": "edit",
+  "fields": ["content.raw"]
+}
+```
+
+**Migration from the previous tool inputs.** Refresh the tool list before reusing saved calls. Replace `detail: "full"` with `full: true` and omit `detail: "overview"`. Move collection filters under `query` and use WordPress spellings such as `per_page`, `orderby`, `hide_empty`, `media_type` and `mime_type`. Change media `mediaId` and `mediaIds` to `id` and `ids`, including `items[].id` for updates. Keep write fields such as `featuredMedia` and `altText` in camelCase. Route discovery retains its own top-level `search`, `offset` and `limit`.
+
+### Keeping responses small
+
+Plugin and theme lists return identifiers, names, versions and activation status. Theme summaries also include the template. Use `full: true` for all metadata or `operation: "get"` for one package. Package pagination is local. WordPress still sends the full matching directory.
+
+Media summaries include the ID, title, URL, alt text, MIME type, original dimensions and parent post. For a compact image picker, request `"fields": ["id", "source_url"]`. Use `query.per_page` to override the default page size. Exports still read every matching record.
 
 ### Creating and updating records
 
@@ -88,12 +138,12 @@ For deletion, replace the old JSON file with `ids`. Terms, menus and menu items 
 
 `wp_menu_query` supports four operations.
 
-| Operation   | Arguments                                                | Result                                                                           |
-| ----------- | -------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `list`      | Optional `search`, `page`, `perPage`, `includeLocations` | Paged directory of menu IDs, names and locations. Use `get` to load a tree.      |
-| `get`       | Menu `id`                                                | Complete ordered tree with published and draft items                             |
-| `item`      | Menu item `id`                                           | One link with native REST keys. Set `detail` to `full` for all available fields. |
-| `locations` | No ID                                                    | Theme locations and assigned menu IDs                                            |
+| Operation   | Arguments                                                                   | Result                                                                         |
+| ----------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `list`      | Optional `query.search`, `query.page`, `query.per_page`, `includeLocations` | Paged directory of menu IDs, names and locations. Use `get` to load a tree.    |
+| `get`       | Menu `id`                                                                   | Complete ordered tree with published and draft items                           |
+| `item`      | Menu item `id`                                                              | One link with native REST keys. Set `full` to `true` for all available fields. |
+| `locations` | No ID                                                                       | Theme locations and assigned menu IDs                                          |
 
 For `wp_menu_upsert` and `wp_menu_delete`, replace the old `item` flag with an explicit `target` of `menu` or `item`. Both targets are deleted permanently. Omit `force`. The nested `data.target` still controls how the link opens.
 
@@ -107,9 +157,9 @@ Each location may be assigned to only one menu in a batch. Passing `locations: [
 
 Use `wp_registry_query` with a saved `client`, a `resource` (`postTypes`, `taxonomies` or `statuses`) and an `operation` (`list` or `get`). For `get`, supply the registry `name`, such as `post_tag`. Discovering a remote type does not enable local writes.
 
-- Both `wp_post_query` and `wp_term_query` accept `slug` as a string or list for `list` and `count`. Filters also apply to exports.
-- Post and term queries default to 20 records per page for both `list` and `count`. Use non-empty ID arrays for `include` and `exclude`. Both accept `order` and resource-specific `orderBy`. For terms, use `post` to filter by associated post, or `orderBy: "count"` to sort by usage.
-- Posts support `author`, `authorExclude`, `categories`, `tags`, one or more values for `status`, and ISO date-times for `after`, `before`, `modifiedAfter` and `modifiedBefore`. Hierarchical types accept `parent` (0 for roots). Pages also accept `parentExclude`.
+- Both `wp_post_query` and `wp_term_query` accept `query.slug` as a string or list for `list` and `count`. Filters also apply to exports.
+- Post, term and media lists default to 10 records per page. Post and term counts use the same page size. Use non-empty ID arrays for `include` and `exclude`. Both accept `order` and resource-specific `orderby`. For terms, use `post` to filter by associated post, or `orderby: "count"` to sort by usage.
+- Posts support `author`, `author_exclude`, `categories`, `tags`, one or more values for `status`, and ISO date-times for `after`, `before`, `modified_after` and `modified_before`. Hierarchical types accept `parent` (0 for roots). Pages also accept `parent_exclude`.
 - Use `taxonomies` in a post filter or write body, for example `{"taxonomies":{"category":[2],"post_tag":[3]}}`. Keys are registered taxonomy names. Existing `categories` and `tags` aliases remain available. Specify each association once. Writes replace IDs and an empty array clears the association. Filters require non-empty arrays.
 - Extension registrations can map additional names to REST fields with `taxonomies: { region: "regions" }`. Routes and mapped fields must be unique. Remote discovery grants no additional writes.
 - Post writes accept either `date` (site time) or `dateGmt` (UTC). Pages support `parent` and `menuOrder`. Parent changes check the ancestor chain on the same resource route before writing. Creating a term requires a non-blank `name`.
@@ -157,6 +207,7 @@ Packaging rebuilds the server and configuration UI and checks the release files 
 | `npm run check`         | Check formatting, lint and types.                                                                    |
 | `npm test`              | Run the service tests and public package checks.                                                     |
 | `npm run test:services` | Compile and run isolated service tests with the WordPress SDK and simulated HTTP responses.          |
+| `npm run test:inputs`   | Check tool schemas and calls through an in-memory MCP client with simulated site responses.          |
 | `npm run test:public`   | Rebuild and inspect the public package and tool list.                                                |
 | `npm run test:install`  | Install the current build in a temporary directory and test it over stdio. Requires registry access. |
 | `npm run verify`        | Run static checks, service tests, package checks and the installation test.                          |
@@ -165,7 +216,7 @@ CI tests Node.js 22.14.0, 22 and 24 on Linux and Node.js 24 on Windows. Use npm 
 
 ## GitHub releases
 
-Push a stable tag such as `v1.0.3` on the tested commit with the matching version in `package.json`. Optionally add English release notes in `.github/releases/v1.0.3.md` before tagging.
+Push a stable tag such as `v2.0.0` on the tested commit with the matching version in `package.json`. Optionally add English release notes in `.github/releases/v2.0.0.md` before tagging.
 
 The release workflow runs the full verification suite and publishes a [GitHub Release](https://github.com/GuodongDai2113/wp-api/releases) with the `@jellydai/wp-api` tarball and its SHA-256 checksum. Publishing to [npm](https://www.npmjs.com/package/@jellydai/wp-api) remains a separate step.
 

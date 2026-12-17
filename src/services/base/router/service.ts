@@ -379,7 +379,7 @@ export async function getApiRoute(client: WordPressClient, input: ApiRouteInput)
       !["fields", "arguments"].includes(input.section ?? ""))
   ) {
     throw new TypeError(
-      "propertyPath requires one name, fields/arguments and detail=full; use 1 to 20 safe property names.",
+      "propertyPath requires one name, fields/arguments and full=true; use 1 to 20 safe property names.",
     );
   }
   const apiPath = requestPath === "" ? "wp-json" : `wp-json/${requestPath}`;

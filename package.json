@@ -1,6 +1,6 @@
 {
   "name": "@jellydai/wp-api",
-  "version": "1.0.4",
+  "version": "2.0.0",
   "author": "JellyDai",
   "license": "MIT",
   "description": "A local MCP server for WordPress with 20 tools for content, media, menus, site settings and REST API discovery.",
@@ -64,7 +64,8 @@
     "pretest:services": "node -e \"fs.rmSync('build/service-tests',{recursive:true,force:true})\"",
     "test:services": "tsc -p src/tests && node --test \"build/service-tests/src/tests/services/*.test.js\"",
     "test:install": "node scripts/check-install.mjs",
-    "test:public": "npm run build && node scripts/check-base.mjs",
+    "test:inputs": "npm run build:server && node --test src/tests/mcp/inputs.test.mjs",
+    "test:public": "npm run build && node scripts/check-base.mjs && node --test src/tests/mcp/inputs.test.mjs",
     "test": "npm run test:services && npm run test:public",
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "npm run lint -- --fix",
@@ -75,12 +76,12 @@
   },
   "dependencies": {
     "@jellydai/wp-ts-sdk": "^1.0.2",
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "jsonc-parser": "^3.3.1",
     "parse5": "^7.3.0",
-    "sharp": "^0.35.3",
+    "sharp": "^0.35.6",
     "smol-toml": "^1.9.1",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@base-ui/react": "^1.9.0",

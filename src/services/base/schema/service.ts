@@ -394,9 +394,9 @@ function createSchemaDefinitions(): Record<WpSchemaName, SchemaDefinition> {
       writeShape: {
         filePath: "required string; local media path; JPEG/PNG are optimized as WebP when possible",
         post: "optional non-negative safe integer for upload and each batch item; parent post ID in initial upload, 0 leaves unattached",
-        mediaId: "positive attachment ID for query get, single update, or single delete",
-        mediaIds: "wp_media_delete batch mode: 1-100 unique positive attachment IDs",
-        items: "wp_media_upload: 1-100 upload objects; wp_media_update: 1-100 {mediaId,data} objects",
+        id: "positive attachment ID for query get, single update, or single delete",
+        ids: "wp_media_delete batch mode: 1-100 unique positive attachment IDs",
+        items: "wp_media_upload: 1-100 upload objects; wp_media_update: 1-100 {id,data} objects",
         data: "wp_media_update single mode: non-empty object with title, altText, caption, description, slug, post; empty strings clear text; post=0 detaches parent",
         force: "wp_media_delete: required literal true; permanently deletes attachment and files",
         title: "string",

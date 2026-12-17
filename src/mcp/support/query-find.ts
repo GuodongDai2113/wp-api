@@ -9,7 +9,7 @@ export const queryFindSchema = z
     caseSensitive: z.boolean().optional(),
     /** 限定响应中的子树路径，支持数组索引和 JSON Pointer 转义。 */
     paths: z
-      .array(z.string().regex(/^(?:\/(?:[^~]|~[01])*)*$/))
+      .array(z.string().regex(/^(?:\/(?:[^~]|~[01])*)?$/))
       .min(1)
       .optional(),
     /** 命中分页偏移，默认从第一处命中开始。 */
@@ -25,8 +25,7 @@ export const queryFindSchema = z
 export type QueryFindInput = z.infer<typeof queryFindSchema>;
 
 /** 遍历本次响应的字符串值，返回精确路径、原文偏移和短片段，不修改原始数据。 */
-export function findQueryText(data: unknown, input: QueryFindInput) {
-  const options = queryFindSchema.parse(input);
+export function findQueryText(data: unknown, options: QueryFindInput) {
   const offset = options.offset ?? 0;
   const limit = options.limit ?? 20;
   const context = options.context ?? 40;
@@ -38,11 +37,13 @@ export function findQueryText(data: unknown, input: QueryFindInput) {
     /** 片段在原字符串中的起始位置。 */ snippetStart: number;
     /** 包含命中及有限上下文的原文片段。 */ snippet: string;
   }[] = [];
+  // 每个根路径只解析一次。遍历进入选中子树后，无需逐个字符串再匹配路径。
+  const roots = new Set(options.paths);
   let total = 0;
   /** 按原响应顺序递归扫描，仅搜索指定子树中的字符串值。 */
-  function visit(value: unknown, path: string): void {
+  function visit(value: unknown, path: string, selected: boolean): void {
     if (typeof value === "string") {
-      if (options.paths && !options.paths.some((root) => path === root || path.startsWith(`${root}/`))) return;
+      if (!selected) return;
       pattern.lastIndex = 0;
       for (const match of value.matchAll(pattern)) {
         const index = total++;
@@ -54,11 +55,12 @@ export function findQueryText(data: unknown, input: QueryFindInput) {
       }
     } else if (value !== null && typeof value === "object") {
       for (const [key, child] of Object.entries(value)) {
-        visit(child, `${path}/${key.replace(/~/g, "~0").replace(/\//g, "~1")}`);
+        const next = `${path}/${key.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+        visit(child, next, selected || roots.has(next));
       }
     }
   }
-  visit(data, "");
+  visit(data, "", !options.paths || roots.has(""));
   return {
     scope: "current_response",
     total,

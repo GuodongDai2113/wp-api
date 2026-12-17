@@ -63,8 +63,8 @@ test("批量媒体更新保留失败项并继续处理后续项目", async (t) =
   const { client } = site(t, { id: 99 }, attachment);
   const result = await media.updateMediaItems(client, {
     items: [
-      { mediaId: 8, data: { title: "错误编号" } },
-      { mediaId: 7, data: { title: "有效" } },
+      { id: 8, data: { title: "错误编号" } },
+      { id: 7, data: { title: "有效" } },
     ],
   });
   assert.deepEqual(result, {

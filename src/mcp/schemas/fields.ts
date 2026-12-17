@@ -14,4 +14,4 @@ export const fieldsSchema = z
     }
   }, "Use safe dot-separated field paths.")
   .optional()
-  .describe("Get/list dot paths override detail, not exports.");
+  .describe("Dot paths, e.g. title.rendered.");

@@ -13,7 +13,7 @@ export * from "./contracts.js";
 export const MAX_RESOURCE_BATCH_JSON_BYTES = 25 * 1024 * 1024;
 
 /** 工具列表和计数共享的默认分页大小。 */
-export const DEFAULT_PER_PAGE = 20;
+export const DEFAULT_PER_PAGE = 10;
 /** 详情查询允许选择精确字段路径。 */
 export interface ResourceGetInput extends Omit<GetInput, "_fields"> {
   /** 需要返回的字段路径。 */

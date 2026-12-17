@@ -111,7 +111,7 @@ export interface MediaListInput {
   fields?: string[];
   /** 页码，从 1 开始。 */
   page?: number;
-  /** 每页数量，范围 1 至 100，默认 20。 */
+  /** 每页数量，范围 1 至 100，默认 10。 */
   perPage?: number;
   /** 标题或正文搜索文本。 */
   search?: string;
@@ -174,30 +174,33 @@ export type MediaQueryInput = MediaListInput & {
   /** list 返回分页媒体列表，get 按附件 ID 返回单条记录。 */
   operation: "list" | "get";
   /** get 操作必填的附件 ID。 */
-  mediaId?: number;
+  id?: number;
   /** get 操作的读取上下文。 */
   context?: "view" | "edit";
 };
 
 /** 媒体批量更新中的单个条目。 */
-export type MediaBatchUpdateItem = MediaUpdateInput;
+export interface MediaBatchUpdateItem {
+  /** 更新目标的附件编号。 */ id: number;
+  /** 要修改的附件属性。 */ data: MediaDataInput;
+}
 
 /** 统一媒体更新工具的输入，支持单条参数或批量 items，二者互斥。 */
 export interface MediaUpdateToolInput {
   /** 单条更新的附件 ID。 */
-  mediaId?: number;
+  id?: number;
   /** 单条更新的媒体字段。 */
   data?: MediaDataInput;
   /** 批量更新条目，最多 100 条。 */
   items?: MediaBatchUpdateItem[];
 }
 
-/** 统一媒体删除工具的输入，支持单个 mediaId 或多个 mediaIds。 */
+/** 统一媒体删除工具的输入，支持单个 id 或多个 ids。 */
 export interface MediaDeleteToolInput {
   /** 单条删除的附件 ID。 */
-  mediaId?: number;
+  id?: number;
   /** 批量删除的附件 ID，最多 100 个。 */
-  mediaIds?: number[];
+  ids?: number[];
   /** 必须显式确认永久删除附件及其文件。 */
   force: true;
 }
@@ -253,7 +256,7 @@ export async function listMedia(
     if (value !== undefined && typeof value !== "string")
       throw new TypeError("Media search and mimeType must be strings.");
   }
-  const { page = 1, perPage = 20, search, include, exclude, parent, mediaType, mimeType } = input;
+  const { page = 1, perPage = 10, search, include, exclude, parent, mediaType, mimeType } = input;
   const query = { page, perPage, search, parent, mediaType, mimeType };
   if (!fields) {
     const { items, pagination } = await createWordPress(client).getMediaItems({ ...query, include, exclude });
@@ -322,12 +325,12 @@ export async function deleteMedia(client: WordPressClient, input: MediaDeleteInp
 /** 根据 operation 统一执行媒体列表查询或单条读取。 */
 export async function queryMedia(client: WordPressClient, input: MediaQueryInput): Promise<unknown> {
   if (input.operation === "list") {
-    if (input.mediaId !== undefined || input.context !== undefined)
-      throw new TypeError("Media list does not accept mediaId or context.");
+    if (input.id !== undefined || input.context !== undefined)
+      throw new TypeError("Media list does not accept id or context.");
     return listMedia(client, input);
   }
   if (input.operation === "get") {
-    if (input.mediaId === undefined) throw new TypeError("mediaId is required for media get.");
+    if (input.id === undefined) throw new TypeError("id is required for media get.");
     if (
       [
         input.page,
@@ -340,22 +343,22 @@ export async function queryMedia(client: WordPressClient, input: MediaQueryInput
         input.mimeType,
       ].some((value) => value !== undefined)
     ) {
-      throw new TypeError("Media get accepts only mediaId and context query fields.");
+      throw new TypeError("Media get accepts only id and context query fields.");
     }
-    return getMedia(client, { mediaId: input.mediaId, context: input.context, fields: input.fields });
+    return getMedia(client, { mediaId: input.id, context: input.context, fields: input.fields });
   }
   throw new TypeError("Media query operation must be list or get.");
 }
 
 /** 执行单条或批量媒体元数据更新；批量模式逐项返回成功或失败回执。 */
 export async function updateMediaItems(client: WordPressClient, input: MediaUpdateToolInput): Promise<unknown> {
-  const hasSingle = input.mediaId !== undefined || input.data !== undefined;
+  const hasSingle = input.id !== undefined || input.data !== undefined;
   const hasBatch = input.items !== undefined;
-  if (hasSingle === hasBatch) throw new TypeError("Provide either mediaId with data or items.");
+  if (hasSingle === hasBatch) throw new TypeError("Provide either id with data or items.");
   if (hasSingle) {
-    if (input.mediaId === undefined || input.data === undefined)
-      throw new TypeError("Single media update requires mediaId and data.");
-    return updateMedia(client, { mediaId: input.mediaId, data: input.data });
+    if (input.id === undefined || input.data === undefined)
+      throw new TypeError("Single media update requires id and data.");
+    return updateMedia(client, { mediaId: input.id, data: input.data });
   }
   if (!Array.isArray(input.items) || input.items.length < 1 || input.items.length > 100) {
     throw new TypeError("Media update items must contain 1 to 100 entries.");
@@ -363,11 +366,16 @@ export async function updateMediaItems(client: WordPressClient, input: MediaUpda
   const items: MediaMutationItemResult[] = [];
   for (const [index, item] of input.items.entries()) {
     try {
-      items.push({ index, id: item.mediaId, success: true, result: await updateMedia(client, item) });
+      items.push({
+        index,
+        id: item.id,
+        success: true,
+        result: await updateMedia(client, { mediaId: item.id, data: item.data }),
+      });
     } catch (error) {
       items.push({
         index,
-        id: item.mediaId,
+        id: item.id,
         success: false,
         error: error instanceof Error ? error.message : "Media update failed.",
       });
@@ -380,16 +388,16 @@ export async function updateMediaItems(client: WordPressClient, input: MediaUpda
 /** 执行单个或批量媒体永久删除；批量模式逐项返回成功或失败回执。 */
 export async function deleteMediaItems(client: WordPressClient, input: MediaDeleteToolInput): Promise<unknown> {
   if (input.force !== true) throw new TypeError("Media deletion requires force: true.");
-  const hasSingle = input.mediaId !== undefined;
-  const hasBatch = input.mediaIds !== undefined;
-  if (hasSingle === hasBatch) throw new TypeError("Provide either mediaId or mediaIds.");
-  if (hasSingle) return deleteMedia(client, { mediaId: input.mediaId as number, force: true });
-  assertUniquePositiveIds(input.mediaIds, "Media ids");
-  if (!input.mediaIds || input.mediaIds.length < 1 || input.mediaIds.length > 100) {
-    throw new TypeError("mediaIds must contain 1 to 100 unique IDs.");
+  const hasSingle = input.id !== undefined;
+  const hasBatch = input.ids !== undefined;
+  if (hasSingle === hasBatch) throw new TypeError("Provide either id or ids.");
+  if (hasSingle) return deleteMedia(client, { mediaId: input.id as number, force: true });
+  assertUniquePositiveIds(input.ids, "Media ids");
+  if (!input.ids || input.ids.length < 1 || input.ids.length > 100) {
+    throw new TypeError("ids must contain 1 to 100 unique IDs.");
   }
   const items: MediaMutationItemResult[] = [];
-  for (const [index, id] of input.mediaIds.entries()) {
+  for (const [index, id] of input.ids.entries()) {
     try {
       items.push({ index, id, success: true, result: await deleteMedia(client, { mediaId: id, force: true }) });
     } catch (error) {

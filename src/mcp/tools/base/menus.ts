@@ -1,6 +1,6 @@
 import { createMenus, deleteMenus, queryMenus, updateMenus } from "../../../services/base/menus/service.js";
 import { z } from "zod";
-import { nonBlankStringSchema, globalInputShape, deleteInputShape, upsertInputShape } from "../../schemas/common.js";
+import { collectionQuery, nonBlankStringSchema, deleteInputShape, upsertInputShape } from "../../schemas/common.js";
 import { remote, upsert, type ToolDefinition } from "../../registry/definition.js";
 
 /** 菜单创建与更新共用的可写字段 schema。 */
@@ -52,7 +52,7 @@ const menuItemDataSchema = z
     /** 对象的状态值。 */
     status: z.enum(["publish", "draft"]).optional(),
     /** 已注册的 REST 元数据字段。 */
-    meta: z.record(z.unknown()).optional().describe("Registered menu-item REST meta fields."),
+    meta: z.record(z.string(), z.unknown()).optional().describe("Registered menu-item REST meta fields."),
   })
   .strict();
 
@@ -74,19 +74,14 @@ export const menusTools = [
     query: "domain",
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
-      ...globalInputShape,
       /** 选择菜单目录、菜单树、菜单项或主题位置。 */
       operation: z.enum(["list", "get", "item", "locations"]),
       /** 单个目标对象的标识。 */
-      id: z.number().int().positive().optional().describe("Required for get (menu ID) or item (item ID)."),
-      /** 用于筛选列表的搜索文本。 */
-      search: z.string().optional().describe("List-only menu-name search."),
+      id: z.number().int().positive().optional().describe("Menu ID for get, link ID for item."),
       /** 在菜单列表中附带位置分配信息。 */
       includeLocations: z.boolean().optional().describe("List-only. Default false."),
-      /** 仅分页菜单目录，单个菜单树始终完整读取。 */
-      page: z.number().int().positive().optional().describe("List-only menu page."),
-      /** 每页菜单数量，不对树内节点分页。 */
-      perPage: z.number().int().min(1).max(100).optional().describe("List only."),
+      /** 列表筛选条件与分页。 */
+      query: collectionQuery(),
     }),
     /** 调用对应的领域服务。 */
     handler: remote(queryMenus),
@@ -106,7 +101,6 @@ export const menusTools = [
     connection: "authenticated",
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
-      ...globalInputShape,
       /** 选择菜单或菜单项。 */
       target: z.enum(["menu", "item"]),
       ...upsertInputShape(z.union([z.object(menuDataShape).strict(), menuItemDataSchema])),
@@ -127,7 +121,6 @@ export const menusTools = [
     connection: "authenticated",
     /** 构造本工具的请求参数。 */
     inputSchema: () => ({
-      ...globalInputShape,
       /** 选择菜单或菜单项。 */
       target: z.enum(["menu", "item"]),
       ...deleteInputShape,

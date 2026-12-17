@@ -1,5 +1,4 @@
-import { getQueryOverviewFields } from "../support/query-projection.js";
-import { projectResource, validateFields } from "../../services/support/fields.js";
+import { projectResource } from "../../services/support/fields.js";
 import type { WpApiToolName } from "../registry/index.js";
 import type { WpApiToolInput } from "../types.js";
 /** 工具输出模式：概览精简业务正文字段，完整模式保留全部结果。 */
@@ -58,7 +57,7 @@ function withQueryPagination(toolName: WpApiToolName, data: unknown, input: WpAp
     return data;
   const { total, totalPages } = data.pagination;
   if (typeof total !== "number" || typeof totalPages !== "number") return data;
-  const page = typeof input.page === "number" ? input.page : 1;
+  const page = isRecord(input.query) && typeof input.query.page === "number" ? input.query.page : 1;
   const hasMore = page < totalPages;
   return {
     ...data,
@@ -86,15 +85,17 @@ export function formatToolResult(
       content: [{ type: "text" as const, text: "Result is available in structuredContent.result.\n" }],
     };
   }
-  const supportsFields =
-    ["wp_post_query", "wp_term_query", "wp_media_query"].includes(toolName) &&
-    ["get", "list"].includes(String(input.operation)) &&
-    input.exportOnly !== true;
+  // 文章、分类和媒体已由服务按 fields 投影，软件包仅在返回列表概览时裁剪。
   const fields =
-    supportsFields && input.fields !== undefined
-      ? validateFields({ fields: input.fields as string[] })
-      : getQueryOverviewFields(toolName, { ...input, detail });
-  const omissions = detail === "full" ? [] : (OVERVIEW_OMISSIONS[toolName] ?? []);
+    toolName === "wp_packages_query" && input.operation === "list" && detail === "overview"
+      ? input.packageType === "theme"
+        ? ["stylesheet", "template", "name", "version", "status"]
+        : ["plugin", "name", "version", "status"]
+      : undefined;
+  const omissions =
+    detail === "overview" && input.operation === "get" && input.fields === undefined
+      ? (OVERVIEW_OMISSIONS[toolName] ?? [])
+      : [];
   const prepared = withQueryPagination(toolName, data, input);
   const result = fields || omissions.length ? projectQueryResult(prepared, input, omissions, fields) : prepared;
   if (JSON.stringify(result) === undefined) throw new Error("Tool result cannot be serialized as JSON.");

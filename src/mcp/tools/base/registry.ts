@@ -1,7 +1,7 @@
+import { listOrGet, readContext } from "../../schemas/common.js";
 import { z } from "zod";
 import { queryRegistry } from "../../../services/base/resources/registry.js";
 import { remote, type ToolDefinition } from "../../registry/definition.js";
-import { globalInputShape } from "../../schemas/common.js";
 
 /** 查询当前站点的注册目录，与本地字段模式及路由元数据分别提供。 */
 export const registryTools = [
@@ -21,11 +21,10 @@ export const registryTools = [
     query: "standard",
     /** 注册目录支持列表和单条读取。 */
     inputSchema: () => ({
-      ...globalInputShape,
       /** 目录名称。 */
       resource: z.enum(["postTypes", "taxonomies", "statuses"]),
       /** 列出全部或指定标识读取。 */
-      operation: z.enum(["list", "get"]),
+      operation: listOrGet,
       /** 选择已注册的类型、分类法或状态。 */
       name: z
         .string()
@@ -33,7 +32,7 @@ export const registryTools = [
         .optional()
         .describe("Required only for get, e.g. post, post_tag or publish."),
       /** 请求远程目录的上下文。 */
-      context: z.enum(["view", "edit"]).optional(),
+      context: readContext,
     }),
     /** 调用只读目录服务。 */
     handler: remote(queryRegistry),

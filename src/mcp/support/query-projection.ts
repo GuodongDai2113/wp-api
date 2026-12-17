@@ -7,18 +7,12 @@ import type { WpApiToolInput } from "../types.js";
 const MEDIA_LIST_FIELDS = [
   "id",
   "title",
-  "slug",
-  "status",
   "source_url",
   "alt_text",
-  "media_type",
   "mime_type",
   "media_details.width",
   "media_details.height",
-  "media_details.file",
-  "media_details.filesize",
   "post",
-  "modified",
 ];
 
 /**
@@ -26,7 +20,7 @@ const MEDIA_LIST_FIELDS = [
  * 返回独立数组，避免调用方修改共享预设；full 和显式 fields 始终优先。
  */
 export function getQueryOverviewFields(toolName: WpApiToolName, input: WpApiToolInput): string[] | undefined {
-  if (input.operation !== "list" || input.detail === "full" || input.fields !== undefined || input.exportOnly === true)
+  if (input.operation !== "list" || input.full === true || input.fields !== undefined || input.exportOnly === true)
     return undefined;
   if (toolName === "wp_media_query") return [...MEDIA_LIST_FIELDS];
   if (toolName === "wp_term_query")

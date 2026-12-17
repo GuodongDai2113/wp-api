@@ -59,7 +59,7 @@ try {
       "wp_media_delete",
     ].sort(),
   );
-  const schema = await client.callTool({ name: "wp_schema_query", arguments: { detail: "full" } });
+  const schema = await client.callTool({ name: "wp_schema_query", arguments: { full: true } });
   assert.ok(!schema.isError && schema.structuredContent);
   assert.doesNotMatch(JSON.stringify([tools, schema.structuredContent]), forbidden);
   console.log(`Base package verified with ${tools.length} tools and ${pack.entryCount} files.`);
