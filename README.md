@@ -111,6 +111,8 @@ Plugin and theme lists return identifiers, names, versions and activation status
 
 Media summaries include the ID, title, URL, alt text, MIME type, original dimensions and parent post. For a compact image picker, request `"fields": ["id", "source_url"]`. Use `query.per_page` to override the default page size. Exports still read every matching record.
 
+JPEG and PNG uploads up to 32 MiB start a separate Node.js process to convert the image to WebP. The process exits after each image, releasing Sharp’s native libraries. Other files bypass conversion. If conversion fails or exceeds 60 seconds, the original file is uploaded.
+
 ### Creating and updating records
 
 Replace the former `_create` and `_update` tools for posts, terms and menus with the matching `_upsert` tool. Set `operation` explicitly for each call.

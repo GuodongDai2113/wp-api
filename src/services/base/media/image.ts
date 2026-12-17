@@ -1,13 +1,6 @@
+import { execFile } from "node:child_process";
 import { extname } from "node:path";
-/** 准备上传到 WordPress 的位图媒体。 */
-
-import sharp, { type Metadata } from "sharp";
-
-/** WebP 输出质量，与参考插件 `convert_to_webp` 的设置保持一致。 */
-const WEBP_QUALITY = 85;
-
-/** Sharp 解码时允许的最大像素数，用于限制异常图片造成的内存消耗。 */
-const MAX_INPUT_PIXELS = 100_000_000;
+import { fileURLToPath } from "node:url";
 
 /** 需要在上传前转换为 WebP 的源 MIME 类型。 */
 const WEBP_SOURCE_CONTENT_TYPES = new Set(["image/jpeg", "image/png"]);
@@ -60,17 +53,38 @@ export function calculateWebpDimensions(width: number, height: number): ImageDim
   return { width, height };
 }
 
-/** 根据 EXIF 方向返回自动校正后的图片宽高。 */
-function readOrientedDimensions(metadata: Metadata): ImageDimensions {
-  if (!metadata.width || !metadata.height) {
-    throw new Error("The local image does not contain readable width and height metadata.");
-  }
-
-  const swapsAxes = metadata.orientation !== undefined && metadata.orientation >= 5 && metadata.orientation <= 8;
-
-  return swapsAxes
-    ? { width: metadata.height, height: metadata.width }
-    : { width: metadata.width, height: metadata.height };
+/** 每次转换启动一个短生命周期的 Node 进程，等待进程退出并关闭管道后才返回图片。 */
+function convertInChildProcess(bytes: Buffer): Promise<Buffer> {
+  const worker = fileURLToPath(new URL("./image-worker.js", import.meta.url));
+  return new Promise((resolve, reject) => {
+    // 子进程提前退出时，写入管道也可能失败，优先保留子进程报告的解码错误。
+    let inputError: Error | undefined;
+    const child = execFile(
+      process.execPath,
+      [worker],
+      {
+        /** 禁止按文本解码 WebP 数据。 */
+        encoding: "buffer",
+        /** 限制异常输出占用的内存。 */
+        maxBuffer: 64 * 1024 * 1024,
+        /** 转换超时后结束进程，由上传层回退到原文件。 */
+        timeout: 60_000,
+        /** Windows 下不显示独立的控制台窗口。 */
+        windowsHide: true,
+      },
+      (error, output) => {
+        if (error || inputError) return reject(error ?? inputError);
+        if (output.toString("ascii", 0, 4) !== "RIFF" || output.toString("ascii", 8, 12) !== "WEBP") {
+          return reject(new Error("Invalid WebP output from image process."));
+        }
+        resolve(output);
+      },
+    );
+    child.stdin?.once("error", (error) => {
+      inputError = error;
+    });
+    child.stdin?.end(bytes);
+  });
 }
 
 /** 把原文件名的位图扩展名替换为 `.webp`。 */
@@ -102,24 +116,7 @@ export async function prepareMediaImage(
   }
 
   try {
-    const image = sharp(bytes, {
-      failOn: "error",
-      limitInputPixels: MAX_INPUT_PIXELS,
-    });
-    const metadata = await image.metadata();
-    const orientedDimensions = readOrientedDimensions(metadata);
-    const outputDimensions = calculateWebpDimensions(orientedDimensions.width, orientedDimensions.height);
-    const shouldResize =
-      outputDimensions.width !== orientedDimensions.width || outputDimensions.height !== orientedDimensions.height;
-
-    let pipeline = image.autoOrient();
-    if (shouldResize) {
-      pipeline = pipeline.resize(outputDimensions.width, outputDimensions.height, {
-        fit: "fill",
-      });
-    }
-
-    const webpBytes = await pipeline.webp({ quality: WEBP_QUALITY }).toBuffer();
+    const webpBytes = await convertInChildProcess(bytes);
     return {
       filename: buildWebpFilename(filename),
       contentType: "image/webp",

@@ -20,7 +20,7 @@ for (const { path } of pack.files) {
   if (path.endsWith(".js")) assert.doesNotMatch(readFileSync(path, "utf8"), forbidden, path);
 }
 assert.ok(pack.files.some((file) => file.path === "LICENSE"));
-for (const entry of ["accounts/index", "services/index", "mcp/edition"])
+for (const entry of ["accounts/index", "services/index", "services/base/media/image-worker", "mcp/edition"])
   assert.ok(pack.files.some((file) => file.path === "build/src/" + entry + ".js"));
 assert.deepEqual(EXTENSION_NAMES, []);
 assert.throws(() => createWpApiMcpServer({ extensions: ["packages"] }), /extensions/);

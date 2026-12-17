@@ -3,5 +3,5 @@
   "compilerOptions": {
     "outDir": "../../build/service-tests"
   },
-  "include": ["services/**/*.ts"]
+  "include": ["services/**/*.ts", "../services/base/media/image-worker.ts"]
 }

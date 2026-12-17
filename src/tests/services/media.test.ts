@@ -59,6 +59,44 @@ test("单次上传保留中文文件名、原始字节、零值及空文本", as
   assert.equal(calls[0].route, "/wp/v2/media");
 });
 
+test("PNG 在独立进程中转换为 WebP，主进程不加载 Sharp 或 libvips", async () => {
+  // 使用固定的 2×2 PNG，避免测试进程为了生成样本而加载 Sharp。
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAE0lEQVQImWP4z8DwnwGM/zMwAAAf7gP9qS/A4gAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const result = await media.prepareMediaImage(png, "图片.png", "image/png");
+  assert.equal(result.filename, "图片.webp");
+  assert.equal(result.contentType, "image/webp");
+  assert.equal(result.convertedToWebp, true);
+  assert.equal(result.bytes.toString("ascii", 8, 12), "WEBP");
+  const report = process.report.getReport() as {
+    /** 当前进程实际加载的动态库路径。 */
+    sharedObjects: string[];
+  };
+  assert.deepEqual(
+    report.sharedObjects.filter((path) => /libvips|sharp[^/\\]*\.node$/i.test(path)),
+    [],
+  );
+  const original = await media.prepareMediaImage(result.bytes, result.filename, result.contentType);
+  assert.equal(original.bytes, result.bytes);
+  assert.equal(original.convertedToWebp, false);
+});
+
+test("子进程解码失败时仅上传一次原始 JPEG", async (t) => {
+  const filePath = join(await directory(t), "损坏.jpg");
+  await writeFile(filePath, "invalid JPEG");
+  const { client, calls } = site(t, attachment);
+  await media.uploadMedia(client, { filePath });
+  const form = calls[0].body;
+  assert.ok(form instanceof FormData);
+  const file = form.get("file");
+  assert.ok(file instanceof File);
+  assert.equal(file.name, "损坏.jpg");
+  assert.equal(file.type, "image/jpeg");
+  assert.equal(await file.text(), "invalid JPEG");
+});
+
 test("批量媒体更新保留失败项并继续处理后续项目", async (t) => {
   const { client } = site(t, { id: 99 }, attachment);
   const result = await media.updateMediaItems(client, {
