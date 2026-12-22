@@ -80,7 +80,7 @@
     "@jellydai/wp-ts-sdk": "^2.0.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "jsonc-parser": "^3.3.1",
-    "parse5": "^7.3.0",
+    "parse5": "^8.1.1",
     "proper-lockfile": "^4.1.2",
     "sharp": "^0.35.6",
     "smol-toml": "^1.9.1",
