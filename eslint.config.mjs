@@ -24,6 +24,11 @@ export default defineConfig(
     },
   },
   {
+    // 账号文件解析错误必须脱敏，避免通过原始异常暴露文件内容。
+    files: ["src/accounts/store.ts"],
+    rules: { "preserve-caught-error": "off" },
+  },
+  {
     // HTML 校验使用正则显式拒绝控制字符。
     files: ["src/services/support/content-utils/gutenberg.ts"],
     rules: { "no-control-regex": "off" },

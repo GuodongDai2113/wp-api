@@ -13,12 +13,16 @@ import { tools, WP_API_TOOL_NAMES, type WpApiToolName } from "./index.js";
 
 /** 统一记录诊断、交付结构化结果，并将执行异常转换为协议错误。 */
 function createToolCallback(toolName: WpApiToolName, context: WpApiToolContext) {
-  return async (input: WpApiToolInput) =>
+  return async (input: WpApiToolInput, { signal }: { signal: AbortSignal }) =>
     measureToolCall(
       toolName,
       async () => {
         try {
-          const data = await executeRegisteredTool(toolName, input, context);
+          // 每次调用单独合并取消信号，避免取消一个工具时中断同一服务上的其他请求。
+          const data = await executeRegisteredTool(toolName, input, {
+            ...context,
+            signal: context.signal ? AbortSignal.any([context.signal, signal]) : signal,
+          });
           const requestedId = typeof input.id === "number" ? input.id : undefined;
           return await toToolResult(
             toolName,

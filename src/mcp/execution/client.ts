@@ -1,4 +1,5 @@
 import { resolveWordPressClient, type WordPressClientInput } from "../../accounts/index.js";
+import { connectionOptions } from "../../accounts/client.js";
 import { WordPressClient } from "@jellydai/wp-ts-sdk/client";
 import { normalizeRestApiDomain } from "../../services/base/router/service.js";
 import { createDiagnosticFetch } from "../diagnostic-fetch.js";
@@ -47,7 +48,6 @@ export function routeClient(input: WpApiToolInput, context: WpApiToolContext) {
   const domain = normalizeRestApiDomain(input.domain);
   return new WordPressClient({
     baseUrl: `https://${domain}`,
-    communication: context.communication,
-    fetchImplementation: createDiagnosticFetch(context.fetchImpl),
+    ...connectionOptions({ ...context, fetchImpl: createDiagnosticFetch(context.fetchImpl) }),
   });
 }

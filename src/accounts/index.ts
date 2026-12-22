@@ -1,24 +1,13 @@
-import {
-  createAccountManager,
-  type Account,
-  type CreateAccountInput as StoredClient,
-} from "@jellydai/wp-ts-sdk/accounts";
-import { WordPressClient, type WordPressClientOptions } from "@jellydai/wp-ts-sdk/client";
+import type { WordPressClient, WordPressClientOptions } from "@jellydai/wp-ts-sdk/client";
+import { connectionOptions, createAccountClient, type WordPressClientContext } from "./client.js";
+import { createAccountManager } from "./manager.js";
+import type { Account, CreateAccountInput as StoredClient } from "./types.js";
+export { normalizeClientSiteUrl } from "./url.js";
 /** SDK 支持的通信策略。 */
 export type CommunicationOptions = NonNullable<WordPressClientOptions["communication"]>;
 /** MCP 仅公开账号名称与站点地址。 */
 export type PublicClient = Pick<Account, "name" | "siteUrl">;
-export type { StoredClient };
-
-/** 客户加载与本地账号查询共用的运行上下文。 */
-export interface WordPressClientContext {
-  /** 可选账号目录，用于独立部署与隔离测试。 */
-  accountDirectory?: string;
-  /** 直接覆盖 SDK 请求超时与重试策略，不解析环境变量。 */
-  communication?: CommunicationOptions;
-  /** 覆盖网络请求实现，主要用于测试或受控运行环境。 */
-  fetchImpl?: typeof fetch;
-}
+export type { StoredClient, WordPressClientContext };
 
 /** 选择已保存 WordPress 客户及站点子路径的输入。 */
 export interface WordPressClientInput {
@@ -88,11 +77,7 @@ export async function resolveWordPressClient(
 ): Promise<WordPressClient> {
   const requestedClient = requireNonEmptyString(input.client, "Client");
   const store = createAccountManager({ directory: context.accountDirectory });
-  return store.createClient(requestedClient, {
-    siteUrl: input.siteUrl,
-    communication: context.communication,
-    fetchImplementation: context.fetchImpl,
-  });
+  return store.createClient(requestedClient, { ...connectionOptions(context), siteUrl: input.siteUrl });
 }
 
 /** 根据已读取的凭据创建客户实体，并在发送任何请求前校验同源子路径覆盖。 */
@@ -101,26 +86,5 @@ export function createWordPressClient(
   siteUrl?: string,
   context: WordPressClientContext = {},
 ): WordPressClient {
-  const savedSiteUrl = normalizeClientSiteUrl(storedClient.siteUrl);
-  let baseUrl = savedSiteUrl;
-  if (siteUrl !== undefined) {
-    const overrideSiteUrl = normalizeClientSiteUrl(requireNonEmptyString(siteUrl, "Site URL override"));
-    if (new URL(overrideSiteUrl).origin !== new URL(savedSiteUrl).origin) {
-      throw new Error("Site URL override must have the same origin as the saved site URL.");
-    }
-    baseUrl = overrideSiteUrl;
-  }
-
-  return new WordPressClient({
-    name: storedClient.name,
-    baseUrl,
-    authentication: { username: storedClient.username, applicationPassword: storedClient.appPassword },
-    communication: context.communication,
-    fetchImplementation: context.fetchImpl,
-  });
-}
-
-/** 校验业务站点地址不含查询或片段，并复用 SDK 的规范化规则。 */
-export function normalizeClientSiteUrl(value: string): string {
-  return new WordPressClient({ baseUrl: value }).siteUrl;
+  return createAccountClient(storedClient, { ...connectionOptions(context), siteUrl });
 }

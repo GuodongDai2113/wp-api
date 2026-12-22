@@ -244,6 +244,48 @@ test("公共查找按 JSON Pointer 限定子树，路径重叠不重复计数，
   assert.equal(missing.total, 0);
 });
 
+test("取消 MCP 调用只中断本次 SDK 请求，后续匿名路由查询仍可执行", { timeout: 5000 }, async (t) => {
+  const started = Promise.withResolvers();
+  const cancelled = Promise.withResolvers();
+  const host = new AbortController();
+  const server = createWpApiMcpServer({
+    signal: host.signal,
+    fetchImpl: async (url, init) => {
+      if (new URL(url).hostname === "next.test") return Response.json({ routes: {} });
+      started.resolve();
+      return new Promise((_, reject) => {
+        init.signal.addEventListener(
+          "abort",
+          () => {
+            cancelled.resolve();
+            reject(init.signal.reason);
+          },
+          { once: true },
+        );
+      });
+    },
+  });
+  const client = new Client({ name: "test", version: "1" });
+  const [left, right] = InMemoryTransport.createLinkedPair();
+  t.after(async () => {
+    host.abort();
+    await client.close();
+    await server.close();
+  });
+  await server.connect(right);
+  await client.connect(left);
+  const controller = new AbortController();
+  const query = (domain) => ({ name: "wp_route_query", arguments: { domain, full: true } });
+  const request = client.callTool(query("example.test"), undefined, { signal: controller.signal });
+  await started.promise;
+  controller.abort();
+  await assert.rejects(request);
+  await cancelled.promise;
+  assert.equal(host.signal.aborted, false);
+  const next = await client.callTool(query("next.test"));
+  assert.equal(next.structuredContent.result.domain, "next.test");
+});
+
 test("Public extension API scopes registered resources, rejects collisions and snapshots tools", async () => {
   const { registerWpApiExtension, WP_API_TOOL_NAMES, executeWpApiTool } = await import("@jellydai/wp-api/mcp");
   const { registerPostType, registerTaxonomy, getResourceConfig } = await import("@jellydai/wp-api/services");

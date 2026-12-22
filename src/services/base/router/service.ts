@@ -1,4 +1,5 @@
 import type { WordPressClient } from "@jellydai/wp-ts-sdk/client";
+import { createWordPress } from "@jellydai/wp-ts-sdk/includes";
 
 /** 读取远程 WordPress REST 接口结构时支持的输入。 */
 export interface ApiRouteInput {
@@ -384,11 +385,11 @@ export async function getApiRoute(client: WordPressClient, input: ApiRouteInput)
   }
   const apiPath = requestPath === "" ? "wp-json" : `wp-json/${requestPath}`;
   const method = requestPath === "" ? "GET" : "OPTIONS";
-  const response = await client.request<unknown>({
-    path: requestPath,
-    authenticated,
-    method,
-  });
+  const { discovery } = createWordPress(client).native;
+  const response =
+    method === "GET"
+      ? await discovery.index({ authenticated })
+      : await discovery.schema(requestPath, { authenticated });
   const detail = input.detail ?? "overview";
   const selected = input.section === "arguments" || input.section === "fields";
   return {

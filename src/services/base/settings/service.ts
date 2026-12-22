@@ -1,5 +1,6 @@
-import { createController } from "@jellydai/wp-ts-sdk/includes";
+import { createWordPress } from "@jellydai/wp-ts-sdk/includes";
 import type { WordPressClient } from "@jellydai/wp-ts-sdk/client";
+import { isJsonObject } from "../../support/objects.js";
 
 /** 站点设置更新输入；字段名称及类型由目标站点的 REST 模式决定。 */
 export interface SettingsUpdateInput {
@@ -7,17 +8,15 @@ export interface SettingsUpdateInput {
   data: Record<string, unknown>;
 }
 
-/** 工具直接接受站点原生字段及插件选项，使用 SDK 控制器保留键名和显式空值。 */
-function settings(client: WordPressClient) {
-  return createController(client, {
-    /** 站点设置集合。 */ route: "settings",
-    /** 仅允许读取和局部更新。 */ methods: ["GET", "POST"],
-  });
+/** 原生接口保留插件字段，仍须确认站点返回设置对象。 */
+function settingsData(data: unknown): Record<string, unknown> {
+  if (!isJsonObject(data)) throw new TypeError("Expected a REST object.");
+  return data;
 }
 
 /** 读取当前连接有权限访问的全部 REST 站点设置，不缓存认证结果。 */
 export async function querySettings(client: WordPressClient): Promise<Record<string, unknown>> {
-  return settings(client).get<Record<string, unknown>>();
+  return settingsData((await createWordPress(client).native.settings.get()).data);
 }
 
 /** 校验更新对象并提交指定设置；直接返回远端结果，不根据输入推断保存成功。 */
@@ -25,13 +24,8 @@ export async function updateSettings(
   client: WordPressClient,
   input: SettingsUpdateInput,
 ): Promise<Record<string, unknown>> {
-  if (
-    typeof input.data !== "object" ||
-    input.data === null ||
-    Array.isArray(input.data) ||
-    Object.keys(input.data).length === 0
-  ) {
+  if (!isJsonObject(input.data) || !Object.values(input.data).some((value) => value !== undefined)) {
     throw new TypeError("Settings update requires a non-empty data object.");
   }
-  return settings(client).post<Record<string, unknown>>(input.data);
+  return settingsData((await createWordPress(client).native.settings.update(input.data)).data);
 }

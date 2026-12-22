@@ -36,10 +36,20 @@ test("媒体投影只请求所需父字段并在本地裁剪嵌套结果", async
 test("标准媒体更新和包含 slug 的更新均只提交一次", async (t) => {
   const { client, calls } = site(t, attachment, attachment);
   await media.updateMedia(client, { mediaId: 7, data: { altText: "", post: 0 } });
-  await media.updateMedia(client, { mediaId: 7, data: { altText: "图片", slug: "demo" } });
+  assert.deepEqual(
+    await media.updateMedia(client, { mediaId: 7, data: { altText: "图片", slug: "demo" } }),
+    attachment,
+  );
   assert.deepEqual(body(calls[0]), { alt_text: "", post: 0 });
   assert.deepEqual(body(calls[1]), { alt_text: "图片", slug: "demo" });
   assert.ok(calls.every((c) => c.method === "POST" && c.route === "/wp/v2/media/7"));
+});
+
+test("含别名的媒体更新仍拒绝工具未开放的元数据并校验回执编号", async (t) => {
+  const { client } = site(t, { id: 8 });
+  const data = { slug: "demo", meta: { flag: false } };
+  await assert.rejects(media.updateMedia(client, { mediaId: 7, data }), /Unsupported media data field/);
+  await assert.rejects(media.updateMedia(client, { mediaId: 7, data: { slug: "demo" } }), /Unexpected media id/);
 });
 
 test("单次上传保留中文文件名、原始字节、零值及空文本", async (t) => {

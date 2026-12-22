@@ -294,22 +294,13 @@ export async function updateMedia(client: WordPressClient, input: MediaUpdateInp
   if (!input.data || typeof input.data !== "object" || Array.isArray(input.data)) {
     throw new TypeError("Media data must be an object.");
   }
-  if (input.data.slug === undefined)
-    return nativeMedia(await createWordPress(client).updateMedia(input.mediaId, input.data));
-  // SDK 1.0.2 的专用更新接口未包含 slug，使用控制器一次提交所有字段。
-  const body: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(input.data)) {
+  // SDK 还支持 meta，工具只接受已声明的媒体字段。
+  for (const key of Object.keys(input.data)) {
     if (!["title", "altText", "caption", "description", "slug", "post"].includes(key)) {
       throw new TypeError(`Unsupported media data field: ${key}.`);
     }
-    if (value === undefined) continue;
-    if (key === "post") assertMediaParent(value);
-    else if (typeof value !== "string") throw new TypeError(`Media ${key} must be a string.`);
-    body[key === "altText" ? "alt_text" : key] = value;
   }
-  const result = await mediaController(client).post<MediaUploadPayload>(body, String(input.mediaId));
-  if (result.id !== input.mediaId) throw new Error("Unexpected media id.");
-  return result;
+  return nativeMedia(await createWordPress(client).updateMedia(input.mediaId, input.data));
 }
 
 /** 永久删除附件及关联文件，不把未显式确认的请求升级为强制删除。 */

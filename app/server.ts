@@ -5,8 +5,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { createAccountManager } from "@jellydai/wp-ts-sdk/accounts";
+import { createAccountManager } from "../src/accounts/manager.js";
 import { HttpError } from "@jellydai/wp-ts-sdk/client";
+import { createWordPress } from "@jellydai/wp-ts-sdk/includes";
 import { createWordPressClient, normalizeClientSiteUrl, type CommunicationOptions } from "../src/accounts/index.js";
 
 /** 配置请求体允许占用的最大字节数。 */
@@ -290,7 +291,7 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
             fetchImplementation: options.fetchImpl,
             communication: options.communication,
           });
-          await client.request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
+          await createWordPress(client).getCurrentUser("edit");
         } catch (error) {
           sendJson(response, 400, { error: safeErrorMessage(error, true) });
           return;
@@ -321,7 +322,7 @@ export async function startConfigServer(options: ConfigServerOptions = {}): Prom
                 fetchImpl: options.fetchImpl,
                 communication: options.communication,
               });
-          await client.request({ method: "GET", path: "wp/v2/users/me", query: { context: "edit" } });
+          await createWordPress(client).getCurrentUser("edit");
         } catch (error) {
           sendJson(response, 400, { error: safeErrorMessage(error, true) });
           return;

@@ -170,7 +170,7 @@ Use `wp_registry_query` with a saved `client`, a `resource` (`postTypes`, `taxon
 
 ## Account storage
 
-The server uses `@jellydai/wp-ts-sdk` for WordPress requests, batch operations and account management. It stores accounts in a local JSON file and encrypts application passwords. The default directory depends on your operating system.
+The server uses `@jellydai/wp-ts-sdk` 2.x for WordPress requests and batch operations. The MCP server manages local accounts directly and encrypts application passwords. Existing account files from wp-api 2.1.0 work without migration. The default directory depends on your operating system.
 
 - Windows — `%APPDATA%/wp-api`
 - macOS and Linux — `$XDG_CONFIG_HOME/wp-api` or `~/.config/wp-api` if unset
@@ -218,7 +218,7 @@ CI tests Node.js 22.14.0, 22 and 24 on Linux and Node.js 24 on Windows. Use npm 
 
 ## GitHub releases
 
-Push a stable tag such as `v2.1.0` on the tested commit with the matching version in `package.json`. Optionally add English release notes in `.github/releases/v2.1.0.md` before tagging.
+Push a stable tag such as `v2.2.0` on the tested commit with the matching version in `package.json`. Optionally add English release notes in `.github/releases/v2.2.0.md` before tagging.
 
 The release workflow runs the full verification suite and publishes a [GitHub Release](https://github.com/GuodongDai2113/wp-api/releases) with the `@jellydai/wp-api` tarball and its SHA-256 checksum. Publishing to [npm](https://www.npmjs.com/package/@jellydai/wp-api) remains a separate step.
 
@@ -231,6 +231,8 @@ Copyright © 2026 JellyDai. Released under the [MIT License](https://github.com/
 ## Extension API
 
 Use the public package entry points to install trusted extensions before starting the server. The default CLI installs none.
+
+Hosts can pass `signal`, `totalTimeoutMs` and `hooks` to `createWpApiMcpServer` or `executeWpApiTool`. The timeout covers one SDK request including retries and backoff. Cancelling an MCP call aborts its outstanding WordPress requests. A write may already have reached the site, so verify the result before retrying. Custom `resolveClientImpl` functions should forward these options to their SDK client.
 
 ```ts
 import { registerWpApiExtension } from "@jellydai/wp-api/mcp";

@@ -1,6 +1,6 @@
 {
   "name": "@jellydai/wp-api",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "author": "JellyDai",
   "license": "MIT",
   "description": "A local MCP server for WordPress with 20 tools for content, media, menus, site settings and REST API discovery.",
@@ -77,10 +77,11 @@
     "verify": "npm run check && npm test && npm run test:install"
   },
   "dependencies": {
-    "@jellydai/wp-ts-sdk": "^1.0.2",
+    "@jellydai/wp-ts-sdk": "^2.0.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "jsonc-parser": "^3.3.1",
     "parse5": "^7.3.0",
+    "proper-lockfile": "^4.1.2",
     "sharp": "^0.35.6",
     "smol-toml": "^1.9.1",
     "zod": "^4.6.7"
@@ -90,6 +91,7 @@
     "@eslint/js": "^10.0.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.0.10",
+    "@types/proper-lockfile": "^4.1.4",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "class-variance-authority": "^0.7.1",

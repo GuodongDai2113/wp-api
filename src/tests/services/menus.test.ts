@@ -73,6 +73,20 @@ test("菜单项常规写入与扩展元数据写入保持同一响应格式", as
   assert.deepEqual(await menus.queryMenus(client, { operation: "item", id: 8, detail: "full" }), item);
 });
 
+test("创建含元数据的菜单项时由 SDK 核对父级归属并一次提交", async (t) => {
+  const meta = { visible: false, options: { color: "" } };
+  const saved = { ...item, parent: 6, meta };
+  const { client, calls } = site(t, { id: 6, menus: 4, parent: 0 }, saved, { id: 7, menus: 5, parent: 0 });
+  const data = { menuId: 4, title: "首页", url: "/", parent: 6, menuOrder: 1, meta };
+  assert.deepEqual(await menus.createMenuItem(client, { data }), saved);
+  assert.deepEqual(body(calls[1]), { menus: 4, title: "首页", url: "/", parent: 6, menu_order: 1, meta });
+  await assert.rejects(menus.createMenuItem(client, { data: { ...data, parent: 7 } }), /another menu/);
+  assert.deepEqual(
+    calls.map((call) => call.method),
+    ["GET", "POST", "GET"],
+  );
+});
+
 test("菜单和菜单项永久删除均校验快照，缺少删除标记时拒绝确认", async (t) => {
   const { client } = site(t, { deleted: true, previous: item }, { deleted: true, previous: menu }, { id: 4 });
   assert.deepEqual(await menus.deleteMenuItem(client, { id: 8 }), { deleted: true, previous: item });

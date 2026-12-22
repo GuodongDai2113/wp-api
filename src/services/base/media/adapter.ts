@@ -3,11 +3,11 @@ import type { WordPressClient } from "@jellydai/wp-ts-sdk/client";
 import type { MediaUploadPayload } from "./service.js";
 import { isJsonObject, nativeFields } from "../../support/objects.js";
 
-/** 仅在 SDK 专用接口未开放字段投影或别名更新时使用原生字段控制器。 */
+/** 投影查询可省略附件编号，使用控制器读取原生字段。 */
 export function mediaController(client: WordPressClient) {
   return createController(client, {
     /** 使用站点的媒体集合。 */ route: "media",
-    /** 仅供字段投影和别名更新。 */ methods: ["GET", "POST"],
+    /** 仅供字段投影。 */ methods: ["GET"],
     /** 媒体筛选条件由 SDK 编码。 */ queryFields: {
       /** 媒体大类。 */ mediaType: "media_type",
       /** 具体内容类型。 */ mimeType: "mime_type",

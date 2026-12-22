@@ -422,26 +422,11 @@ export async function deleteMenu(client: WordPressClient, input: MenuDeleteInput
 /** 仅还原 SDK 转换过的菜单项属性。 */
 const itemKeys = ["objectId", "menuOrder", "attrTitle"] as const;
 
-/** SDK 1.0.2 的菜单项专用接口不接受 meta，含扩展元数据时用控制器一次写入。 */
-async function saveWithMeta(client: WordPressClient, data: MenuItemDataInput, id?: number) {
-  await validateMenuHierarchy(client, [{ id, data }]);
-  const result = await menuItems(client).post<Record<string, unknown>>(
-    buildMenuItemBody(data),
-    id === undefined ? "" : String(id),
-  );
-  assertPositiveId(result.id, "Menu item id");
-  if (id !== undefined && result.id !== id) throw new Error("Unexpected menu item id.");
-  if (data.menuId !== undefined && result.menus !== data.menuId) throw new Error("Unexpected menu assignment.");
-  if (data.parent !== undefined && result.parent !== data.parent) throw new Error("Unexpected menu item parent.");
-  return result;
-}
-
 /** 创建 WordPress 导航菜单项。 */
 export async function createMenuItem(client: WordPressClient, input: MenuItemCreateInput): Promise<unknown> {
   parseMenuData(input.data, true);
   assertCreatableMenuItem(input.data);
-  const { menuId, meta, ...fields } = input.data;
-  if (meta !== undefined) return saveWithMeta(client, input.data);
+  const { menuId, ...fields } = input.data;
   const saved = await createWordPress(client).createMenuItem({ ...fields, menus: menuId });
   return nativeFields(saved, itemKeys);
 }
@@ -450,8 +435,7 @@ export async function createMenuItem(client: WordPressClient, input: MenuItemCre
 export async function updateMenuItem(client: WordPressClient, input: MenuItemUpdateInput): Promise<unknown> {
   assertPositiveId(input.id, "Menu item id");
   parseMenuData(input.data, true);
-  const { menuId, meta, ...fields } = input.data;
-  if (meta !== undefined) return saveWithMeta(client, input.data, input.id);
+  const { menuId, ...fields } = input.data;
   const saved = await createWordPress(client).updateMenuItem(input.id, { ...fields, menus: menuId });
   return nativeFields(saved, itemKeys);
 }
